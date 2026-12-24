@@ -122,6 +122,11 @@ down to one with an empty name that vouched for itself. Anyone could mint shares
 promises said nothing, because they take claims to be genuine. Writing the same contract in Aiken,
 independently, found it. Every journey now also tries such chains.
 
+The prover knows that what is true of every member is true of their sum. If each policy covers at least
+1, no more policies are open than the total cover. So insurers can prove that they can leave once nothing
+is covered. Without `where cover >= 1` the promise fails, since a policy that covers nothing would keep
+the pool open.
+
 `total loan.debt` can appear in invariants because of this. No script can add up all loans, so an
 action that could break the total is an error when compiling, not a check at run time.
 

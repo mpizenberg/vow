@@ -38,7 +38,7 @@ Tighten :: [].{
     known = |protocol, kind, r| {
         inherited = match r.next {
             Appears(_) => []
-            _ => kind.invariants.concat(beside(protocol, r)).map(|f| during(f, Poly.minus(Poly.named("now.until"), Poly.of(1))))
+            _ => kind.invariants.concat(beside(protocol, r)).concat(members(protocol, kind)).map(|f| during(f, Poly.minus(Poly.named("now.until"), Poly.of(1))))
         }
         # A state only ends with all its seals, so nothing belongs to it any more.
         left = match r.next {
@@ -174,6 +174,28 @@ beside = |protocol, r| {
         }
         Err(_) => []
     }
+}
+
+# What is known about all states that belong to one, which has given each a seal. What is true of each
+# adds up: if every debt is at least one, there are no more loans than the total debt.
+members : Model.Protocol, Model.Kind -> List(Model.Fact)
+members = |protocol, kind| match (kind.seal, protocol.kinds.keep_if(|k| k.of == Ok(kind.name))) {
+    (Ok(seal), kinds) => {
+        count = Poly.minus(Poly.of(Model.whole_supply), Poly.named(Rule.quantity(kind, seal)))
+        sums = match kinds {
+            [one] => {
+                adds_up = |p| p.terms.all(|t| t.vars.len() < 2 and t.vars.all(|v| fields(one).contains(v)))
+                over_all = |p| p.terms.fold(Poly.zero, |sum, t| Poly.plus(sum, match t.vars {
+                    [v] => Poly.times({ terms: [{ ..t, vars: [] }] }, Poly.named("total ${v}"))
+                    _ => Poly.times({ terms: [t] }, count)
+                }))
+                Tighten.hypotheses(one.invariants).keep_if(adds_up).map(over_all)
+            }
+            _ => []
+        }
+        [count].concat(sums).map(|p| Model.Fact.AtLeastZero(p))
+    }
+    _ => []
 }
 
 # What must hold for a state that a rule creates beside the one it changes.

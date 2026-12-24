@@ -8,7 +8,7 @@ state Pool(locked: Int)
 claim Share of Pool
 
 state Policy(owner: Owner, cover: Int, start: Time) of Pool
-  holds ada, staked by owner
+  holds ada, staked by owner, where cover >= 1
 
 let worth = pool.asset / Share.supply
 

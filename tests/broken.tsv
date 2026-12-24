@@ -24,3 +24,4 @@ account	never spend with renew	never spend with control
 account	2 of owners can control	agent can spend(n)
 exchange	anyone can remove(n)	never add with remove
 vesting	holder can finish	holder can release(n) when n <= grant.asset
+insurance	, where cover >= 1	
