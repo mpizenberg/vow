@@ -9,15 +9,17 @@ import Int
 import Model
 import Poly
 import Prim
+import Ratio
 import Rule
 import Syntax
 import Tighten
 import Uplc
 
 Lower :: [].{
-    # A way through a script, with the numbers its redeemer must supply, by name:
+    # A way through a script, with what its redeemer must supply, by name:
     # `own` is the position of the state's input, `sign:k` of an approval, `pay:k` of a payment's
-    # output, `seed` of the input that names a new state, `new` of its output.
+    # output, `seed` of the input that names a new state, `new` of its output. Names that start with
+    # `arg:` are parts of typed parameters.
     Case : { rule : Rule.Rule, hints : List(Str) }
 
     Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case) }
@@ -41,15 +43,12 @@ Lower :: [].{
         Ok($done)
     }
 
-    ## The redeemer that takes case `index` of `cases` with the given numbers.
-    redeemer : List(Lower.Case), U64, List(Int) -> Data
-    redeemer = |cases, index, hints| {
-        numbers = hints.map(|n| Data.I(n))
-        match (cases.len(), numbers) {
-            (1, [one]) => one
-            (1, _) => Data.Array(numbers)
-            _ => Data.Constr(index, numbers)
-        }
+    ## The redeemer that takes case `index` of `cases` with the given hints.
+    redeemer : List(Lower.Case), U64, List(Data) -> Data
+    redeemer = |cases, index, hints| match (cases.len(), hints) {
+        (1, [one]) => one
+        (1, _) => Data.Array(hints)
+        _ => Data.Constr(index, hints)
     }
 
     ## A shorter way to compute a polynomial: common factors are multiplied once.
@@ -156,6 +155,9 @@ own_output = Expr.fields(Expr.field(Expr.at(inputs, hint("own")), 1))
 next_output : Expr
 next_output = Expr.at(outputs, hint("own"))
 
+next_slots : Expr
+next_slots = Expr.as_list(Expr.field(Expr.field(next_output, 2), 0))
+
 pay_output : U64 -> Expr
 pay_output = |k| Expr.at(outputs, hint("pay:${k.to_str()}"))
 
@@ -188,7 +190,7 @@ script = |protocol, params, done, kind| {
     mints = if kind.claim.is_ok() { Tighten.creating(protocol, kind)? } else { [] }
     own = Model.variable(kind.name)
     # Constants, and the names this kind gives to parts of the transaction.
-    known = |name, minting| {
+    known = |r, name, minting| {
         after = |prefix| name.drop_prefix(prefix)
         if name.starts_with("param:") {
             Expr.data(params.get(U64.from_str(after("param:")) ?? 0) ?? Data.I(Int.zero))
@@ -202,22 +204,31 @@ script = |protocol, params, done, kind| {
             Expr.as_value(Expr.Item(if minting { made } else { own_output }, 1))
         } else if name == "${own}.id" {
             Expr.as_bytes(Expr.Item(Expr.Free("${own}.slots"), 0))
+        } else if name == "${own}.owner" {
+            # The staking part of the address holds a credential.
+            address = Expr.Item(if minting { made } else { own_output }, 0)
+            Expr.field(Expr.field(Expr.field(address, 1), 0), 0)
         } else if name == "next.id" {
-            Expr.as_bytes(Expr.Item(Expr.as_list(Expr.field(Expr.field(next_output, 2), 0)), 0))
+            Expr.as_bytes(Expr.Item(next_slots, 0))
+        } else if name.starts_with("arg:") {
+            match shown(r, name) {
+                Ok(slot) => Expr.Item(next_slots, slot)
+                Err(_) => hint(name)
+            }
         } else {
             Expr.Free(name)
         }
     }
-    expand = |minting| {
+    expand = |r, minting| {
         go = |e| {
-            next = Expr.fill(e, |name| known(name, minting))
+            next = Expr.fill(e, |name| known(r, name, minting))
             if next == e { e } else { go(next) }
         }
         go
     }
     param_reads = protocol.param_reads
-    spend_parts = spends.map(|r| part(Expr.map(spending(kind, param_reads, r), expand(Bool.False)), r))
-    mint_parts = mints.map(|r| part(Expr.map(creating(kind, param_reads, r), expand(Bool.True)), r))
+    spend_parts = spends.map(|r| part(Expr.map(spending(kind, param_reads, r), expand(r, Bool.False)), r))
+    mint_parts = mints.map(|r| part(Expr.map(creating(kind, param_reads, r), expand(r, Bool.True)), r))
     redeemer = Expr.Item(Expr.fields(Expr.Context), 1)
     spend = choose(spend_parts, redeemer)
     formula = if kind.claim.is_ok() {
@@ -230,6 +241,22 @@ script = |protocol, params, done, kind| {
     code = Uplc.to_script(program)
     cases = |parts| parts.map(|p| { rule: p.rule, hints: p.hints })
     Ok({ kind, code, hash: Uplc.script_hash(code), spends: cases(spend_parts), mints: cases(mint_parts) })
+}
+
+# The slot of the next state that shows a part of a parameter, if there is one.
+shown : Rule.Rule, Str -> Try(U64, [Hidden])
+shown = |r, name| match r.next {
+    Turns(c) => {
+        offset = if c.claim.is_ok() { 1 } else { 0 }
+        part_of = |s| match s {
+            Stored(e) => e
+            Computed(n) => r.reads.find_first(|x| Ratio.of(Poly.named(x.name)) == n).map_ok(|x| x.expr) ?? Expr.int(0)
+        }
+        slots = c.slots.join_map(Elab.slots_of).map(part_of)
+        i = slots.find_first_index(|e| e == Expr.Free(name) or e == Expr.as_int(Expr.Free(name))) ? |_| Hidden
+        Ok(i + offset)
+    }
+    _ => Err(Hidden)
 }
 
 Part : { rule : Rule.Rule, hints : List(Str), formula : Expr.Formula }
@@ -251,10 +278,13 @@ choose : List(Part), Expr -> Expr.Formula
 choose = |parts, redeemer| {
     from = |list| |p| Expr.map(p.formula, |e| Expr.fill(e, |name| {
         match p.hints.find_first_index(|h| name == "hint:${h}") {
-            Ok(i) => Expr.as_int(match list {
-                Whole => redeemer
-                List(l) => Expr.Item(l, i)
-            })
+            Ok(i) => {
+                value = match list {
+                    Whole => redeemer
+                    List(l) => Expr.Item(l, i)
+                }
+                if name.starts_with("hint:arg:") { value } else { Expr.as_int(value) }
+            }
             Err(_) => Expr.Free(name)
         }
     }))
@@ -364,6 +394,13 @@ spending = |kind, param_reads, rule| {
         out = pay_output(rule.payments.len())
         Expr.same_data(out, Expr.constr(0, [address, Expr.Call(Prim.value_data, [final_value]), tag, no_script]))
     }
+    claims_in = |value| Expr.Call(Prim.lookup_coin, [Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id"), value])
+    minted_claims = claims_in(Expr.as_value(tx(4)))
+    # Claims that were never issued would let their owner forge a state, so they end with it.
+    forgotten = match kind.claim {
+        Ok(_) => Expr.same_int(minted_claims, Expr.subtract(Expr.int(0), claims_in(own_value)))
+        Err(_) => Expr.Formula.All([])
+    }
     next = match rule.next {
         Stays => {
             # The address before the value, and the datum and script after it, stay the same.
@@ -373,13 +410,10 @@ spending = |kind, param_reads, rule| {
             Expr.same_data(next_output, Expr.Call(Prim.constr_data, [Expr.int(0), same]))
         }
         Turns(c) => Expr.same_data(next_output, turned(kind, q, final_value, c))
-        Ends(Ok(address)) => everything_to(address)
-        Ends(Err(_)) => Expr.Formula.All([])
-        Closes(_) => {
-            # The whole supply disappears, so no claim remains.
-            burnt = Expr.Call(Prim.lookup_coin, [Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id"), Expr.as_value(tx(4))])
-            Expr.same_int(burnt, Expr.int(0 - Model.whole_supply))
-        }
+        Ends(Ok(address)) => Expr.Formula.All([everything_to(address), forgotten])
+        Ends(Err(_)) => forgotten
+        # The whole supply disappears, so no claim remains.
+        Closes(_) => Expr.same_int(minted_claims, Expr.int(0 - Model.whole_supply))
         Appears => Expr.Formula.Reject
     }
     Expr.Formula.All(rule.facts.map(|f| fact(q, f)).concat(paid).append(next))
@@ -394,7 +428,11 @@ turned = |kind, q, value, c| {
     })
     same_kind = c.kind == kind.name
     identity = if c.claim.is_err() { [] } else if same_kind { [Expr.Item(Expr.Free("${Model.variable(kind.name)}.slots"), 0)] } else { [Expr.from_bytes(Expr.Free("next.id"))] }
-    address = if same_kind { Expr.Item(own_output, 0) } else { Expr.constr(0, [script_cred(c.kind), c.stake]) }
+    address = if same_kind and c.stake == kind.stake {
+        Expr.Item(own_output, 0)
+    } else if same_kind {
+        Expr.constr(0, [Expr.field(Expr.Item(own_output, 0), 0), c.stake])
+    } else { Expr.constr(0, [script_cred(c.kind), c.stake]) }
     held = c.holds.fold(value, |v, m| {
         is_claim = c.claim == Ok(m.asset.key)
         asset = if is_claim { { ..m.asset, name: Expr.Free("next.id") } } else { m.asset }

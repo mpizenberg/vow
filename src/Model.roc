@@ -91,6 +91,8 @@ Model :: [].{
         at : Syntax.Pos,
         alone : Bool,
         state : Try(Str, [Creates]),
+        # Everything the source declares, and the names of the amounts among them.
+        inputs : List(Syntax.Param),
         params : List(Str),
         choices : List(Str),
         facts : List(Model.Fact),
@@ -109,6 +111,8 @@ Model :: [].{
         claim : Try(Str, [NoClaim]),
         # The staking part of the state's address, as read from its fields.
         stake : Expr,
+        # The field that the address stores instead of the datum.
+        owner : Try(Str, [InDatum]),
         invariants : List(Model.Fact),
         reads : List(Model.Read),
     }

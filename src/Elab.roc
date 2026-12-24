@@ -19,10 +19,6 @@ Elab :: [].{
         Ok({ name: source.name, params: source.params, param_reads: params.reads, kinds, deals })
     }
 
-    ## The values a list of fields takes when read from consecutive slots.
-    read_fields : Syntax.Protocol, List(Syntax.Param), (U64 -> Expr), Str -> Try(List((Str, Model.Val)), Syntax.Error)
-    read_fields = |source, fields, slot, prefix| decode_all(source, fields, slot, prefix).map_ok(|d| d.names)
-
     ## The kind of state that a promise talks about: the first one it names, by itself or by its
     ## claim.
     subject : Model.Protocol, Syntax.Exp -> Try(Model.Kind, [NoSubject])
@@ -37,8 +33,8 @@ Elab :: [].{
     in_promise = |source, p, kind_name, given, e| {
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
         states = p.kinds.map(|k| (Model.variable(k.name), Model.Val.StateOf(k.name)))
-        own = match p.kinds.find_first(|k| k.name == kind_name) {
-            Ok(k) => decode_all(source, k.fields, |i| own_slot(k.name, k.claim, i), "${Model.variable(k.name)}.")?.names
+        own = match source.states.find_first(|s| s.name == kind_name) {
+            Ok(s) => state_fields(source, s)?.names
             Err(_) => []
         }
         arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
@@ -134,9 +130,23 @@ encode = |v| match v {
     Truth(_) | StateOf(_) => []
 }
 
-# Field `i` of a state. With a claim, the first slot is the identity that names its tokens.
-own_slot : Str, Try(Str, [NoClaim]), U64 -> Expr
-own_slot = |kind_name, claim, i| Expr.Item(Expr.Free("${Model.variable(kind_name)}.slots"), if claim.is_ok() { i + 1 } else { i })
+# The fields of a state being read. With a claim, the first slot of its datum is the identity that
+# names its tokens. The owner that a state is staked by is part of its address, not of its datum.
+state_fields : Syntax.Protocol, Syntax.State -> Try(Decoded, Syntax.Error)
+state_fields = |source, s| {
+    own = Model.variable(s.name)
+    offset = if source.claims.any(|c| c.of == s.name) { 1 } else { 0 }
+    stored = s.fields.drop_if(|f| is_owner(s, f))
+    d = decode_all(source, stored, |i| Expr.Item(Expr.Free("${own}.slots"), i + offset), "${own}.")?
+    owners = s.fields.keep_if(|f| is_owner(s, f)).map(|f| (f.name, Model.Val.Owner(Expr.Free("${own}.owner"))))
+    Ok({ ..d, names: owners.concat(d.names) })
+}
+
+is_owner : Syntax.State, Syntax.Param -> Bool
+is_owner = |s, f| s.staked == Ok(f.name) and match f.type {
+    Named("Owner") => Bool.True
+    _ => Bool.False
+}
 
 # ---- states ----
 
@@ -144,7 +154,7 @@ kind : Scope, Syntax.State -> Try(Model.Kind, Syntax.Error)
 kind = |base, s| {
     own = Model.variable(s.name)
     claim = base.source.claims.find_first(|c| c.of == s.name).map_ok(|c| c.name).map_err(|_| NoClaim)
-    d = decode_all(base.source, s.fields, |k| own_slot(s.name, claim, k), "${own}.")?
+    d = state_fields(base.source, s)?
     scope = { ..base, names: d.names.concat(base.names) }
     holds = s.holds.map_try(|e| {
         label = match e {
@@ -176,6 +186,7 @@ kind = |base, s| {
         holds,
         claim,
         stake: stake(s, d.names)?,
+        owner: s.fields.find_first(|f| is_owner(s, f)).map_ok(|f| f.name).map_err(|_| InDatum),
         invariants: [],
         reads: d.reads.concat(amounts).concat(supply),
     }
@@ -384,6 +395,12 @@ holder = |scope, end, at| match end {
     }
 }
 
+is_amount : Syntax.Type -> Bool
+is_amount = |type| match type {
+    Named("Int") => Bool.True
+    _ => Bool.False
+}
+
 mentioned : List(Model.Kind), Syntax.Action -> List(Str)
 mentioned = |kinds, a| {
     from_step = |s| match s.what {
@@ -421,15 +438,20 @@ deal = |base, kinds, a| {
         _ => return error(a.at, "`${a.name}` uses several states at once: ${states->Str.join_with(", ")}. Split it so that each action changes one state.")
     }
     own = kinds.find_first(|k| Ok(k.name) == state)
-    own_fields = match own {
-        Ok(k) => {
-            decode_all(base.source, k.fields, |i| own_slot(k.name, k.claim, i), "${Model.variable(k.name)}.")?.names
-        }
+    own_fields = match base.source.states.find_first(|s| Ok(s.name) == state) {
+        Ok(s) => state_fields(base.source, s)?.names
         Err(_) => []
     }
     state_names = kinds.map(|k| (Model.variable(k.name), Model.Val.StateOf(k.name)))
     param_name = |name| "${a.name}.${name}"
-    params = a.params.map(|p| (p.name, Model.Val.Num(Ratio.named(param_name(p.name)))))
+    # An `Int` is an amount that the script infers from what moves. Values of other types are read
+    # where the transaction shows them.
+    amounts = a.params.keep_if(|p| is_amount(p.type))
+    given = a.params.drop_if(|p| is_amount(p.type)).map_try(|p| {
+        d = decode(base.source, p.type, |k| Expr.Free("arg:${p.name}:${k.to_str()}"), param_name(p.name), p.at)?
+        Ok({ name: p.name, val: d.val, reads: d.reads })
+    })?
+    params = amounts.map(|p| (p.name, Model.Val.Num(Ratio.named(param_name(p.name))))).concat(given.map(|g| (g.name, g.val)))
     outer = {
         ..base,
         kind: state.map_err(|_| NoState),
@@ -461,14 +483,15 @@ deal = |base, kinds, a| {
         at: a.at,
         alone: a.alone,
         state,
-        params: a.params.map(|p| param_name(p.name)),
+        inputs: a.params,
+        params: amounts.map(|p| param_name(p.name)),
         choices: a.choices.map(|c| c.name),
         facts: approvals.map(|p| Model.Fact.Approved(p)).concat(before).concat(after),
         moves: [],
         payments: [],
         next: Stay,
         creates: [],
-        reads: base_reads(own).concat(chosen.join_map(|c| c.reads)),
+        reads: base_reads(own).concat(chosen.concat(given).join_map(|c| c.reads)),
     }
     (finished, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
     Ok(finished)
@@ -493,12 +516,11 @@ creation = |scope, kinds, name, args, at| {
         }
     })?
     values = List.map2(fields, slots, |f, v| (f.name, v))
-    staking = match scope.source.states.find_first(|x| x.name == name) {
-        Ok(s) => stake(s, values)?
-        Err(_) => return error(at, "There is no state called `${name}`.")
-    }
+    s = scope.source.states.find_first(|x| x.name == name) ? |_| { at, message: "There is no state called `${name}`." }
+    staking = stake(s, values)?
+    stored = List.map2(fields, slots, |f, v| (f, v)).drop_if(|(f, _)| is_owner(s, f)).map(|(_, v)| v)
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
-    Ok({ kind: name, slots, holds: [], stake: staking, claim })
+    Ok({ kind: name, slots: stored, holds: [], stake: staking, claim })
 }
 
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)

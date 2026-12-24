@@ -4,6 +4,10 @@ import Int
 import Poly
 
 Ratio := { num : Poly, den : Poly }.{
+    # The same quotient in the same form.
+    is_eq : Ratio, Ratio -> Bool
+    is_eq = |a, b| a.num == b.num and a.den == b.den
+
     of : Poly -> Ratio
     of = |p| { num: p, den: Poly.of(1) }
 

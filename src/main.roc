@@ -4,6 +4,8 @@ import pf.OsStr
 import pf.Path
 import pf.Stderr
 import pf.Stdout
+import Attack
+import Blake2b
 import Data
 import Elab
 import Hex
@@ -41,6 +43,19 @@ main! = |args| {
             }
         }
         # Every script execution, in the input format of `measure`, with the verdict it should give.
+        ["layout", file, story] => played!(file, story, [], layout)?
+        # Every altered transaction must get the same verdict from both versions.
+        ["attack", file, story, blueprint] => {
+            text = read!(blueprint)?
+            played!(file, story, [], |scripts, done| attack(scripts, done, text))?
+        }
+        # What the scripts let an attacker change, to be reviewed by a person.
+        ["accepted", file, story] => played!(file, story, [], |_, done| {
+            done.map(|p| {
+                found = Attack.disagreements(p, |_, code| code)
+                "line ${p.at.line.to_str()}\n  ${found.accepted->Str.join_with("\n  ")}"
+            })->Str.join_with("\n")
+        })?
         ["runs", file, story] => played!(file, story, [], runs)?
         _ => {
             Stderr.line!("usage: vow rules PROTOCOL | vow play PROTOCOL JOURNEY | vow runs PROTOCOL JOURNEY") ? |_| Exit(2)
@@ -77,7 +92,7 @@ played! = |file, story, blueprint, show| {
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
         compiled = in_source(Lower.scripts(protocol, params))?
-        scripts = blueprint.fold(compiled, |all, text| all.map(|s| replaced(s, text)))
+        scripts = blueprint.fold(compiled, |all, text| all.fold([], |before, s| before.append(linked(replaced(s, text), before))))
         done = in_story(Play.play(syntax, protocol, params, scripts, journey))?
         Ok(show(scripts, done))
     }
@@ -109,6 +124,13 @@ rules = |source| {
     Ok(all.join().map(show_rule)->Str.join_with("\n\n"))
 }
 
+# Scripts with the redeemers they take.
+layout : List(Lower.Script), List(Play.Played) -> Str
+layout = |scripts, _| scripts.map(|s| {
+    cases = |list| list.map(|c| "  ${c.rule.name}: [${c.hints->Str.join_with(", ")}]\n")->Str.join_with("")
+    "${s.kind.name} ${Hex.encode(s.hash)}\n${cases(s.spends)}${if s.mints.is_empty() { "" } else { " mint\n${cases(s.mints)}" }}"
+})->Str.join_with("\n")
+
 show_rule : Rule.Rule -> Str
 show_rule = |r| {
     line = |l| "${l.asset.key}: ${l.amount.to_str()}"
@@ -134,6 +156,16 @@ report = |scripts, done| {
 runs : List(Lower.Script), List(Play.Played) -> Str
 runs = |_, done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
 
+attack : List(Lower.Script), List(Play.Played), Str -> Str
+attack = |scripts, done, blueprint| {
+    # The other scripts believe they are ours, so that both see the same transactions.
+    other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| linked(replaced(s, blueprint), scripts).code) ?? code
+    results = done.map(|p| { line: p.at.line, found: Attack.disagreements(p, other) })
+    results.map(|r| {
+        "line ${r.line.to_str()}: ${r.found.tried.to_str()} attacks, ${r.found.accepted.len().to_str()} accepted, ${r.found.different.len().to_str()} disagreements${r.found.different.map(|d| "\n  ${d}")->Str.join_with("")}"
+    })->Str.join_with("\n")
+}
+
 # The compiled code of the validator with the same name.
 replaced : Lower.Script, Str -> Lower.Script
 replaced = |s, blueprint| {
@@ -148,6 +180,25 @@ replaced = |s, blueprint| {
     }
     bytes = Hex.decode(code) ?? []
     { ..s, code: bytes, hash: Uplc.script_hash(bytes) }
+}
+
+# In a blueprint, the hash of a text stands for the hash of another validator.
+linked : Lower.Script, List(Lower.Script) -> Lower.Script
+linked = |s, others| {
+    code = others.fold(s.code, |sofar, t| replace_bytes(sofar, Blake2b.hash224("hash of ${t.kind.name}".to_utf8()), t.hash))
+    { ..s, code, hash: Uplc.script_hash(code) }
+}
+
+replace_bytes : List(U8), List(U8), List(U8) -> List(U8)
+replace_bytes = |all, old, new| {
+    var $i = 0
+    while $i + old.len() <= all.len() {
+        if all.sublist({ start: $i, len: old.len() }) == old {
+            return all.take_first($i).concat(new).concat(replace_bytes(all.drop_first($i + old.len()), old, new))
+        }
+        $i = $i + 1
+    }
+    all
 }
 
 Cost : { line : U64, ok : Bool, fee : U64, cpu : U64, mem : U64 }

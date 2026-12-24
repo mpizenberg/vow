@@ -1,6 +1,7 @@
 # Makes each script check exactly what is needed: what keeps its states well formed and cannot be
 # proved is added, and what the other checks already imply is removed.
 
+import Expr
 import Model
 import Poly
 import Proof
@@ -29,17 +30,13 @@ Tighten :: [].{
         polys.append(Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1)))
     }
 
-    ## A fact as polynomials that are never negative.
+    ## What facts say about numbers, as polynomials that are never negative.
     hypotheses : List(Model.Fact) -> List(Poly)
-    hypotheses = |facts| facts.join_map(|f| match f {
-        AtLeastZero(p) => [p]
-        IsZero(p) => [p, Poly.negate(p)]
-        _ => []
-    })
+    hypotheses = |facts| facts.join_map(|f| numeric(f) ?? [])
 
-    ## Whether a proof that a fact follows was found and checked.
+    ## Whether a proof that a fact follows was found and checked. Only facts about numbers have one.
     follows : List(Poly), Model.Fact -> Bool
-    follows = |hyps, f| Tighten.hypotheses([f]).all(|p| {
+    follows = |hyps, f| numeric(f).is_ok() and Tighten.hypotheses([f]).all(|p| {
         goal = Poly.simplest(p, |_| Bool.True)
         match Proof.find(hyps, goal, 4) {
             Ok(proof) => Proof.check(hyps, goal, proof)
@@ -50,7 +47,7 @@ Tighten :: [].{
     spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
     spending = |protocol, kind| {
         rules = Rule.spending(protocol, kind)?
-        Ok(rules.map(|r| {
+        Ok(merged(kind, rules.map(|r| {
             after = Rule.finals(kind, r)
             kept = match r.next {
                 Stays => Tighten.invariants(protocol, kind).map(|f| Model.Fact.map(f, |p| after.fold(p, |acc, x| Poly.substitute(acc, x.name, x.value))))
@@ -58,7 +55,7 @@ Tighten :: [].{
             }
             missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
             lean(protocol, kind, { ..r, facts: r.facts.concat(missing) })
-        }))
+        })))
     }
 
     creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
@@ -68,6 +65,13 @@ Tighten :: [].{
         whole = numbers.map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
         Ok(rules.map(|r| lean(protocol, { ..kind, invariants: [] }, { ..r, facts: unique(r.facts.concat(Tighten.invariants(protocol, kind)).concat(whole)) })))
     }
+}
+
+numeric : Model.Fact -> Try(List(Poly), [NotNumeric])
+numeric = |f| match f {
+    AtLeastZero(p) => Ok([p])
+    IsZero(p) => Ok([p, Poly.negate(p)])
+    SameData(_, _) | Approved(_) => Err(NotNumeric)
 }
 
 at_least_one : Str -> Poly
@@ -90,6 +94,25 @@ typed = |fields, prefix| fields.join_map(|f| {
     }
 })
 
+# Someone who may take everything a state holds could also start over with any other state. So
+# whatever else needs their approval needs no check of its own, unless there are claims to honor.
+merged : Model.Kind, List(Rule.Rule) -> List(Rule.Rule)
+merged = |kind, rules| {
+    takes_all = |r| match r.next {
+        Ends(Err(_)) => kind.claim.is_err() and r.payments.is_empty()
+        _ => Bool.False
+    }
+    match rules.find_first(takes_all) {
+        Err(_) => rules
+        Ok(free) => {
+            covered = |r| r.name != free.name and free.facts.all(|f| r.facts.contains(f))
+            same = rules.keep_if(covered)
+            all = { ..free, name: [free.name].concat(same.map(|r| r.name))->Str.join_with(" / "), actions: free.actions.concat(same.join_map(|r| r.actions)) }
+            rules.drop_if(covered).map(|r| if r.name == free.name { all } else { r })
+        }
+    }
+}
+
 # Removes each fact that the others imply. Proofs take every quantity to be at least zero, which
 # for a number from the redeemer is only true because the script checks it.
 lean : Model.Protocol, Model.Kind, Rule.Rule -> Rule.Rule
@@ -108,3 +131,6 @@ lean = |protocol, kind, r| {
     }
     $r
 }
+
+# An approval is never implied by numbers.
+expect !Tighten.follows([Poly.of(-1)], Model.Fact.Approved(Model.Approval.Signature(Expr.bytes([]))))

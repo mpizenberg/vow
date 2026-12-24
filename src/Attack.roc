@@ -1,0 +1,111 @@
+# Alters valid transactions in the ways an attacker would, one or two changes at a time.
+
+import Data
+import Int
+import Ledger
+import Play
+
+Attack :: [].{
+    ## Every transaction that differs from this one by a single change, with its description.
+    variants : Ledger.Tx -> List({ what : Str, tx : Ledger.Tx })
+    variants = |tx| {
+        outputs = tx.outputs.map_with_index(|o, i| {
+            here = "output ${i.to_str()}"
+            put = |new| { ..tx, outputs: tx.outputs.update(i, |_| new) ?? [] }
+            thief = { pay: Ledger.Cred.Key(List.repeat(7, 28)), stake: Err(NoStake) }
+            values = amounts(o.value).map(|x| { what: "${here} ${x.what}", tx: put({ ..o, value: x.value }) })
+            datums = match o.datum {
+                Ok(d) => datum_variants(d).map(|x| { what: "${here} datum ${x.what}", tx: put({ ..o, datum: Ok(x.data) }) })
+                Err(_) => []
+            }
+            values.concat(datums).concat([
+                { what: "${here} to a thief", tx: put({ ..o, address: thief }) },
+                { what: "${here} without its staking part", tx: put({ ..o, address: { ..o.address, stake: Err(NoStake) } }) },
+                { what: "${here} staked by a thief", tx: put({ ..o, address: { ..o.address, stake: Ok(thief.pay) } }) },
+                { what: "${here} without datum", tx: put({ ..o, datum: Err(NoDatum) }) },
+                { what: "${here} with a script", tx: put({ ..o, script: Ok([1, 2, 3]) }) },
+                { what: "without ${here}", tx: { ..tx, outputs: tx.outputs.drop_at(i) } },
+            ])
+        }).join()
+        mints = tx.mint.join_map(|(policy, tokens)| tokens.join_map(|(name, n)| {
+            put = |k| { ..tx, mint: Ledger.set(tx.mint, policy, name, k) }
+            [
+                { what: "mint one more", tx: put(Int.plus(n, Int.one)) },
+                { what: "mint one less", tx: put(Int.minus(n, Int.one)) },
+                { what: "mint the opposite", tx: put(n.negate()) },
+                { what: "mint another token too", tx: { ..tx, mint: Ledger.set(tx.mint, policy, [1], Int.of(5)) } },
+            ]
+        }))
+        signers = tx.signers.map_with_index(|_, i| { what: "without signature ${i.to_str()}", tx: { ..tx, signers: tx.signers.drop_at(i) } })
+        redeemers = tx.redeemers.map_with_index(|(p, r), i| datum_variants(r).map(|x| {
+            { what: "redeemer ${i.to_str()} ${x.what}", tx: { ..tx, redeemers: tx.redeemers.update(i, |_| (p, x.data)) ?? [] } }
+        })).join()
+        times = [
+            { what: "never expires", tx: { ..tx, until: Err(Unbounded) } },
+            { what: "expires far later", tx: { ..tx, until: tx.until.map_ok(|t| t + 100000000) } },
+            { what: "starts at any time", tx: { ..tx, from: Err(Unbounded) } },
+            { what: "starts at zero", tx: { ..tx, from: tx.from.map_ok(|_| 0) } },
+        ]
+        inputs = tx.inputs.map_with_index(|input, i| amounts(input.output.value).map(|x| {
+            { what: "input ${i.to_str()} ${x.what}", tx: { ..tx, inputs: tx.inputs.update(i, |_| { ..input, output: { ..input.output, value: x.value } }) ?? [] } }
+        })).join()
+        outputs.concat(mints).concat(signers).concat(redeemers).concat(times).concat(inputs)
+    }
+
+    ## Attacks on which two versions of the scripts disagree.
+    disagreements : Play.Played, (Str, List(U8) -> List(U8)) -> { tried : U64, accepted : List(Str), different : List(Str) }
+    disagreements = |p, other| {
+        ok = |runs| runs.all(|r| r.outcome.result.is_ok())
+        results = Attack.variants(p.tx).map(|v| {
+            { what: v.what, ours: ok(Play.judge(p, v.tx, |_, code| code)), theirs: ok(Play.judge(p, v.tx, other)) }
+        })
+        {
+            tried: results.len(),
+            accepted: results.keep_if(|r| r.ours).map(|r| r.what),
+            different: results.keep_if(|r| r.ours != r.theirs).map(|r| "${r.what}: vow ${verdict(r.ours)}, other ${verdict(r.theirs)}"),
+        }
+    }
+}
+
+verdict : Bool -> Str
+verdict = |ok| if ok { "accepts" } else { "rejects" }
+
+steps : List({ what : Str, by : Int })
+steps = [
+    { what: "plus one", by: Int.one },
+    { what: "minus one", by: Int.of(-1) },
+    { what: "plus a million", by: Int.of(1000000) },
+    { what: "minus a million", by: Int.of(-1000000) },
+]
+
+amounts : Ledger.Value -> List({ what : Str, value : Ledger.Value })
+amounts = |value| {
+    changed = value.join_map(|(policy, tokens)| tokens.join_map(|(name, n)| {
+        label = if name.is_empty() { "ada" } else if name.len() == 28 { "claims" } else { Str.from_utf8_lossy(name) }
+        steps.keep_if(|s| !Int.plus(n, s.by).is_negative()).map(|s| {
+            { what: "${label} ${s.what}", value: Ledger.set(value, policy, name, Int.plus(n, s.by)) }
+        })
+    }))
+    changed.append({ what: "with a stray token", value: Ledger.set(value, List.repeat(9, 28), [9], Int.one) })
+}
+
+# Changes one number or one piece of bytes anywhere inside.
+datum_variants : Data -> List({ what : Str, data : Data })
+datum_variants = |d| match d {
+    I(n) => steps.map(|s| { what: "${n.to_str()} ${s.what}", data: Data.I(Int.plus(n, s.by)) })
+    B(b) => [{ what: "other bytes", data: Data.B(b.drop_last(1).append(250)) }]
+    Array(items) => inside(items, |new| Data.Array(new)).concat([
+        { what: "with an extra item", data: Data.Array(items.append(Data.I(Int.zero))) },
+        { what: "without its last item", data: Data.Array(items.drop_last(1)) },
+    ])
+    Constr(tag, items) => inside(items, |new| Data.Constr(tag, new)).concat([
+        { what: "of case ${(tag + 1).to_str()}", data: Data.Constr(tag + 1, items) },
+        { what: "of case 0", data: Data.Constr(0, items) },
+    ])
+    Map(_) => []
+}
+
+inside : List(Data), (List(Data) -> Data) -> List({ what : Str, data : Data })
+inside = |items, wrap| items.map_with_index(|x, i| datum_variants(x).map(|v| {
+    { what: "${i.to_str()}: ${v.what}", data: wrap(items.update(i, |_| v.data) ?? []) }
+})).join()
