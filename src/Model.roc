@@ -1,0 +1,135 @@
+# What a protocol means, independent of its syntax and of how scripts check it.
+
+import Expr
+import Poly
+import Ratio
+import Syntax
+
+Model :: [].{
+    Asset : { key : Str, policy : Expr, name : Expr }
+
+    # Where the number called `name` can be read on chain.
+    Read : { name : Str, expr : Expr }
+
+    Val := [
+        Num(Ratio),
+        Truth(List(Model.Fact)),
+        AssetOf(Model.Asset),
+        Money(Model.Asset, Ratio),
+        Price(Model.Asset, Ratio),
+        # An address, a credential, a key hash or raw bytes, as data.
+        Party(Expr),
+        Owner(Expr),
+        Key(Expr),
+        Raw(Expr),
+        Items(Expr, Syntax.Type),
+        Group(List((Str, Model.Val))),
+        StateOf(Str),
+    ]
+
+    # A condition on the transaction. `now` in a polynomial stands for every moment at which the
+    # transaction can be valid.
+    Fact := [
+        AtLeastZero(Poly),
+        IsZero(Poly),
+        SameData(Expr, Expr),
+        Approved(Model.Approval),
+    ].{
+        is_eq : Model.Fact, Model.Fact -> Bool
+        is_eq = |a, b| match (a, b) {
+            (AtLeastZero(p), AtLeastZero(q)) | (IsZero(p), IsZero(q)) => p == q
+            (SameData(p, q), SameData(r, s)) => p == r and q == s
+            (Approved(p), Approved(q)) => p == q
+            _ => Bool.False
+        }
+
+        map : Model.Fact, (Poly -> Poly) -> Model.Fact
+        map = |fact, f| match fact {
+            AtLeastZero(p) => Model.Fact.AtLeastZero(f(p))
+            IsZero(p) => Model.Fact.IsZero(f(p))
+            _ => fact
+        }
+
+        to_str : Model.Fact -> Str
+        to_str = |fact| match fact {
+            AtLeastZero(p) => "${p.to_str()} >= 0"
+            IsZero(p) => "${p.to_str()} == 0"
+            SameData(_, _) => "equal data"
+            Approved(_) => "approved"
+        }
+    }
+
+    Approval := [Signature(Expr), Credential(Expr), OutOf(U64, List(Model.Approval))].{
+        is_eq : Model.Approval, Model.Approval -> Bool
+        is_eq = |a, b| match (a, b) {
+            (Signature(x), Signature(y)) | (Credential(x), Credential(y)) => x == y
+            (OutOf(n, xs), OutOf(m, ys)) => n == m and xs == ys
+            _ => Bool.False
+        }
+    }
+
+    # Which way a division is rounded: against the receiver (`Down`) or for it (`Up`).
+    Rounding : [Exact, Up, Down]
+
+    Move : { asset : Model.Asset, into : Bool, amount : Ratio, round : Model.Rounding }
+
+    Payment : { to : Expr, asset : Model.Asset, amount : Ratio, round : Model.Rounding }
+
+    # `stake` is the staking part of the address, `claim` the claim on the state.
+    Creation : { kind : Str, slots : List(Model.Val), holds : List(Model.Move), stake : Expr, claim : Try(Str, [NoClaim]) }
+
+    Next : [
+        Stay,
+        Become(Model.Creation),
+        # `Ok` names who receives what is left, if it is not the caller.
+        End(Str, Try(Expr, [ToCaller])),
+    ]
+
+    ## What one use of an action does.
+    Deal : {
+        action : Str,
+        at : Syntax.Pos,
+        alone : Bool,
+        state : Try(Str, [Creates]),
+        params : List(Str),
+        choices : List(Str),
+        facts : List(Model.Fact),
+        moves : List(Model.Move),
+        payments : List(Model.Payment),
+        next : Model.Next,
+        creates : List(Model.Creation),
+        reads : List(Model.Read),
+    }
+
+    Kind : {
+        name : Str,
+        fields : List(Syntax.Param),
+        # Assets whose amounts matter, by label.
+        holds : List({ label : Str, asset : Model.Asset }),
+        claim : Try(Str, [NoClaim]),
+        # The staking part of the state's address, as read from its fields.
+        stake : Expr,
+        invariants : List(Model.Fact),
+        reads : List(Model.Read),
+    }
+
+    Protocol : {
+        name : Str,
+        params : List(Syntax.Param),
+        param_reads : List(Model.Read),
+        kinds : List(Model.Kind),
+        deals : List(Model.Deal),
+    }
+
+    ## The name by which actions refer to a state: its kind with a small first letter.
+    variable : Str -> Str
+    variable = |kind| {
+        bytes = kind.to_utf8()
+        first = bytes.first() ?? 'x'
+        Str.from_utf8_lossy([if first >= 'A' and first <= 'Z' { first + 32 } else { first }].concat(bytes.drop_first(1)))
+    }
+
+    ## The whole supply of a claim. What its state does not hold is in circulation.
+    whole_supply : I128
+    whole_supply = 9223372036854775807
+}

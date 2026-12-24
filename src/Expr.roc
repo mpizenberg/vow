@@ -12,6 +12,8 @@ import Prim
 Expr := [
     # The script's only argument, the script context.
     Context,
+    # A value that a later stage fills in, such as `hint:n` or `pool.value`.
+    Free(Str),
     Lit(Const),
     Call(U64, List(Expr)),
     # Element `k` of a list, and what remains after dropping `k` elements.
@@ -25,12 +27,16 @@ Expr := [
         All(List(Expr.Formula)),
         # One branch per value of an integer, counting from zero. Other values are rejected.
         Switch(Expr, List(Expr.Formula)),
+        # The formula holds for every pair of elements at the same position of two lists. It calls
+        # them `Free("item")` and `Free("plan")`. The second list may be longer.
+        Each(Expr, Expr, Expr.Formula),
         Reject,
     ]
 
     is_eq : Expr, Expr -> Bool
     is_eq = |a, b| match (a, b) {
         (Context, Context) => Bool.True
+        (Free(x), Free(y)) => x == y
         (Lit(x), Lit(y)) => x == y
         (Call(f, xs), Call(g, ys)) => f == g and xs.len() == ys.len() and List.map2(xs, ys, Expr.is_eq).all(|same| same)
         (Item(x, i), Item(y, j)) => i == j and Expr.is_eq(x, y)
@@ -42,9 +48,48 @@ Expr := [
 
     children : Expr -> List(Expr)
     children = |e| match e {
-        Context | Lit(_) => []
+        Context | Free(_) | Lit(_) => []
         Call(_, args) => args
         Item(x, _) | Rest(x, _) | Fst(x) | Snd(x) => [x]
+    }
+
+    ## Applies a function to every expression of a formula.
+    map : Expr.Formula, (Expr -> Expr) -> Expr.Formula
+    map = |formula, f| match formula {
+        Check(e) => Expr.Formula.Check(f(e))
+        All(parts) => Expr.Formula.All(parts.map(|p| Expr.map(p, f)))
+        Switch(e, branches) => Expr.Formula.Switch(f(e), branches.map(|b| Expr.map(b, f)))
+        Each(xs, ys, body) => Expr.Formula.Each(f(xs), f(ys), Expr.map(body, f))
+        Reject => formula
+    }
+
+    ## The expressions a formula mentions directly.
+    exprs : Expr.Formula -> List(Expr)
+    exprs = |formula| match formula {
+        Check(e) => [e]
+        All(parts) => parts.join_map(Expr.exprs)
+        Switch(e, branches) => [e].concat(branches.join_map(Expr.exprs))
+        Each(xs, ys, body) => [xs, ys].concat(Expr.exprs(body))
+        Reject => []
+    }
+
+    ## Names of the free values, in order of appearance.
+    free : Expr -> List(Str)
+    free = |e| match e {
+        Free(name) => [name]
+        _ => Expr.children(e).join_map(Expr.free)
+    }
+
+    ## Replaces free values and computes what no longer depends on the transaction.
+    fill : Expr, (Str -> Expr) -> Expr
+    fill = |e, value| match e {
+        Free(name) => value(name)
+        Context | Lit(_) => e
+        Call(f, args) => Expr.Call(f, args.map(|x| Expr.fill(x, value)))
+        Item(x, k) => Expr.Item(Expr.fill(x, value), k)
+        Rest(x, k) => Expr.Rest(Expr.fill(x, value), k)
+        Fst(x) => Expr.Fst(Expr.fill(x, value))
+        Snd(x) => Expr.Snd(Expr.fill(x, value))
     }
 
     # ---- building ----
@@ -97,7 +142,22 @@ Expr := [
     }
 
     as_list : Expr -> Expr
-    as_list = |d| Expr.Call(Prim.un_list, [d])
+    as_list = |d| match d {
+        Call(f, [x]) if f == Prim.list_data => x
+        _ => Expr.Call(Prim.un_list, [d])
+    }
+
+    as_map : Expr -> Expr
+    as_map = |d| Expr.Call(Prim.un_map, [d])
+
+    as_value : Expr -> Expr
+    as_value = |d| Expr.Call(Prim.un_value, [d])
+
+    add : Expr, Expr -> Expr
+    add = |a, b| Expr.Call(Prim.add, [a, b])
+
+    subtract : Expr, Expr -> Expr
+    subtract = |a, b| Expr.Call(Prim.subtract, [a, b])
 
     ## Element at a position that is only known when the script runs.
     at : Expr, Expr -> Expr

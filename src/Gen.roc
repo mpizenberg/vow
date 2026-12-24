@@ -12,7 +12,7 @@ import Uplc
 Gen :: [].{
     script : Expr.Formula -> Uplc
     script = |formula| {
-        start = { known: [{ expr: Expr.Context, name: 0 }], binds: [], next: 1 }
+        start = { known: [{ expr: Expr.Context, name: 0 }], binds: [], next: 1, finish: unit }
         Uplc.Lam(0, tidy(emit(start, [formula])))
     }
 }
@@ -23,14 +23,15 @@ Bind : [
     Cons(U64, U64, Uplc),
 ]
 
-State : { known : List({ expr : Expr, name : U64 }), binds : List(Bind), next : U64 }
+# `finish` is what a path does once all its checks have passed.
+State : { known : List({ expr : Expr, name : U64 }), binds : List(Bind), next : U64, finish : Uplc }
 
 unit : Uplc
 unit = Uplc.Const(Const.CUnit)
 
 emit : State, List(Expr.Formula) -> Uplc
 emit = |state, todo| match todo {
-    [] => unit
+    [] => state.finish
     [All(parts), .. as rest] => emit(state, order(parts.concat(rest)))
     [Reject, ..] => Uplc.Error
     [Switch(on, branches), .. as rest] => {
@@ -40,6 +41,25 @@ emit = |state, todo| match todo {
         inner = { ..after, binds: [] }
         wrap(after.binds, Uplc.Case(scrutinee, futures.map(|f| emit(inner, f))))
     }
+    [Each(xs, ys, body), .. as rest] => {
+        prepared = share({ ..state, binds: [] }, [[Expr.Formula.Check(xs), Expr.Formula.Check(ys)]])
+        (one, items) = need(prepared, xs, [Expr.Formula.Check(ys)].concat(rest))
+        (after, plans) = need(one, ys, rest)
+        name = |k| Uplc.Var(after.next + k)
+        again = apply(name(0), [name(0), name(4), name(6)])
+        inner = {
+            known: after.known
+                .append({ expr: Expr.Free("item"), name: after.next + 3 })
+                .append({ expr: Expr.Free("plan"), name: after.next + 5 }),
+            binds: [],
+            next: after.next + 7,
+            finish: again,
+        }
+        step = Uplc.Case(name(2), [lambda([after.next + 5, after.next + 6], emit(inner, [body]))])
+        done = emit({ ..after, binds: [] }, rest)
+        loop = lambda([after.next, after.next + 1, after.next + 2], Uplc.Case(name(1), [lambda([after.next + 3, after.next + 4], step), done]))
+        wrap(after.binds, Uplc.App(Uplc.Lam(after.next, apply(name(0), [name(0), items, plans])), loop))
+    }
     [Check(e), .. as rest] => {
         fresh = { ..state, binds: [] }
         (after, test) = check(fresh, e, rest)
@@ -48,15 +68,22 @@ emit = |state, todo| match todo {
     }
 }
 
+apply : Uplc, List(Uplc) -> Uplc
+apply = |f, args| args.fold(f, |t, arg| Uplc.App(t, arg))
+
+lambda : List(U64), Uplc -> Uplc
+lambda = |names, body| names.fold_rev(body, |x, t| Uplc.Lam(x, t))
+
 # Unconditional checks come first, so that what they compute is available to every branch.
 order : List(Expr.Formula) -> List(Expr.Formula)
 order = |todo| {
     flat = todo.join_map(flatten)
-    is_check = |f| match f {
-        Switch(_, _) => Bool.False
-        _ => Bool.True
-    }
-    flat.keep_if(is_check).concat(flat.drop_if(is_check))
+    of_rank = |k| flat.keep_if(|f| k == match f {
+        Switch(_, _) => 1
+        Each(_, _, _) => 2
+        _ => 0
+    })
+    of_rank(0.U64).concat(of_rank(1)).concat(of_rank(2))
 }
 
 flatten : Expr.Formula -> List(Expr.Formula)
@@ -116,6 +143,7 @@ formula_exprs = |f| {
         Check(e) => collect([], e)
         Switch(e, branches) => branches.fold(collect([], e), |acc, b| formula_exprs(b).fold(acc, gather))
         All(parts) => parts.fold([], |acc, p| formula_exprs(p).fold(acc, gather))
+        Each(xs, ys, body) => formula_exprs(body).fold(gather(collect([], xs), ys), gather)
         Reject => []
     }
 }
@@ -139,6 +167,7 @@ root_uses = |f, wanted| match f {
     Check(e) => if e == wanted { 1 } else { 0 }
     Switch(e, branches) => branches.fold(if e == wanted { 1 } else { 0 }, |n, b| n + root_uses(b, wanted))
     All(parts) => parts.fold(0, |n, p| n + root_uses(p, wanted))
+    Each(xs, ys, body) => [xs, ys].count_if(|e| e == wanted) + root_uses(body, wanted)
     Reject => 0
 }
 
@@ -166,6 +195,9 @@ need = |state, e, rest| {
     }
     match e {
         Context => (state, Uplc.Var(0))
+        Free(name) => {
+            crash "nothing provides `${name}`"
+        }
         Item(list, k) => walk(state, list, k, rest)
         Rest(list, k) => {
             if k == 0 {
@@ -179,6 +211,7 @@ need = |state, e, rest| {
         Fst(p) | Snd(p) => {
             (after, pair) = need(state, p, rest)
             bound = {
+                ..after,
                 known: after.known
                     .append({ expr: Expr.Fst(p), name: after.next })
                     .append({ expr: Expr.Snd(p), name: after.next + 1 }),
@@ -209,6 +242,7 @@ name_if_reused : State, Expr, Uplc, List(Expr.Formula) -> (State, Uplc)
 name_if_reused = |state, e, term, rest| {
     if worth_naming(e) and uses(rest, e) > 0 {
         bound = {
+            ..state,
             known: state.known.append({ expr: e, name: state.next }),
             binds: state.binds.append(Let(state.next, term)),
             next: state.next + 1,
@@ -278,6 +312,7 @@ walk = |state, list, k, rest| {
         head = $state.next
         tail = head + 1
         $state = {
+            ..$state,
             known: $state.known
                 .append({ expr: Expr.Item(list, $next), name: head })
                 .append({ expr: Expr.Rest(list, $next + 1), name: tail }),

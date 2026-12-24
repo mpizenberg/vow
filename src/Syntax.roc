@@ -1,0 +1,139 @@
+# The syntax tree of a Vow source file.
+
+import Int
+
+Syntax :: [].{
+    Pos : { line : U64, col : U64 }
+
+    Error : { at : Syntax.Pos, message : Str }
+
+    Protocol : {
+        name : Str,
+        params : List(Syntax.Param),
+        types : List(Syntax.Record),
+        states : List(Syntax.State),
+        claims : List(Syntax.Claim),
+        lets : List(Syntax.Let),
+        actions : List(Syntax.Action),
+        promises : List(Syntax.Promise),
+    }
+
+    Type := [Named(Str), ListOf(Syntax.Type, U64)].{
+        is_eq : Syntax.Type, Syntax.Type -> Bool
+        is_eq = |a, b| match (a, b) {
+            (Named(x), Named(y)) => x == y
+            (ListOf(x, n), ListOf(y, m)) => n == m and Syntax.Type.is_eq(x, y)
+            _ => Bool.False
+        }
+
+        to_str : Syntax.Type -> Str
+        to_str = |t| match t {
+            Named(x) => x
+            ListOf(x, n) => "List<${Syntax.Type.to_str(x)}, max ${n.to_str()}>"
+        }
+    }
+
+    Param : { name : Str, type : Syntax.Type, at : Syntax.Pos }
+
+    # `type Terms(premium: Money, ...)`
+    Record : { name : Str, fields : List(Syntax.Param), at : Syntax.Pos }
+
+    State : {
+        name : Str,
+        fields : List(Syntax.Param),
+        holds : List(Syntax.Exp),
+        staked : Try(Str, [Nobody]),
+        found : List(Syntax.Exp),
+        invariants : List(Syntax.Exp),
+        at : Syntax.Pos,
+    }
+
+    Claim : { name : Str, of : Str, at : Syntax.Pos }
+
+    # A named expression, possibly with arguments.
+    Let : { name : Str, params : List(Str), body : Syntax.Exp, at : Syntax.Pos }
+
+    Action : {
+        name : Str,
+        params : List(Syntax.Param),
+        # `t in menu`: the caller picks one element of a list.
+        choices : List({ name : Str, from : Syntax.Exp }),
+        by : List(Syntax.Exp),
+        before : List(Syntax.Exp),
+        after : List(Syntax.Exp),
+        alone : Bool,
+        body : List(Syntax.Statement),
+        at : Syntax.Pos,
+    }
+
+    Statement : { what : Syntax.Step, at : Syntax.Pos }
+
+    Step : [
+        Flow({ from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, favors : Try(Str, [Exact]) }),
+        Becomes(Str, Str, List(Syntax.Arg)),
+        Ends(Str, Str),
+        Require(Syntax.Exp),
+        Define(Str, Syntax.Exp),
+        Given(Str, Syntax.Type, List(Syntax.Exp), Syntax.Exp, List(Syntax.Exp)),
+    ]
+
+    End : [Party(Syntax.Exp), New(Str, List(Syntax.Arg))]
+
+    Arg : { name : Try(Str, [Positional]), value : Syntax.Exp }
+
+    Amount : [Rest, Of(Syntax.Exp, Syntax.Exp), Whole(Syntax.Exp)]
+
+    Promise : { name : Str, claim : Syntax.Vow, at : Syntax.Pos }
+
+    # The forms a promise can take.
+    Vow : [
+        # `keeps E`: every transaction satisfies E, which may mention `final` values.
+        Keeps(Syntax.Exp),
+        # `never lowers E`: every transaction leaves the ratio E at least as high.
+        NeverLowers(Syntax.Exp),
+        # `W can action(args) when E`: the action needs nothing but W's approval and E.
+        Can(Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp)),
+        # `never a with b`: no transaction, and no moment, allows both.
+        NeverBoth(Str, Str),
+        # `only a, b move E`: no other action changes E.
+        OnlyBy(List(Str), Syntax.Exp),
+        # `assumes "..."`: stated for readers, not checked.
+        Assumes(Str),
+    ]
+
+    Exp := [
+        Number(Int),
+        Name(Str, Syntax.Pos),
+        Dot(Syntax.Exp, Str, Syntax.Pos),
+        Binary(Str, Syntax.Exp, Syntax.Exp, Syntax.Pos),
+        Not(Syntax.Exp),
+        Total(Syntax.Exp, Syntax.Pos),
+        Final(Syntax.Exp, Syntax.Pos),
+        # Time since a past moment, always counted against whoever submits.
+        Since(Syntax.Exp, Syntax.Pos),
+        Apply(Str, List(Syntax.Exp), Syntax.Pos),
+        # `2 of [a, b, c]`
+        Quorum(U64, List(Syntax.Exp), Syntax.Pos),
+    ].{
+        pos : Syntax.Exp -> Syntax.Pos
+        pos = |e| match e {
+            Number(_) => { line: 0, col: 0 }
+            Name(_, p) | Dot(_, _, p) | Binary(_, _, _, p) | Total(_, p) | Final(_, p) | Since(_, p) | Apply(_, _, p) | Quorum(_, _, p) => p
+            Not(x) => Syntax.Exp.pos(x)
+        }
+
+        show : Syntax.Exp -> Str
+        show = |e| match e {
+            Number(n) => n.to_str()
+            Name(x, _) => x
+            Dot(x, f, _) => "${Syntax.Exp.show(x)}.${f}"
+            Binary(op, a, b, _) => "${Syntax.Exp.show(a)} ${op} ${Syntax.Exp.show(b)}"
+            Not(x) => "not ${Syntax.Exp.show(x)}"
+            Total(x, _) => "total ${Syntax.Exp.show(x)}"
+            Final(x, _) => "final ${Syntax.Exp.show(x)}"
+            Since(x, _) => "time since ${Syntax.Exp.show(x)}"
+            Apply(f, args, _) => "${f}(${args.map(Syntax.Exp.show)->Str.join_with(", ")})"
+            Quorum(n, xs, _) => "${n.to_str()} of [${xs.map(Syntax.Exp.show)->Str.join_with(", ")}]"
+        }
+    }
+}

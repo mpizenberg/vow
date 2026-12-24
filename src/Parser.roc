@@ -1,0 +1,539 @@
+# Reads Vow source into a syntax tree.
+
+import Int
+import Lexer
+import Syntax
+
+Parser :: [].{
+    parse : Str -> Try(Syntax.Protocol, Syntax.Error)
+    parse = |source| {
+        all = Lexer.tokens(source)?
+        first_line = all.first().map_ok(|t| t.at.line) ?? 0
+        header = all.keep_if(|t| t.at.line == first_line)
+        (_, c1) = word(start(header), "protocol")?
+        (name, c2) = name_token(c1, "the protocol's name")?
+        (params, c3) = if peek(c2) == "(" { fields(c2)? } else { ([], c2) }
+        done(c3)?
+        blank = { name, params, types: [], states: [], claims: [], lets: [], actions: [], promises: [] }
+        Lexer.blocks(all.drop_first(header.len())).fold_try(blank, declaration)
+    }
+}
+
+Cursor : { tokens : List(Lexer.Token), next : U64 }
+
+Got(a) : Try((a, Cursor), Syntax.Error)
+
+start : List(Lexer.Token) -> Cursor
+start = |tokens| { tokens, next: 0 }
+
+token : Cursor -> Lexer.Token
+token = |c| match c.tokens.get(c.next) {
+    Ok(t) => t
+    Err(_) => {
+        at = match c.tokens.last() {
+            Ok(t) => { ..t.at, col: t.at.col + t.text.count_utf8_bytes() }
+            Err(_) => { line: 1, col: 1 }
+        }
+        { kind: End, text: "", at, starts_line: Bool.False }
+    }
+}
+
+peek : Cursor -> Str
+peek = |c| token(c).text
+
+skip : Cursor -> Cursor
+skip = |c| { ..c, next: c.next + 1 }
+
+fail : Cursor, Str -> Try(_, Syntax.Error)
+fail = |c, message| Err({ at: token(c).at, message })
+
+# Consumes an exact word or symbol.
+word : Cursor, Str -> Got({})
+word = |c, text| if peek(c) == text {
+    Ok(({}, skip(c)))
+} else {
+    found = if peek(c) == "" { "the line ends" } else { "I found `${peek(c)}`" }
+    fail(c, "I expected `${text}` here, but ${found}.")
+}
+
+done : Cursor -> Try({}, Syntax.Error)
+done = |c| if token(c).kind == End { Ok({}) } else { fail(c, "I don't understand `${peek(c)}` here.") }
+
+name_token : Cursor, Str -> Got(Str)
+name_token = |c, what| if token(c).kind == Word { Ok((peek(c), skip(c))) } else { fail(c, "I expected ${what} here.") }
+
+number_token : Cursor -> Got(Int)
+number_token = |c| {
+    text = peek(c).replace_each("_", "")
+    if token(c).kind == Number {
+        n = Int.from_digits(text) ? |_| { at: token(c).at, message: "This number is malformed." }
+        Ok((n, skip(c)))
+    } else {
+        fail(c, "I expected a number here.")
+    }
+}
+
+separated : Cursor, (Cursor -> Got(a)) -> Got(List(a))
+separated = |c, item| {
+    (first, after) = item(c)?
+    var $items = [first]
+    var $c = after
+    while peek($c) == "," {
+        (next, end) = item(skip($c))?
+        $items = $items.append(next)
+        $c = end
+    }
+    Ok(($items, $c))
+}
+
+parenthesized : Cursor, (Cursor -> Got(a)) -> Got(List(a))
+parenthesized = |c, item| {
+    (_, c1) = word(c, "(")?
+    if peek(c1) == ")" {
+        return Ok(([], skip(c1)))
+    }
+    (items, c2) = separated(c1, item)?
+    (_, c3) = word(c2, ")")?
+    Ok((items, c3))
+}
+
+# ---- declarations ----
+
+declaration : Syntax.Protocol, Lexer.Block -> Try(Syntax.Protocol, Syntax.Error)
+declaration = |p, block| {
+    # Only an action is made of statements. Everything else reads as one line.
+    whole = start(block.head.concat(block.body.join()))
+    c = skip(whole)
+    at = token(whole).at
+    match peek(whole) {
+        "state" => {
+            s = state(c, at)?
+            Ok({ ..p, states: p.states.append(s) })
+        }
+        "claim" => {
+            (name, c1) = name_token(c, "the claim's name")?
+            (_, c2) = word(c1, "of")?
+            (of, c3) = name_token(c2, "a state")?
+            done(c3)?
+            Ok({ ..p, claims: p.claims.append({ name, of, at }) })
+        }
+        "type" => {
+            (name, c1) = name_token(c, "the type's name")?
+            (parts, c2) = fields(c1)?
+            done(c2)?
+            Ok({ ..p, types: p.types.append({ name, fields: parts, at }) })
+        }
+        "let" => {
+            (name, c1) = name_token(c, "a name")?
+            (params, c2) = if peek(c1) == "(" { parenthesized(c1, |x| name_token(x, "a name"))? } else { ([], c1) }
+            (_, c3) = word(c2, "=")?
+            (body, c4) = exp(c3)?
+            done(c4)?
+            Ok({ ..p, lets: p.lets.append({ name, params, body, at }) })
+        }
+        "promise" => {
+            (name, c1) = name_token(c, "the promise's name")?
+            (_, c2) = word(c1, ":")?
+            claim = vow(c2)?
+            Ok({ ..p, promises: p.promises.append({ name, claim, at }) })
+        }
+        _ => {
+            a = action(block, at)?
+            Ok({ ..p, actions: p.actions.append(a) })
+        }
+    }
+}
+
+fields : Cursor -> Got(List(Syntax.Param))
+fields = |c| parenthesized(c, field)
+
+field : Cursor -> Got(Syntax.Param)
+field = |c| {
+    (name, c1) = name_token(c, "a name")?
+    (_, c2) = word(c1, ":")?
+    (type, c3) = type_exp(c2)?
+    Ok(({ name, type, at: token(c).at }, c3))
+}
+
+type_exp : Cursor -> Got(Syntax.Type)
+type_exp = |c| {
+    (name, c1) = name_token(c, "a type")?
+    if name != "List" {
+        return Ok((Syntax.Type.Named(name), c1))
+    }
+    (_, c2) = word(c1, "<")?
+    (item, c3) = type_exp(c2)?
+    (_, c4) = word(c3, ",")?
+    (_, c5) = word(c4, "max")?
+    (n, c6) = number_token(c5)?
+    (_, c7) = word(c6, ">")?
+    Ok((Syntax.Type.ListOf(item, n.to_u64() ?? 0), c7))
+}
+
+state : Cursor, Syntax.Pos -> Try(Syntax.State, Syntax.Error)
+state = |c, at| {
+    (name, c1) = name_token(c, "the state's name")?
+    (parts, c2) = if peek(c1) == "(" { fields(c1)? } else { ([], c1) }
+    var $s = { name, fields: parts, holds: [], staked: Err(Nobody), found: [], invariants: [], at }
+    var $c = c2
+    while token($c).kind != End {
+        clause = if peek($c) == "," { skip($c) } else { $c }
+        match peek(clause) {
+            "holds" => {
+                (items, end) = clause_list(skip(clause))?
+                $s = { ..$s, holds: items }
+                $c = end
+            }
+            "staked" => {
+                (_, c3) = word(skip(clause), "by")?
+                (who, end) = name_token(c3, "a field")?
+                $s = { ..$s, staked: Ok(who) }
+                $c = end
+            }
+            "found" => {
+                (_, c3) = word(skip(clause), "by")?
+                (items, end) = clause_list(c3)?
+                $s = { ..$s, found: items }
+                $c = end
+            }
+            "where" => {
+                (items, end) = clause_list(skip(clause))?
+                $s = { ..$s, invariants: items }
+                $c = end
+            }
+            _ => return fail(clause, "I expected `holds`, `staked by`, `found by` or `where` here.")
+        }
+    }
+    Ok($s)
+}
+
+# Expressions up to the next clause of a declaration.
+clause_list : Cursor -> Got(List(Syntax.Exp))
+clause_list = |c| {
+    (first, after) = exp(c)?
+    var $items = [first]
+    var $c = after
+    while peek($c) == "," and !clause_words.contains(peek(skip($c))) {
+        (next, end) = exp(skip($c))?
+        $items = $items.append(next)
+        $c = end
+    }
+    Ok(($items, $c))
+}
+
+clause_words : List(Str)
+clause_words = ["holds", "staked", "found", "where", "before", "after", "alone", "rounding", "by"]
+
+vow : Cursor -> Try(Syntax.Vow, Syntax.Error)
+vow = |c| {
+    finish = |(value, end)| {
+        done(end)?
+        Ok(value)
+    }
+    match peek(c) {
+        "keeps" => {
+            (e, end) = exp(skip(c))?
+            finish((Keeps(e), end))
+        }
+        "assumes" => finish((Assumes(peek(skip(c)).drop_prefix("\"").drop_suffix("\"")), skip(skip(c))))
+        "never" => {
+            if peek(skip(c)) == "lowers" {
+                (e, end) = exp(skip(skip(c)))?
+                return finish((NeverLowers(e), end))
+            }
+            (a, c1) = name_token(skip(c), "an action")?
+            (_, c2) = word(c1, "with")?
+            (b, end) = name_token(c2, "an action")?
+            finish((NeverBoth(a, b), end))
+        }
+        "only" => {
+            (names, c1) = separated(skip(c), |x| name_token(x, "an action"))?
+            moves = if peek(c1) == "moves" { "moves" } else { "move" }
+            (_, c2) = word(c1, moves)?
+            (e, end) = exp(c2)?
+            finish((OnlyBy(names, e), end))
+        }
+        _ => {
+            (who, c1) = exp(c)?
+            (_, c2) = word(c1, "can")?
+            (name, c3) = name_token(c2, "an action")?
+            (args, c4) = if peek(c3) == "(" { parenthesized(c3, exp)? } else { ([], c3) }
+            if peek(c4) == "when" {
+                (conditions, end) = separated(skip(c4), exp)?
+                finish((Can(who, name, args, conditions), end))
+            } else {
+                finish((Can(who, name, args, []), c4))
+            }
+        }
+    }
+}
+
+# ---- actions ----
+
+action : Lexer.Block, Syntax.Pos -> Try(Syntax.Action, Syntax.Error)
+action = |block, at| {
+    c = start(block.head)
+    (name, c1) = name_token(c, "a declaration")?
+    var $a = { name, params: [], choices: [], by: [], before: [], after: [], alone: Bool.False, body: [], at }
+    var $c = c1
+    if peek(c1) == "(" {
+        (params, end) = parenthesized(c1, |x| match peek(skip(x)) {
+            "in" => {
+                (n, y) = name_token(x, "a name")?
+                (from, z) = exp(skip(y))?
+                Ok((Choice({ name: n, from }), z))
+            }
+            ":" => {
+                (f, z) = field(x)?
+                Ok((Given(f), z))
+            }
+            _ => {
+                (n, z) = name_token(x, "a name")?
+                Ok((Given({ name: n, type: Syntax.Type.Named("Int"), at: token(x).at }), z))
+            }
+        })?
+        for p in params {
+            $a = match p {
+                Choice(choice) => { ..$a, choices: $a.choices.append(choice) }
+                Given(f) => { ..$a, params: $a.params.append(f) }
+            }
+        }
+        $c = end
+    }
+    (_, c2) = word($c, "by")?
+    (by, c3) = clause_list(c2)?
+    $a = { ..$a, by }
+    $c = c3
+    while token($c).kind != End {
+        clause = if peek($c) == "," { skip($c) } else { $c }
+        match peek(clause) {
+            "before" => {
+                (items, end) = clause_list(skip(clause))?
+                $a = { ..$a, before: $a.before.concat(items) }
+                $c = end
+            }
+            "after" => {
+                (items, end) = clause_list(skip(clause))?
+                $a = { ..$a, after: $a.after.concat(items) }
+                $c = end
+            }
+            "alone" => {
+                $a = { ..$a, alone: Bool.True }
+                $c = skip(clause)
+            }
+            _ => return fail(clause, "I expected `before`, `after` or `alone` here.")
+        }
+    }
+    body = block.body.map_try(statement)?
+    Ok({ ..$a, body })
+}
+
+statement : List(Lexer.Token) -> Try(Syntax.Statement, Syntax.Error)
+statement = |line| {
+    c = start(line)
+    at = token(c).at
+    ok = |(what, end)| {
+        done(end)?
+        Ok({ what, at })
+    }
+    match peek(c) {
+        "require" => {
+            (e, end) = exp(skip(c))?
+            ok((Require(e), end))
+        }
+        "let" => {
+            (name, c1) = name_token(skip(c), "a name")?
+            (_, c2) = word(c1, "=")?
+            (e, end) = exp(c2)?
+            ok((Define(name, e), end))
+        }
+        "given" => {
+            (name, c1) = name_token(skip(c), "a name")?
+            (_, c2) = word(c1, ":")?
+            (type, c3) = type_exp(c2)?
+            (about, c4) = if peek(c3) == "(" { parenthesized(c3, exp)? } else { ([], c3) }
+            (_, c5) = word(c4, "from")?
+            (source, c6) = exp(c5)?
+            if peek(c6) == "," {
+                (_, c7) = word(skip(c6), "after")?
+                (since, end) = exp(c7)?
+                ok((Given(name, type, about, source, [since]), end))
+            } else {
+                ok((Given(name, type, about, source, []), c6))
+            }
+        }
+        _ => {
+            second = peek(skip(c))
+            if second == "becomes" {
+                (kind, c1) = name_token(skip(skip(c)), "a state")?
+                (args, end) = parenthesized(c1, arg)?
+                ok((Becomes(peek(c), kind, args), end))
+            } else if second == "ends" {
+                (_, c1) = word(skip(skip(c)), "as")?
+                (label, end) = name_token(c1, "an outcome")?
+                ok((Ends(peek(c), label), end))
+            } else {
+                (f, end) = flow(c)?
+                ok((Flow(f), end))
+            }
+        }
+    }
+}
+
+arg : Cursor -> Got(Syntax.Arg)
+arg = |c| if peek(skip(c)) == ":" {
+    (name, c1) = name_token(c, "a field")?
+    (value, end) = exp(skip(c1))?
+    Ok(({ name: Ok(name), value }, end))
+} else {
+    (value, end) = exp(c)?
+    Ok(({ name: Err(Positional), value }, end))
+}
+
+flow : Cursor -> Got({ from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, favors : Try(Str, [Exact]) })
+flow = |c| {
+    (from, c1) = end_point(c)?
+    (_, c2) = word(c1, "->")?
+    (to, c3) = end_point(c2)?
+    (_, c4) = word(c3, ":")?
+    (amount, c5) = if peek(c4) == "rest" {
+        (Rest, skip(c4))
+    } else {
+        (n, x) = exp(c4)?
+        if token(x).kind == Word {
+            (asset, y) = path(x)?
+            (Of(n, asset), y)
+        } else {
+            (Whole(n), x)
+        }
+    }
+    if peek(c5) == "," {
+        (_, c6) = word(skip(c5), "rounding")?
+        (_, c7) = word(c6, "for")?
+        (who, end) = name_token(c7, "who gains the remainder")?
+        Ok(({ from, to, amount, favors: Ok(who) }, end))
+    } else {
+        Ok(({ from, to, amount, favors: Err(Exact) }, c5))
+    }
+}
+
+end_point : Cursor -> Got(Syntax.End)
+end_point = |c| if peek(c) == "new" {
+    (kind, c1) = name_token(skip(c), "a state")?
+    (args, end) = if peek(c1) == "(" { parenthesized(c1, arg)? } else { ([], c1) }
+    Ok((New(kind, args), end))
+} else {
+    (who, end) = path(c)?
+    Ok((Party(who), end))
+}
+
+# ---- expressions, loosest operators first ----
+
+exp : Cursor -> Got(Syntax.Exp)
+exp = |c| binary(c, ["or"], |c1| binary(c1, ["and"], negation))
+
+negation : Cursor -> Got(Syntax.Exp)
+negation = |c| if peek(c) == "not" {
+    (e, end) = negation(skip(c))?
+    Ok((Syntax.Exp.Not(e), end))
+} else {
+    binary(c, ["==", "!=", "<=", ">=", "<", ">"], |c1| binary(c1, ["+", "-"], |c2| binary(c2, ["*", "/"], prefixed)))
+}
+
+binary : Cursor, List(Str), (Cursor -> Got(Syntax.Exp)) -> Got(Syntax.Exp)
+binary = |c, operators, operand| {
+    (first, after) = operand(c)?
+    var $e = first
+    var $c = after
+    while operators.contains(peek($c)) and token($c).kind != Text {
+        at = token($c).at
+        op = peek($c)
+        (right, end) = operand(skip($c))?
+        $e = Syntax.Exp.Binary(op, $e, right, at)
+        $c = end
+    }
+    Ok(($e, $c))
+}
+
+prefixed : Cursor -> Got(Syntax.Exp)
+prefixed = |c| {
+    at = token(c).at
+    match peek(c) {
+        "total" => {
+            (e, end) = path(skip(c))?
+            Ok((Syntax.Exp.Total(e, at), end))
+        }
+        "final" => {
+            (e, end) = path(skip(c))?
+            Ok((Syntax.Exp.Final(e, at), end))
+        }
+        "time" => {
+            (_, c1) = word(skip(c), "since")?
+            (e, end) = path(c1)?
+            Ok((Syntax.Exp.Since(e, at), end))
+        }
+        "(" => {
+            (e, c1) = exp(skip(c))?
+            (_, end) = word(c1, ")")?
+            Ok((e, end))
+        }
+        _ => {
+            if token(c).kind == Number {
+                (n, c1) = number_token(c)?
+                if peek(c1) == "of" {
+                    (_, c2) = word(skip(c1), "[")?
+                    (members, c3) = separated(c2, path)?
+                    (_, end) = word(c3, "]")?
+                    return Ok((Syntax.Exp.Quorum(n.to_u64() ?? 0, members, at), end))
+                }
+                Ok((Syntax.Exp.Number(n), c1))
+            } else {
+                path(c)
+            }
+        }
+    }
+}
+
+# A name, a call, or fields reached with dots.
+path : Cursor -> Got(Syntax.Exp)
+path = |c| {
+    at = token(c).at
+    (name, c1) = name_token(c, "an expression")?
+    var $e = Syntax.Exp.Name(name, at)
+    var $c = c1
+    if peek(c1) == "(" {
+        (args, end) = parenthesized(c1, exp)?
+        $e = Syntax.Exp.Apply(name, args, at)
+        $c = end
+    }
+    while peek($c) == "." {
+        (f, end) = name_token(skip($c), "a field")?
+        $e = Syntax.Exp.Dot($e, f, token(skip($c)).at)
+        $c = end
+    }
+    Ok(($e, $c))
+}
+
+expect {
+    source =
+        \\protocol Vault(asset: Asset)
+        \\
+        \\state Pool holds asset
+        \\claim Share of Pool
+        \\
+        \\deposit(n) by anyone, before pool.end
+        \\  caller -> pool : n asset
+        \\  pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
+        \\
+        \\promise fair: never lowers pool.asset / Share.supply
+        \\promise exit: anyone can redeem(s) when s * pool.asset >= Share.supply
+    match Parser.parse(source) {
+        Ok(p) => p.actions.len() == 1 and p.promises.len() == 2 and p.states.len() == 1 and p.actions.map(|a| a.body.len()) == [2]
+        Err(_) => Bool.False
+    }
+}
+
+expect match Parser.parse("protocol P\nstate S holds a b") {
+    Err(e) => e == { at: { line: 2, col: 17 }, message: "I expected `holds`, `staked by`, `found by` or `where` here." }
+    Ok(_) => Bool.False
+}
