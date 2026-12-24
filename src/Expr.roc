@@ -1,0 +1,145 @@
+# What a script checks, before deciding how to compute it.
+#
+# An `Expr` is a value read or derived from the transaction. A `Formula` says which transactions
+# are accepted. Neither has an evaluation order: reading something absent simply rejects the
+# transaction, whenever it happens.
+
+import Const
+import Data
+import Int
+import Prim
+
+Expr := [
+    # The script's only argument, the script context.
+    Context,
+    Lit(Const),
+    Call(U64, List(Expr)),
+    # Element `k` of a list, and what remains after dropping `k` elements.
+    Item(Expr, U64),
+    Rest(Expr, U64),
+    Fst(Expr),
+    Snd(Expr),
+].{
+    Formula := [
+        Check(Expr),
+        All(List(Expr.Formula)),
+        # One branch per value of an integer, counting from zero. Other values are rejected.
+        Switch(Expr, List(Expr.Formula)),
+        Reject,
+    ]
+
+    is_eq : Expr, Expr -> Bool
+    is_eq = |a, b| match (a, b) {
+        (Context, Context) => Bool.True
+        (Lit(x), Lit(y)) => x == y
+        (Call(f, xs), Call(g, ys)) => f == g and xs.len() == ys.len() and List.map2(xs, ys, Expr.is_eq).all(|same| same)
+        (Item(x, i), Item(y, j)) => i == j and Expr.is_eq(x, y)
+        (Rest(x, i), Rest(y, j)) => i == j and Expr.is_eq(x, y)
+        (Fst(x), Fst(y)) => Expr.is_eq(x, y)
+        (Snd(x), Snd(y)) => Expr.is_eq(x, y)
+        _ => Bool.False
+    }
+
+    children : Expr -> List(Expr)
+    children = |e| match e {
+        Context | Lit(_) => []
+        Call(_, args) => args
+        Item(x, _) | Rest(x, _) | Fst(x) | Snd(x) => [x]
+    }
+
+    # ---- building ----
+
+    int : I128 -> Expr
+    int = |n| Expr.Lit(Const.CInt(Int.of(n)))
+
+    bytes : List(U8) -> Expr
+    bytes = |b| Expr.Lit(Const.CBytes(b))
+
+    data : Data -> Expr
+    data = |d| Expr.Lit(Const.CData(d))
+
+    ## Field `k` of a constructor.
+    field : Expr, U64 -> Expr
+    field = |d, k| Expr.Item(Expr.fields(d), k)
+
+    fields : Expr -> Expr
+    fields = |d| Expr.Snd(Expr.Call(Prim.un_constr, [d]))
+
+    tag : Expr -> Expr
+    tag = |d| Expr.Fst(Expr.Call(Prim.un_constr, [d]))
+
+    as_int : Expr -> Expr
+    as_int = |d| match d {
+        Call(f, [x]) if f == Prim.i_data => x
+        Lit(CData(I(n))) => Expr.Lit(Const.CInt(n))
+        _ => Expr.Call(Prim.un_i, [d])
+    }
+
+    as_bytes : Expr -> Expr
+    as_bytes = |d| match d {
+        Call(f, [x]) if f == Prim.b_data => x
+        Lit(CData(B(b))) => Expr.Lit(Const.CBytes(b))
+        _ => Expr.Call(Prim.un_b, [d])
+    }
+
+    from_int : Expr -> Expr
+    from_int = |n| match n {
+        Call(f, [x]) if f == Prim.un_i => x
+        Lit(CInt(k)) => Expr.Lit(Const.CData(Data.I(k)))
+        _ => Expr.Call(Prim.i_data, [n])
+    }
+
+    from_bytes : Expr -> Expr
+    from_bytes = |b| match b {
+        Call(f, [x]) if f == Prim.un_b => x
+        Lit(CBytes(k)) => Expr.Lit(Const.CData(Data.B(k)))
+        _ => Expr.Call(Prim.b_data, [b])
+    }
+
+    as_list : Expr -> Expr
+    as_list = |d| Expr.Call(Prim.un_list, [d])
+
+    ## Element at a position that is only known when the script runs.
+    at : Expr, Expr -> Expr
+    at = |list, index| match index {
+        Lit(CInt(n)) => Expr.Item(list, n.to_u64() ?? 0)
+        _ => Expr.Item(Expr.Call(Prim.drop_list, [index, list]), 0)
+    }
+
+    ## A constructor with the given fields.
+    constr : I128, List(Expr) -> Expr
+    constr = |i, args| Expr.Call(Prim.constr_data, [Expr.int(i), Expr.list_of(args)])
+
+    list_of : List(Expr) -> Expr
+    list_of = |args| {
+        var $list = Expr.Call(Prim.mk_nil, [Expr.Lit(Const.CUnit)])
+        for arg in args.iter_rev() {
+            $list = Expr.Call(Prim.mk_cons, [arg, $list])
+        }
+        $list
+    }
+
+    # ---- checks ----
+
+    same_data : Expr, Expr -> Expr.Formula
+    same_data = |a, b| Expr.Formula.Check(Expr.Call(Prim.eq_data, [a, b]))
+
+    same_bytes : Expr, Expr -> Expr.Formula
+    same_bytes = |a, b| Expr.Formula.Check(Expr.Call(Prim.eq_bytes, [a, b]))
+
+    same_int : Expr, Expr -> Expr.Formula
+    same_int = |a, b| Expr.Formula.Check(Expr.Call(Prim.eq_int, [a, b]))
+
+    at_most : Expr, Expr -> Expr.Formula
+    at_most = |a, b| Expr.Formula.Check(Expr.Call(Prim.lte_int, [a, b]))
+
+    less : Expr, Expr -> Expr.Formula
+    less = |a, b| Expr.Formula.Check(Expr.Call(Prim.lt_int, [a, b]))
+
+    ## A constructor carries the expected tag.
+    has_tag : Expr, I128 -> Expr.Formula
+    has_tag = |d, i| Expr.same_int(Expr.tag(d), Expr.int(i))
+
+    empty_list : Expr -> Expr.Formula
+    empty_list = |list| Expr.Formula.Check(Expr.Call(Prim.null_list, [list]))
+}
