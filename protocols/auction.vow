@@ -12,7 +12,9 @@ raise(n, who: Party) by anyone, before until
 settle by anyone, after until
   lot -> seller : lot.money money
   lot -> bidder : rest
-  lot ends as Sold
 
 promise rising: only settle lower lot.money
 promise exclusive: never raise with settle
+promise refunded: raise -> bidder : lot.money money
+promise proceeds: settle -> seller : lot.money money
+promise delivered: settle -> bidder : lot.item item

@@ -35,12 +35,10 @@ settle by policy.owner
   require event.at <= policy.start + term
   pool -> caller : policy.cover * event.severity asset, rounding for pool
   policy -> caller : rest
-  policy ends as Settled
   pool becomes pool(locked: locked - policy.cover)
 
 expire by anyone, after policy.start + term + grace
   policy -> caller : rest
-  policy ends as Expired
   pool becomes pool(locked: locked - policy.cover)
 
 promise covered: keeps pool.asset >= pool.locked

@@ -12,11 +12,9 @@ award by anyone
   given verdict: Verdict from judge
   require verdict.at <= until + grace
   prize -> verdict.winner : rest
-  prize ends as Awarded
 
 expire by anyone, after until + grace
   prize -> sponsor : rest
-  prize ends as Expired
 
 promise growing: only award, expire lower prize.ada
 promise recovered: anyone can expire

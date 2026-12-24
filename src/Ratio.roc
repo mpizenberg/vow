@@ -22,6 +22,16 @@ Ratio := { num : Poly, den : Poly, by : List(Poly) }.{
     is_whole : Ratio -> Bool
     is_whole = |r| r.den == Poly.of(1)
 
+    ## Before rounding a flow, check whether the division is exact for every amount.
+    ## The divisors still have to be positive.
+    simplify : Ratio -> Ratio
+    simplify = |r| if r.is_whole() { r } else {
+        match Poly.divide(r.num, r.den) {
+            Ok(q) => { ..r, num: q, den: Poly.of(1) }
+            Err(_) => r
+        }
+    }
+
     plus : Ratio, Ratio -> Ratio
     plus = |a, b| {
         by = a.by.concat(b.by)
@@ -62,4 +72,16 @@ Ratio := { num : Poly, den : Poly, by : List(Poly) }.{
 
     to_str : Ratio -> Str
     to_str = |r| if Ratio.is_whole(r) { r.num.to_str() } else { "(${r.num.to_str()}) / (${r.den.to_str()})" }
+}
+
+expect {
+    x = Ratio.named("x")
+    half = Ratio.over(x, Ratio.of(Poly.of(2)))
+    Ratio.simplify(half) == half and Ratio.simplify(Ratio.plus(half, half)) == x
+}
+
+expect {
+    x = Ratio.named("x")
+    q = Ratio.simplify(Ratio.over(Ratio.times(x, x), x))
+    q == x and q.by == [Poly.named("x")]
 }

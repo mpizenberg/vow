@@ -12,8 +12,8 @@ collect by anyone, after next
 
 cancel by subscriber
   plan -> subscriber : rest
-  plan ends as Cancelled
 
 promise limited: only collect, cancel lower plan.price
 promise free: subscriber can cancel
 promise served: anyone can collect when plan.price >= price.amount
+promise received: collect -> service : price

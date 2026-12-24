@@ -79,7 +79,6 @@ Syntax :: [].{
     Step : [
         Flow({ from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, favors : Try(Str, [Exact]) }),
         Becomes(Str, Str, List(Syntax.Arg)),
-        Ends(Str, Str),
         Require(Syntax.Exp),
         Define(Str, Syntax.Exp),
         # `given q: Quote from oracle`: what the holder of the token `oracle` publishes.
@@ -96,13 +95,15 @@ Syntax :: [].{
 
     # The forms a promise can take.
     Vow : [
-        # `keeps E`: every transaction satisfies E, which may mention `final` values.
+        # `keeps E`: E holds in every state.
         Keeps(Syntax.Exp),
         # `never lowers E` and `only a, b lower E`: every other action leaves the ratio E at least
         # as high. A state that ends lowers it to nothing.
         OnlyLower(List(Str), Syntax.Exp),
         # `W can action(args) when E`: the action needs nothing but W's approval and E.
         Can(Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp)),
+        # `a -> who : amount`: the marked outputs cover at least this much.
+        Pays(Str, Syntax.Exp, Syntax.Amount),
         # `never a with b`: no transaction, and no moment, allows both.
         NeverBoth(Str, Str),
         # `only a, b move E`: no other action changes E.

@@ -33,7 +33,6 @@ refund(n) by anyone, after until
 close by owner, after until
   require Ticket.supply == 0
   sale -> owner : rest
-  sale ends as Closed
 
 promise fair: only contribute lower sale.token / Ticket.supply
 promise refundable: anyone can refund(n) when paid == 0, Ticket.supply < minimum

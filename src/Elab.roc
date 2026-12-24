@@ -62,7 +62,7 @@ Elab :: [].{
             }
         }
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
-        base = { source, names: params.names, shared: params.names, kind: Err(NoState), caller: "caller" }
+        base = { source, names: params.names, shared: params.names, kind: Err(NoState), transition: Bool.False, caller: "caller" }
         kinds = source.states.map_try(|s| kind(base, s))?
         deals = source.actions.map_try(|a| deal(base, kinds, a))?.map(|d| { ..d, facts: Unique.of(d.facts.concat(not_zero(d, kinds, params.facts))) })
         for d in deals {
@@ -96,6 +96,23 @@ Elab :: [].{
     in_promise : Syntax.Protocol, Model.Protocol, Str, List((Str, Str)), Syntax.Exp -> Try(Model.Val, Syntax.Error)
     in_promise = |source, p, kind_name, given, e| eval(promise_scope(source, p, kind_name, given)?, e)
 
+    payment : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp, Syntax.Amount, Syntax.Pos -> Try({ to : Expr, asset : Model.Asset, amount : Ratio }, Syntax.Error)
+    payment = |source, p, k, who, due, at| {
+        scope = promise_scope(source, p, k.name, [])?
+        to = match eval(scope, who)? {
+            Party(address) => address
+            _ => return error(Syntax.Exp.pos(who), "A payment promise needs a Party with an address.")
+        }
+        (asset, amount) = money({ ..scope, transition: Bool.True }, due, at)?
+        claim_of(source, asset, [k.name], at)?
+        own = "${Model.variable(k.name)}."
+        known = |v| v.starts_with(own) or v.starts_with("param:") or v == "hash:${k.name}"
+        if ![to, asset.policy, asset.name].join_map(Expr.free).all(known) {
+            return error(at, "The recipient and asset must be known to `${k.name}`.")
+        }
+        Ok({ to, asset, amount })
+    }
+
     ## Who a promise says can act.
     approver : Syntax.Protocol, Model.Protocol, Str, Syntax.Exp -> Try(Model.Approval, Syntax.Error)
     approver = |source, p, kind_name, e| approval(promise_scope(source, p, kind_name, [])?, e)
@@ -107,6 +124,8 @@ Scope : {
     # Those that a definition for the whole protocol can use.
     shared : List((Str, Model.Val)),
     kind : Try(Str, [NoState]),
+    # Whether both sides of the transaction are in scope.
+    transition : Bool,
     # How the source calls the person who submits the transaction.
     caller : Str,
 }
@@ -124,7 +143,7 @@ promise_scope = |source, p, kind_name, given| {
     }
     arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
     shared = own.concat(states).concat(params.names)
-    Ok({ source, names: arguments.concat(shared), shared, kind: Ok(kind_name), caller: "caller" })
+    Ok({ source, names: arguments.concat(shared), shared, kind: Ok(kind_name), transition: Bool.False, caller: "caller" })
 }
 
 # ---- storage ----
@@ -244,7 +263,16 @@ kind = |base, s| {
     scope = { ..base, names: d.names.concat(base.names) }
     holds = held_assets(scope, s)?
     for h in holds {
-        claim_of(base.source, h.asset, [s.name], s.at)?
+        if Ok(h.asset.key) == claim {
+            return error(s.at, "`${h.asset.key}` is already the claim of `${s.name}`. Leave it out of `holds`.")
+        }
+        claim_of(base.source, h.asset, [], s.at)?
+        if holds.count_if(|x| x.label == h.label) > 1 or d.reads.any(|x| x.name == "${own}.${h.label}") {
+            return error(s.at, "`${own}.${h.label}` names two amounts. Give each a different name.")
+        }
+        if holds.count_if(|x| x.asset.key == h.asset.key) > 1 {
+            return error(s.at, "`${s.name}` lists the same asset twice in `holds`.")
+        }
     }
     value = Expr.Free("${own}.value")
     amounts = holds.map(|h| {
@@ -375,13 +403,19 @@ alike = |source, s| {
     if s.of.is_ok() or group.len() > 1 { group } else { [] }
 }
 
+# The last part of `holds price.asset` names the quantity `order.asset`.
+held_label : Syntax.Exp -> Str
+held_label = |e| match e {
+    Name(x, _) | Dot(_, x, _) => x
+    _ => ""
+}
+
 # The assets whose amounts matter in a state, given the values of its fields.
 held_assets : Scope, Syntax.State -> Try(List({ label : Str, asset : Model.Asset }), Syntax.Error)
 held_assets = |scope, s| s.holds.map_try(|e| {
-    label = match e {
-        Name(x, _) => x
-        Dot(_, f, _) => f
-        _ => ""
+    label = held_label(e)
+    if label.is_empty() {
+        return error(Syntax.Exp.pos(e), "Name the asset in `holds` so its amount has a name.")
     }
     match eval(scope, e)? {
         AssetOf(a) => Ok({ label, asset: a })
@@ -471,11 +505,7 @@ eval = |scope, e| match e {
             StateOf(name) => {
                 state = scope.source.states.find_first(|s| s.name == name)
                 holds = state.map_ok(|s| s.holds) ?? []
-                held = holds.any(|h| match h {
-                    Name(x, _) => x == f
-                    Dot(_, x, _) => x == f
-                    _ => Bool.False
-                })
+                held = holds.any(|h| held_label(h) == f)
                 if held {
                     Ok(Model.Val.Num(Ratio.named("${Model.variable(name)}.${f}")))
                 } else {
@@ -512,7 +542,8 @@ eval = |scope, e| match e {
     }
     Total(Dot(Name(action, _), param, _), _) => Ok(Model.Val.Num(Ratio.named("total ${action}.${param}")))
     Total(_, at) => error(at, "`total` sums a parameter of an action, as in `total sell.n`.")
-    Final(inner, at) => match eval(scope, inner)? {
+    Final(_, at) if !scope.transition => error(at, "Use `final` in a `require` or a payment promise. Here the expression describes a single state.")
+    Final(inner, at) => match eval({ ..scope, transition: Bool.False }, inner)? {
         Num(r) => Ok(Model.Val.Num(Ratio.map(r, |p| {
             Poly.replace(p, Poly.vars(p).map(|v| { name: v, value: Poly.named("final ${v}") }))
         })))
@@ -536,6 +567,7 @@ eval = |scope, e| match e {
         y = eval(scope, b)?
         clash = error(at, "I can't compute `${Syntax.Exp.show(e)}`: `${Syntax.Exp.show(a)}` is ${what_is(x)}, and `${Syntax.Exp.show(b)}` is ${what_is(y)}.")
         match (x, y) {
+            (_, Num(q)) if op == "/" and Poly.all_positive(Poly.negate(q.num)) => error(at, "The divisor `${Syntax.Exp.show(b)}` can never be positive.")
             (Num(p), Num(q)) => match op {
                 "+" => Ok(Model.Val.Num(Ratio.plus(p, q)))
                 "-" => Ok(Model.Val.Num(Ratio.minus(p, q)))
@@ -674,7 +706,6 @@ mentioned = |kinds, a| {
                 })
             }
             Becomes(v, w, _) => ([v], [w])
-            Ends(v, _) => ([v], [])
             _ => ([], [])
         }
         { used: acc.used.concat(uses.drop_if(|v| acc.made.contains(v))), made: acc.made.concat(makes) }
@@ -684,26 +715,14 @@ mentioned = |kinds, a| {
 
 deal : Scope, List(Model.Kind), Syntax.Action -> Try(Model.Deal, Syntax.Error)
 deal = |base, kinds, a| {
-    emptied = a.body.join_map(|s| match s.what {
+    ended = a.body.join_map(|s| match s.what {
         Flow({ from: Party(e), amount: Rest, .. }) => [{ name: Syntax.Exp.show(e), at: s.at }]
         _ => []
     })
-    ended = a.body.join_map(|s| match s.what {
-        Ends(name, _) => [{ name, at: s.at }]
-        _ => []
-    })
-    for list in [emptied, ended] {
-        for e in list {
-            if list.count_if(|x| x.name == e.name) > 1 {
-                return error(e.at, "`${e.name}` can only end once, and one person gets its rest.")
-            }
+    for e in ended {
+        if ended.count_if(|x| x.name == e.name) > 1 {
+            return error(e.at, "`${e.name}` can only end once, and one person gets its rest.")
         }
-    }
-    for e in ended.drop_if(|x| emptied.any(|y| y.name == x.name)) {
-        return error(e.at, "`${e.name}` ends, so say who gets what it still holds, as in `${e.name} -> caller : rest`.")
-    }
-    for e in emptied.drop_if(|x| ended.any(|y| y.name == x.name)) {
-        return error(e.at, "Everything leaves `${e.name}`, so say how it ends, as in `${e.name} ends as Closed`.")
     }
     states = mentioned(kinds, a)
     state : Try(Str, [Creates])
@@ -819,7 +838,7 @@ deal = |base, kinds, a| {
     match beside {
         Ok(k) if !ended.any(|e| e.name == Model.variable(k.name)) => {
             name = Model.variable(k.name)
-            return error(a.at, "`${a.name}` uses `${name}` beside another state, which only works if `${name}` ends. Say how, as in `${name} ends as Closed`.")
+            return error(a.at, "`${a.name}` uses `${name}` beside another state, which only works if `${name}` ends. Write `${name} -> caller : rest`.")
         }
         _ => {}
     }
@@ -994,7 +1013,7 @@ creation = |scope, kinds, name, args, at| {
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)
 statement = |scope, kinds, d, s| match s.what {
     Require(e) => {
-        facts = condition(scope, e)?
+        facts = condition({ ..scope, transition: Bool.True }, e)?
         Ok(({ ..d, facts: d.facts.concat(facts) }, scope))
     }
     Define(name, e) => {
@@ -1017,8 +1036,6 @@ statement = |scope, kinds, d, s| match s.what {
         Ok(_) => error(s.at, "`${from}` is not the state this action changes.")
         Err(_) => error(s.at, "There is no state called `${to}`.")
     }
-    # The rest of a state leaves it when it ends, so one line says what the other does.
-    Ends(_, _) => Ok((d, scope))
     # Read before the choices of an action, which may pick from it.
     Given(_, _, _) => Ok((d, scope))
     Flow(f) => {
@@ -1034,27 +1051,31 @@ leads_to = |d, next, at| match d.next {
     _ => error(at, "`${d.action}` already says what becomes of `${d.state.map_ok(Model.variable) ?? "it"}`.")
 }
 
+money : Scope, Syntax.Amount, Syntax.Pos -> Try((Model.Asset, Ratio), Syntax.Error)
+money = |scope, amount, at| match amount {
+    Of(n, a) => {
+        ratio = number(scope, n)?
+        match eval(scope, a)? {
+            AssetOf(x) => Ok((x, Ratio.simplify(ratio)))
+            _ => error(at, "`${Syntax.Exp.show(a)}` is not an asset.")
+        }
+    }
+    Whole(e) => match eval(scope, e)? {
+        Money(x, ratio) => Ok((x, Ratio.simplify(ratio)))
+        _ => error(at, "I expected an amount of some asset, such as `n asset`.")
+    }
+    Rest => error(at, "Say how much the payment must cover, as in `lot.money money`.")
+}
+
 flow : Scope, List(Model.Kind), Model.Deal, Holder, Holder, { amount : Syntax.Amount, favors : Try(Str, [Exact]), .. }, Syntax.Pos -> Try(Model.Deal, Syntax.Error)
 flow = |scope, kinds, d, from, to, f, at| {
-    (asset, amount) = match f.amount {
-        Of(n, a) => {
-            ratio = number(scope, n)?
-            match eval(scope, a)? {
-                AssetOf(x) => (x, ratio)
-                _ => return error(at, "`${Syntax.Exp.show(a)}` is not an asset.")
-            }
-        }
-        Whole(e) => match eval(scope, e)? {
-            Money(x, ratio) => (x, ratio)
-            _ => return error(at, "I expected an amount of some asset, such as `n asset`.")
-        }
-        Rest => return match (from, to) {
-            (State(k), Caller) if d.side == Ok(k) => Ok(d)
-            (State(k), Caller) if d.state == Ok(k) => leads_to(d, End(Err(ToCaller)), at)
-            (State(k), Someone(address)) if d.state == Ok(k) => leads_to(d, End(Ok(address)), at)
-            (State(k), Someone(_)) => error(at, "`${Model.variable(k)}` ends beside another state, so its rest can only go to the caller.")
-            _ => error(at, "Only a state has a `rest` to give, to the caller or to a party.")
-        }
+    (asset, amount) = match (f.amount, from, to) {
+        (Rest, State(k), Caller) if d.side == Ok(k) => return Ok(d)
+        (Rest, State(k), Caller) if d.state == Ok(k) => return leads_to(d, End(Err(ToCaller)), at)
+        (Rest, State(k), Someone(address)) if d.state == Ok(k) => return leads_to(d, End(Ok(address)), at)
+        (Rest, State(k), Someone(_)) => return error(at, "`${Model.variable(k)}` ends beside another state, so its rest can only go to the caller.")
+        (Rest, _, _) => return error(at, "Only a state has a `rest` to give, to the caller or to a party.")
+        _ => money(scope, f.amount, at)?
     }
     names = |h| match h {
         Caller => ["caller", scope.caller]

@@ -36,7 +36,6 @@ borrow(d, c, start: Time, who: Owner) by anyone
 repay by loan.borrower
   caller -> pool : owed asset, rounding for pool
   loan -> caller : rest
-  loan ends as Repaid
   pool becomes pool(lent: lent - loan.debt)
 
 liquidate by anyone
@@ -45,7 +44,6 @@ liquidate by anyone
   require owed > loan.pledge * quote.price * safe
   caller -> pool : owed asset, rounding for pool
   loan -> caller : rest
-  loan ends as Liquidated
   pool becomes pool(lent: lent - loan.debt)
 
 promise fair: never lowers worth

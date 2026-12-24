@@ -15,23 +15,19 @@ state Reserved(seller: Party, bidder: Party, price: Money, deadline: Time)
 buy by anyone
   caller -> seller : price
   sale -> caller : rest
-  sale ends as Sold
 
 reprice(to: Money) by seller
   sale becomes sale(price: to)
 
 delist by seller
   sale -> seller : rest
-  sale ends as Withdrawn
 
 sell by anyone
   caller -> bidder : 1 item
   bid -> caller : rest
-  bid ends as Filled
 
 retract by bidder
   bid -> bidder : rest
-  bid ends as Retracted
 
 accept(seller: Party) by anyone, before until
   pledge becomes reserved(seller, bidder, price, deadline)
@@ -39,16 +35,13 @@ accept(seller: Party) by anyone, before until
 
 renege by bidder
   pledge -> bidder : rest
-  pledge ends as Reneged
 
 collect by bidder
   bidder -> seller : price
   reserved -> bidder : rest
-  reserved ends as Collected
 
 release by seller, after deadline
   reserved -> seller : rest
-  reserved ends as Released
 
 promise honored: bidder can collect
 promise returned: seller can release

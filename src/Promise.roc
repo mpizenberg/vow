@@ -32,6 +32,7 @@ Promise :: [].{
             OnlyLower(names, e) => steps(source, checked, names, e, p.at, |before, after| Model.Fact.AtLeastZero(Ratio.excess(after, before)))?
             OnlyMove(names, e) => steps(source, checked, names, e, p.at, |before, after| Model.Fact.IsZero(Ratio.excess(after, before)))?
             Keeps(e) => keeps(source, checked, e, p.at)?
+            Pays(name, who, due) => pays(source, checked, name, who, due, p.at)?
             NeverBoth(a, b) => never_both(checked, a, b, p.at)?
             Can(who, name, args, conditions) => can(source, checked, who, name, args, conditions, p.at)?
         }
@@ -74,12 +75,19 @@ worst = |all| all.fold(Proved, |found, v| match (found, v) {
 # Proves a goal without relying on the maker of a state that nothing checks, or else says so.
 sure : Model.Protocol, Model.Kind, Rule.Rule, List(Model.Fact) -> Promise.Verdict
 sure = |protocol, kind, r, goals| {
-    doubted = Tighten.certain(protocol, kind, r)
-    alone = settle(r.name, doubted.known, goals.map(|g| Model.Fact.map(g, doubted.seen)))
-    match alone {
-        Proved if Tighten.is_checked(kind) or !may_repeat(kind) => Proved
-        _ => conditional(protocol, kind, allowed_by(r, Tighten.known(protocol, kind, r), goals))
+    # A time-dependent promise must hold at any moment in the interval, even if a field
+    # that controls the direction of a price has the wrong sign.
+    now = Poly.named("now")
+    window = if Tighten.hypotheses(goals).any(|p| Poly.mentions(p, "now")) {
+        [Poly.minus(now, Poly.named("now.from")), Poly.minus(Poly.named("now.until"), now)]
+    } else { [] }
+    if !Tighten.is_checked(kind) and !may_repeat(kind) {
+        doubtful = Tighten.doubtful(protocol, kind, r)
+        if goals.all(|g| Tighten.follows(doubtful.known.concat(window), Model.Fact.map(g, doubtful.seen))) {
+            return Proved
+        }
     }
+    conditional(protocol, kind, allowed_by(r, Tighten.known(protocol, kind, r).concat(window), goals))
 }
 
 conditional : Model.Protocol, Model.Kind, Promise.Verdict -> Promise.Verdict
@@ -117,7 +125,7 @@ ending = |kind, r, p| {
 ratio_of : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp -> Try(Ratio, Syntax.Error)
 ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, kind.name, [], e)? {
     Num(r) => {
-        about(protocol, kind, [r.num, r.den], Syntax.Exp.pos(e))?
+        about(protocol, kind, [r.num, r.den].concat(r.by), Syntax.Exp.pos(e))?
         Ok(r)
     }
     _ => error(Syntax.Exp.pos(e), "I expected an amount, and `${Syntax.Exp.show(e)}` is not one.")
@@ -129,7 +137,7 @@ about : Model.Protocol, Model.Kind, List(Poly), Syntax.Pos -> Try({}, Syntax.Err
 about = |protocol, kind, polys, at| {
     kept = Tighten.hypotheses(kind.invariants).join_map(Poly.vars)
     others = protocol.kinds.drop_if(|k| k.name == kind.name)
-    named = polys.join_map(Poly.vars)
+    named = polys.join_map(Poly.vars).map(|v| v.drop_prefix("final "))
     match named.find_first(|v| others.any(|k| v.starts_with("${Model.variable(k.name)}.") or k.claim.map_ok(|c| "${c}.supply") == Ok(v))) {
         Ok(v) => return error(at, "This promise is about `${Model.variable(kind.name)}`, and `${v}` belongs to another state.")
         Err(_) => {}
@@ -139,6 +147,9 @@ about = |protocol, kind, polys, at| {
         Err(_) => Ok({})
     }
 }
+
+positive : Poly -> Model.Fact
+positive = |p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))
 
 # Whatever happens without the named actions meets a goal about an amount.
 steps : Syntax.Protocol, Tighten.Checked, List(Str), Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
@@ -152,7 +163,7 @@ steps = |source, checked, excepted, e, at, goal| {
     shared = kind.claim.map_ok(|c| [Poly.named("${c}.supply")]) ?? []
     judged = |r, whose, leads| {
         after = Ratio.map(before, leads)
-        exists = Poly.factors(before.den).drop_if(|p| shared.contains(p)).map(|p| Model.Fact.AtLeastZero(Poly.minus(leads(p), Poly.of(1))))
+        exists = before.by.drop_if(|p| shared.contains(p)).join_map(|p| [positive(p), positive(leads(p))])
         sure(protocol, whose, r, [goal(before, after)].concat([before, after].map(|x| Model.Fact.AtLeastZero(x.den))).concat(exists))
     }
     alone = rules.map(|r| judged(r, kind, |p| ending(kind, r, p)))
@@ -189,15 +200,59 @@ keeps = |source, { protocol, spends, creates }, e, at| {
     Ok(worst(new.concat(old)))
 }
 
-never_both : Tighten.Checked, Str, Str, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
-never_both = |{ protocol, spends, creates: _ }, a, b, at| {
-    rules_with = |name| {
-        deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
-        kind = protocol.kinds.find_first(|k| Ok(k.name) == deal.state) ? |_| { at, message: "`${name}` doesn't act on a state." }
-        Ok({ kind, rules: spends.keep_if(|r| r.actions.contains(name)) })
+action : Tighten.Checked, Str, Syntax.Pos -> Try({ deal : Model.Deal, kind : Model.Kind, rules : List(Rule.Rule) }, Syntax.Error)
+action = |{ protocol, spends, .. }, name, at| {
+    deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
+    kind = protocol.kinds.find_first(|k| Ok(k.name) == deal.state) ? |_| { at, message: "`${name}` doesn't act on a state." }
+    Ok({ deal, kind, rules: spends.keep_if(|r| r.actions.contains(name)) })
+}
+
+# A payment is measured at its marked outputs. The rest is a separate output, after all moves
+# and without the claims and seals that end with the state.
+pays : Syntax.Protocol, Tighten.Checked, Str, Syntax.Exp, Syntax.Amount, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+pays = |source, checked, name, who, due, at| {
+    { kind, rules, .. } = action(checked, name, at)?
+    { to, asset, amount } = Elab.payment(source, checked.protocol, kind, who, due, at)?
+    about(checked.protocol, kind, [amount.num, amount.den].concat(amount.by), at)?
+    if rules.is_empty() {
+        return Ok(Broken("${name}, which is never possible", [], Err(NoRule)))
     }
-    x = rules_with(a)?
-    y = rules_with(b)?
+    judged = rules.map(|r| {
+        paid = r.payments.keep_if(|p| p.made.is_err() and p.to == to).join_map(|p| p.lines)
+        # The ledger's value comparison also rejects a negative remainder.
+        finals = Rule.finals(kind, r)
+        left = match r.next {
+            Ends(Ok(_)) => kind.holds.map(|h| {
+                held = Poly.named(Rule.quantity(kind, h.asset))
+                { asset: h.asset, amount: Poly.replace(held, finals) }
+            })
+            _ => []
+        }
+        rest = match r.next {
+            Ends(Ok(address)) if address == to => left
+            _ => []
+        }
+        got = paid.concat(rest).keep_if(|l| l.asset == asset).fold(Poly.zero, |sum, l| Poly.plus(sum, l.amount))
+        promised = Ratio.map(amount, |p| Poly.replace(p, Poly.vars(p).keep_if(|v| v.starts_with("final ")).map(|v| {
+            { name: v, value: ending(kind, r, Poly.named(v.drop_prefix("final "))) }
+        })))
+        enough = Model.Fact.AtLeastZero(Ratio.excess(Ratio.of(got), promised))
+        goals = promised.by.map(positive).append(enough)
+        possible = { ..r, facts: r.facts.concat(left.map(|l| Model.Fact.AtLeastZero(l.amount))) }
+        verdict = sure(checked.protocol, kind, possible, goals)
+        match verdict {
+            Broken(place, numbers, rule) if got.is_zero() => Broken("${place}, which need not pay `${Syntax.Exp.show(who)}` any `${asset.key}`", numbers, rule)
+            _ => verdict
+        }
+    })
+    Ok(worst(judged))
+}
+
+never_both : Tighten.Checked, Str, Str, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+never_both = |checked, a, b, at| {
+    protocol = checked.protocol
+    x = action(checked, a, at)?
+    y = action(checked, b, at)?
     # Two transactions about the same states each have their own numbers, but their intervals overlap.
     states = protocol.kinds.map(|k| "${Model.variable(k.name)}.").concat(protocol.param_reads.map(|p| p.name)).append("total ")
     claims = protocol.kinds.join_map(|k| k.claim.map_ok(|c| ["${c}.supply"]) ?? [])
@@ -226,9 +281,9 @@ never_both = |{ protocol, spends, creates: _ }, a, b, at| {
 # of the script. What is left to them is their own approval and to act within the action's own time
 # window, which can't be empty.
 can : Syntax.Protocol, Tighten.Checked, Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp), Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
-can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at| {
-    deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
-    kind = protocol.kinds.find_first(|k| Ok(k.name) == deal.state) ? |_| { at, message: "`${name}` doesn't act on a state." }
+can = |source, checked, who, name, args, conditions, at| {
+    protocol = checked.protocol
+    { deal, kind, rules } = action(checked, name, at)?
     if args.len() != deal.params.len() {
         return error(at, "`${name}` takes ${deal.params.len().to_str()} arguments.")
     }
@@ -263,10 +318,9 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
     }
     # The exact amounts a wallet computes for one use.
     used = amounts(deal)
-    positive = deal.params.map(|p| Poly.minus(Poly.named(p), Poly.of(1)))
+    amounts_given = deal.params.map(|p| Poly.minus(Poly.named(p), Poly.of(1)))
     supply = kind.claim.map_ok(|c| Poly.named("${c}.supply")) ?? Poly.zero
     returned = used.nets.find_first(|n| Ok(n.key) == kind.claim).map_ok(|n| n.amount) ?? Poly.zero
-    rules = spends.keep_if(|r| r.actions.contains(name))
     if rules.is_empty() {
         return Ok(Broken("${name}, which is never possible", [], Err(NoRule)))
     }
@@ -286,7 +340,7 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
         })
         settled = |p| concrete(Poly.replace(p, after.map(|x| { ..x, name: "final ${x.name}" })))
         known = Tighten.known(protocol, kind, { ..r, facts: kind.genuine })
-        conditions_met = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
+        conditions_met = known.concat(Tighten.hypotheses(stated)).concat(amounts_given).concat(claims).concat(used.rounding)
         checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
             # Whoever acts gives values that make sense.
             Approved(_) | Real(_, _) | Different(_, _) => Bool.True
@@ -339,11 +393,11 @@ amounts : Model.Deal -> Used
 amounts = |deal| {
     # `down * den <= num < (down + 1) * den`, and the same from above when rounding up.
     # A wallet counts with the end of the interval that costs most.
-    quotient = |name, exact, round, pays| if round == Exact {
+    quotient = |name, exact, round, incoming| if round == Exact {
         { amount: exact.num, facts: [] }
     } else {
         grows = Poly.all_positive(Poly.linear_in(exact.num, "now").factor)
-        r = Ratio.map(exact, |p| Poly.replace(p, [{ name: "now", value: Poly.named(if grows == pays { "now.until" } else { "now.from" }) }]))
+        r = Ratio.map(exact, |p| Poly.replace(p, [{ name: "now", value: Poly.named(if grows == incoming { "now.until" } else { "now.from" }) }]))
         q = Poly.named(name)
         surplus = Poly.minus(Poly.times(q, r.den), r.num)
         slack = Poly.minus(r.den, Poly.of(1))

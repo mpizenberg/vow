@@ -5,7 +5,6 @@ state Account(owners: List<Key>, agent: Key, budget: Money, spent: Int, period: 
 
 control by 2 of owners
   account -> caller : rest
-  account ends as Moved
 
 spend(n) by agent, before renews
   require spent + n <= budget.amount

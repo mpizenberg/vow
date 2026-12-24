@@ -12,7 +12,6 @@ update(p: Price, t: Time) by maker
 
 cancel by maker
   order -> maker : rest
-  order ends as Cancelled
 
 promise fair: only update, cancel lower (order.give * order.price).amount + order.asset
 promise exit: order.maker can cancel

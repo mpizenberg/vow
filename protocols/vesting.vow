@@ -9,6 +9,5 @@ release(n) by holder
 
 finish by holder, after end
   grant -> holder : rest
-  grant ends as Vested
 
 promise recovered: holder can finish

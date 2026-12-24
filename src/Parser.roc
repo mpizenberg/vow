@@ -271,6 +271,11 @@ vow = |c| {
                 _ => fail(c1, "I expected `lower` or `move` here.")
             }
         }
+        name if peek(skip(c)) == "->" => {
+            (who, c1) = path(skip(skip(c)))?
+            (amount, end) = amount_after(c1)?
+            finish((Pays(name, who, amount), end))
+        }
         _ => {
             (who, c1) = exp(c)?
             (_, c2) = word(c1, "can")?
@@ -379,10 +384,6 @@ statement = |line| {
                 (kind, c1) = name_token(skip(skip(c)), "a state")?
                 (args, end) = parenthesized(c1, arg)?
                 ok((Becomes(peek(c), kind, args), end))
-            } else if second == "ends" {
-                (_, c1) = word(skip(skip(c)), "as")?
-                (label, end) = name_token(c1, "an outcome")?
-                ok((Ends(peek(c), label), end))
             } else {
                 (f, end) = flow(c)?
                 ok((Flow(f), end))
@@ -406,18 +407,7 @@ flow = |c| {
     (from, c1) = end_point(c)?
     (_, c2) = word(c1, "->")?
     (to, c3) = end_point(c2)?
-    (_, c4) = word(c3, ":")?
-    (amount, c5) = if peek(c4) == "rest" {
-        (Rest, skip(c4))
-    } else {
-        (n, x) = exp(c4)?
-        if token(x).kind == Word {
-            (asset, y) = path(x)?
-            (Of(n, asset), y)
-        } else {
-            (Whole(n), x)
-        }
-    }
+    (amount, c5) = amount_after(c3)?
     if peek(c5) == "," {
         (_, c6) = word(skip(c5), "rounding")?
         (_, c7) = word(c6, "for")?
@@ -425,6 +415,21 @@ flow = |c| {
         Ok(({ from, to, amount, favors: Ok(who) }, end))
     } else {
         Ok(({ from, to, amount, favors: Err(Exact) }, c5))
+    }
+}
+
+amount_after : Cursor -> Got(Syntax.Amount)
+amount_after = |c| {
+    (_, start_amount) = word(c, ":")?
+    if peek(start_amount) == "rest" {
+        return Ok((Rest, skip(start_amount)))
+    }
+    (n, x) = exp(start_amount)?
+    if token(x).kind == Word {
+        (asset, y) = path(x)?
+        Ok((Of(n, asset), y))
+    } else {
+        Ok((Whole(n), x))
     }
 }
 

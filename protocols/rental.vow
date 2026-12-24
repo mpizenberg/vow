@@ -19,7 +19,6 @@ expire by anyone, after until
 
 withdraw by owner
   listed -> owner : rest
-  listed ends as Withdrawn
 
 promise lasting: only expire lowers rented.until
 promise returned: anyone can expire

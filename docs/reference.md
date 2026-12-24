@@ -33,7 +33,7 @@ Everything in a transaction happens at once, so there is no order and no "then".
 | --- | --- |
 | `pool.asset` | the amount before the transaction |
 | `total sellA.n` | the sum over all uses of an action in this transaction |
-| `final pool.asset` | the amount after the transaction |
+| `final pool.asset` | the amount after the transaction, in a `require` or a payment promise |
 | `total loan.debt` | the sum over all states that belong to the same one |
 
 Any number of people can act on the same state in one transaction. What they do adds up, and the
@@ -55,7 +55,9 @@ fields are optional:
   break them, and known everywhere else.
 
 An action refers to a state by its name in lower case: `loan.pledge`, `loan.debt`. Inside an action
-on `loan`, `debt` is enough.
+on `loan`, `debt` is enough. Each asset in `holds` has one distinct name for its balance. For
+`holds price.asset` on an order, that name is `order.asset`. A claim already belongs to its state
+and stays out of `holds`.
 
 ## Claim
 
@@ -101,7 +103,7 @@ The lines below an action are flows, changes and requirements:
 | `caller -> pool : n asset` | a flow |
 | `pool becomes pool(lent: lent + n)` | new fields. Those not mentioned stay |
 | `listed becomes written(writer, ...)` | the state turns into another kind |
-| `loan ends as Repaid` | the state disappears, with a name for how. Its `rest` goes to one person |
+| `loan -> caller : rest` | the loan ends and the caller gets everything left after its other flows |
 | `require n <= limit` | a condition |
 | `let x = ...` | a name. At the top level it can take parameters, and doesn't see those of actions |
 | `given q: Quote from oracle` | a fact |
@@ -111,13 +113,14 @@ The lines below an action are flows, changes and requirements:
 `from -> to : amount`
 
 Value moves between the caller, a state and a named person. One end is the caller or a state. The
-amount is `n asset`, a `Money` such as `t.premium`, or `rest` for all that a state has left.
+amount is `n asset`, a `Money` such as `t.premium`, or `rest` to end a state and give its remainder to one person.
 `new pool(...)` creates a state, and later flows of the same action reach it as `pool`.
 
 - Payments to a person go to their address, marked with the state that pays, so the same payment never
   counts twice for Vow. Another contract could still count it as its own.
-- A flow never goes the other way, but a formula may give zero, as with a price of zero. A division must
-  say who gains the remainder, as in `rounding for pool`.
+- A flow never goes the other way, but a formula may give zero, as with a price of zero. If a
+  division can leave a remainder, say who gains it, as in `rounding for pool`. Exact amounts
+  such as `n * 2 / 2` need no rounding.
 - Each person gets one output for each asset they are paid, even if two of them are the same person.
 - Payments, and what a person gets of a `rest`, are "at least": anyone can pay more, never less.
 - What an amount is divided by is at least 1, before and after every transaction. An action that would
@@ -150,9 +153,16 @@ A promise is about one state and what belongs to it. It is proved for every mix 
 | `never lowers pool.asset / Share.supply` | no transaction lowers it. When the state ends, what it held and its fields count as zero, but not the supply of its claim. A quotient by a supply of zero can't get lower |
 | `only settle lowers x` | the same, except for some actions |
 | `only a, b move x` | nothing else changes `x` |
+| `settle -> seller : lot.money money` | every settlement pays the seller at least the winning bid |
 | `anyone can refund(n) when paid == 0` | the action needs no other approval, fact or condition, in amounts that exist |
 | `never exercise with lapse` | no transaction, and no moment, allows both |
 | `assumes "..."` | stated for readers, not checked |
+
+A flow in a promise starts with the **action**. The recipient is a `Party` known before the action.
+Write the minimum using state or protocol values. For example, `pay -> lender : due - final due asset`
+says that every unit of debt forgiven must reach the lender. Only payments marked for this state
+count, including `rest` in assets the state `holds` when it goes to that recipient. A fractional
+minimum rounds up. A promise adds no check to the script.
 
 ## Types
 

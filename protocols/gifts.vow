@@ -14,8 +14,8 @@ spend(n) by anyone
 
 reclaim by shop, after until
   card -> shop : rest
-  card ends as Expired
 
 promise backed: keeps card.asset >= Credit.supply
 promise usable: anyone can spend(n)
 promise expiry: only reclaim lowers card.asset / Credit.supply
+promise honored: spend -> shop : Credit.supply - final Credit.supply asset

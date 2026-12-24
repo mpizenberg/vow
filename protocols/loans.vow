@@ -10,7 +10,6 @@ claim Bond of Loan
 
 cancel by lender
   offer -> lender : rest
-  offer ends as Cancelled
 
 accept(due, start: Time, p in pledges) by borrower, after start, before until
   require due >= principal.amount * (1 + interest)
@@ -27,7 +26,6 @@ pay(n) by borrower, before deadline
 settle by borrower, before deadline
   borrower -> lender : due asset
   loan -> borrower : rest
-  loan ends as Repaid
 
 assign(to: Party) by anyone
   caller -> loan : 1 Bond
@@ -37,13 +35,13 @@ assign(to: Party) by anyone
 seize by anyone, after deadline
   caller -> loan : 1 Bond
   loan -> caller : rest
-  loan ends as Defaulted
 
 unlock by borrower, after release
   loan -> borrower : rest
-  loan ends as Forgotten
 
 promise covered: only settle, seize, unlock lower loan.pledge / due
 promise exclusive: never settle with seize
 promise repayable: borrower can settle
 promise recovered: borrower can unlock
+promise credited: pay -> lender : due - final due asset
+promise repaid: settle -> lender : due asset

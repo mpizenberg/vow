@@ -13,7 +13,6 @@ claim Exercise of Written
 
 cancel by writer
   listed -> writer : rest
-  listed ends as Withdrawn
 
 buy(t in menu) by anyone, before t.until
   caller -> writer : t.premium
@@ -27,9 +26,9 @@ exercise(n) by anyone, before until
 
 lapse by writer, after until
   written -> writer : rest
-  written ends as Lapsed
 
 promise covered: anyone can exercise(n)
 promise backed: keeps written.give == Exercise.supply
 promise exclusive: never exercise with lapse
 promise recovered: writer can lapse
+promise proceeds: exercise -> writer : (Exercise.supply - final Exercise.supply) * strike

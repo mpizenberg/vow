@@ -46,7 +46,6 @@ redeem(n) by anyone, after due
 close by issuer
   require Note.supply == 0
   issue -> caller : rest
-  issue ends as Closed
 
 promise fixed: only offer, lend, refund, reclaim, redeem move Note.supply
 promise refundable: anyone can refund(n) when Note.supply < target, funded == 0, issue.money >= Note.supply

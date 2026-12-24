@@ -6,6 +6,9 @@ aftermarket honored: proved for every `Reserved` that passes its test
 aftermarket returned: proved for every `Reserved` that passes its test
 auction rising: proved for every `Lot` that passes its test
 auction exclusive: proved
+auction refunded: proved for every `Lot` that passes its test
+auction proceeds: proved for every `Lot` that passes its test
+auction delivered: proved for every `Lot` that passes its test
 bond fixed: proved
 bond refundable: proved
 bond reclaimable: proved
@@ -17,8 +20,10 @@ crowdfunding backed: proved
 crowdfunding refundable: proved
 crowdfunding delivered: proved
 crowdfunding exclusive: proved
+crowdfunding funded: proved
 dutch floor: proved for every `Lot` that passes its test
 dutch recovered: proved for every `Lot` that passes its test
+dutch reserve: proved for every `Lot` that passes its test
 escrow protected: proved for every `Deal` that passes its test
 escrow exclusive: proved
 exchange solvent: proved
@@ -29,6 +34,7 @@ fund exit: proved
 gifts backed: proved
 gifts usable: proved
 gifts expiry: proved
+gifts honored: proved
 insurance covered: proved
 insurance fair: proved
 insurance exit: proved
@@ -43,10 +49,13 @@ loans covered: proved
 loans exclusive: proved
 loans repayable: proved
 loans recovered: proved
+loans credited: proved
+loans repaid: proved
 option covered: proved
 option backed: proved
 option exclusive: proved
 option recovered: proved
+option proceeds: proved
 regulated mine: proved
 rental lasting: proved for every `Rented` that passes its test
 rental returned: proved for every `Rented` that passes its test
@@ -54,6 +63,7 @@ rental recovered: proved for every `Listed` that passes its test
 subscription limited: proved
 subscription free: proved for every `Plan` that passes its test
 subscription served: proved for every `Plan` that passes its test
+subscription received: proved
 swaps fair: proved for every `Order` that passes its test
 swaps exit: proved for every `Order` that passes its test
 vault fair: proved

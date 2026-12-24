@@ -29,6 +29,40 @@ for two Vow states. A careless foreign contract could still count it as its own.
 says so. Money for whoever holds a claim cannot be sent to an address, so it stays in a state until
 the holder takes it. "Set aside" is then an ordinary state and no longer a concept.
 
+## Flows also say how states end and what people are owed
+
+Giving away `rest` ends the state. A separate `ends as` named an outcome that neither scripts nor
+promises could observe. It repeated the same decision in 38 places. Removing those lines left every
+script and wallet test byte for byte the same.
+
+A promise can use the same arrow, with an action on the left. We tried a separate verb for payments.
+The arrow already says who gets which asset and how much. In a promise the amount is a lower bound
+on what the action delivers, across its marked outputs. The compiler checks it against every rule
+for the action, including the one that returns the last claims.
+
+Matching the text of the flows would miss both a change of rounding and a change of accounting.
+For example, a borrower can still pay exactly `n` while the loan forgives `n + 1`. The promise
+`pay -> lender : due - final due asset` catches the missing unit. When a payment comes from
+`rest`, the proof uses the balance after the other flows. The ledger rejects a negative balance,
+which also matters when finding a transaction to replay. Two balances called `box.asset`
+would be indistinguishable in that proof. Listing a state's own claim in `holds` would count
+burned tokens as part of the remainder. Both declarations are errors.
+
+The proof can choose any moment in the interval. Choosing the most expensive end in advance
+would assume a rate has the right sign even in a state that nobody has checked. The proof also
+keeps every divisor, since cancelling `x / x` loses the case where `x` is zero.
+
+We tried 432 combinations of rate, rounding, recipient, asset and minimum. Two true promises
+went unproved. A payment of `2 * n / 2` rounded down covered `n`, yet the prover could not
+establish that it covered `2 * n / 3`. Flows now divide exactly when the numerator is a
+polynomial multiple of the denominator. This happens at the flow boundary, where the original
+divisors are still checked. Applying the same rewrite everywhere let a field store `x * x / x`
+without checking `x`.
+
+`final` needs a transaction with two sides. In `never lowers final pool.asset` the compiler
+used to compare the same number with itself. A withdrawal made the problem visible. Expressions
+that describe one state now reject `final`, including through a definition.
+
 ## A script compares whole outputs
 
 *Rejected: checking address, value, datum and reference script one by one.*
@@ -198,7 +232,6 @@ Some promises can't be true of every state at an address. The smallest example:
 state Box(owner: Party) holds ada
 open by anyone
   box -> owner : rest
-  box ends as Opened
 promise free: anyone can open
 ```
 
