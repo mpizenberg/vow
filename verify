@@ -55,9 +55,15 @@ echo "Breaking protocols"
 while IFS='	' read -r name old new; do
     OLD=$old NEW=$new perl -0pe 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' "protocols/$name.vow" > "$out/$name.vow"
     cmp -s "$out/$name.vow" "protocols/$name.vow" && problem "tests/broken.tsv: $name has no \`$old\`"
-    if "$out/vow" check "$out/$name.vow" > "$out/check" 2>&1; then
-        grep -q 'NOT PROVED' "$out/check" || problem "$name still passes with \`$new\` for \`$old\`"
-    fi
+    # Either it doesn't compile, or a promise fails. The transactions that show it must be accepted.
+    "$out/vow" check "$out/$name.vow" > "$out/check" 2>&1 || continue
+    grep -q 'NOT PROVED' "$out/check" || problem "$name still passes with \`$new\` for \`$old\`"
+    for promise in $(sed -n 's/: NOT PROVED.*counterexample.*//p' "$out/check"); do
+        "$out/vow" counterexample "$out/$name.vow" "$promise" | $measure > "$out/replay"
+        if grep -qv '^ok' "$out/replay" || [ ! -s "$out/replay" ]; then
+            problem "$name with \`$new\`: the counterexample to $promise doesn't replay"
+        fi
+    done
 done < tests/broken.tsv
 
 echo

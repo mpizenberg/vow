@@ -9,6 +9,7 @@ import Const
 import Data
 import Elab
 import Hex
+import Int
 import Ledger
 import Lower
 import Model
@@ -29,6 +30,12 @@ main! = |args| {
         ["check", file] => {
             source = read!(file)?
             check(source).map_err(|e| (file.display(), e))
+        }
+        # The scripts that accept a transaction which breaks a promise, in the input format of
+        # `measure`.
+        ["counterexample", file, promise] => {
+            source = read!(file)?
+            counterexample(source, promise.display()).map_err(|e| (file.display(), e))
         }
         ["play", file, story] => played!(file, story, [], report)?
         # The same journey with scripts from an Aiken blueprint, whose validators are named after
@@ -108,11 +115,34 @@ check = |source| {
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
         Assumed(text) => "${v.name}: assumed, ${text}"
-        Broken(place, numbers) => {
-            shown = numbers.map(|(n, x)| "${n} = ${x.to_str()}")->Str.join_with(", ")
-            "${v.name}: NOT PROVED for ${place}${if numbers.is_empty() { "" } else { ", for example with ${shown}" }}"
+        Broken(place, numbers, rule) => {
+            replay = if numbers.is_empty() or rule.is_err() { "" } else { " `vow counterexample` gives a transaction that does it." }
+            "${v.name}: NOT PROVED for ${place}${if numbers.is_empty() { "" } else { ", for example with ${story(numbers)}." }}${replay}"
         }
     })->Str.join_with("\n"))
+}
+
+# Numbers of a counterexample, in the words of the source.
+story : List((Str, Int)) -> Str
+story = |numbers| {
+    after = |name| numbers.find_first(|(n, _)| n == "final ${name}").map_ok(|(_, x)| x)
+    told = numbers.drop_if(|(n, _)| n.starts_with("final ") or n.contains("seal of ")).map(|(n, x)| match after(n) {
+        Ok(y) => "${n} going from ${x.to_str()} to ${y.to_str()}"
+        Err(_) => "${n} = ${x.to_str()}"
+    })
+    told->Str.join_with(", ")
+}
+
+counterexample : Str, Str -> Try(Str, Syntax.Error)
+counterexample = |source, promise| {
+    syntax = Parser.parse(source)?
+    checked = Tighten.checked(Elab.protocol(syntax)?)?
+    at = { line: 1, col: 1 }
+    judged = Promise.judge(syntax, checked)?.find_first(|v| v.name == promise) ? |_| { at, message: "There is no promise `${promise}`." }
+    match judged.verdict {
+        Broken(_, [_, ..] as numbers, Ok(rule)) => Ok(runs([], [], [Play.example(syntax, checked, rule, numbers)?]))
+        _ => Err({ at, message: "I have no transaction that breaks `${promise}`." })
+    }
 }
 
 rules : Str -> Try(Str, Syntax.Error)

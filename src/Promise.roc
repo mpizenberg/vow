@@ -18,8 +18,9 @@ Promise :: [].{
         Proved,
         # Stated by the source, for readers.
         Assumed(Str),
-        # The rule that breaks the promise, with numbers that show it if some were found.
-        Broken(Str, List((Str, Int))),
+        # Where the promise breaks, with numbers that show it if some were found, and the rule that
+        # allows them.
+        Broken(Str, List((Str, Int)), Try(Rule.Rule, [NoRule])),
     ]
 
     judge : Syntax.Protocol, Tighten.Checked -> Try(List({ name : Str, verdict : Promise.Verdict }), Syntax.Error)
@@ -50,12 +51,19 @@ subject = |source, protocol, e, at| match Elab.subject(source, protocol, e) {
 settle : Str, List(Poly), List(Model.Fact) -> Promise.Verdict
 settle = |place, hypotheses, goals| match goals.find_first(|g| !Tighten.follows(hypotheses, g)) {
     Err(_) => Proved
-    Ok(g) => Broken(place, Example.find(hypotheses, Tighten.hypotheses([g]), 3000))
+    Ok(g) => Broken(place, Example.find(hypotheses, Tighten.hypotheses([g]), 3000), Err(NoRule))
+}
+
+# The same, for a promise about what one rule does.
+allowed_by : Rule.Rule, List(Poly), List(Model.Fact) -> Promise.Verdict
+allowed_by = |r, hypotheses, goals| match settle(r.name, hypotheses, goals) {
+    Broken(place, numbers, _) => Broken(place, numbers, Ok(r))
+    other => other
 }
 
 first_broken : List(Promise.Verdict) -> Promise.Verdict
 first_broken = |all| all.find_first(|v| match v {
-    Broken(_, _) => Bool.True
+    Broken(_, _, _) => Bool.True
     _ => Bool.False
 }) ?? Proved
 
@@ -85,7 +93,7 @@ steps = |source, { protocol, spends, creates: _ }, excepted, e, at, goal| {
     rules = spends.keep_if(|r| r.kind == kind.name).drop_if(|r| r.actions.any(|a| excepted.contains(a)))
     Ok(first_broken(rules.map(|r| {
         after = Ratio.map(before, |p| ending(kind, r, p))
-        settle(r.name, Tighten.known(protocol, kind, r), [goal(before, after)])
+        allowed_by(r, Tighten.known(protocol, kind, r), [goal(before, after)])
     })))
 }
 
@@ -107,7 +115,7 @@ keeps = |source, { protocol, spends, creates }, e, at| {
         _ => Bool.False
     }).map(|r| {
         hypotheses = Tighten.known(protocol, kind, r).concat(Tighten.hypotheses(facts))
-        settle(r.name, hypotheses, facts.map(|f| Model.Fact.map(f, |p| ending(kind, r, p))))
+        allowed_by(r, hypotheses, facts.map(|f| Model.Fact.map(f, |p| ending(kind, r, p))))
     })
     Ok(first_broken(new.concat(old)))
 }
@@ -124,7 +132,7 @@ never_both = |{ protocol, spends, creates: _ }, a, b, at| {
     Ok(first_broken(x.rules.join_map(|r| y.rules.map(|s| {
         hypotheses = Tighten.known(protocol, x.kind, r).concat(Tighten.known(protocol, y.kind, s))
         if r.name == s.name {
-            Broken(r.name, [])
+            Broken(r.name, [], Err(NoRule))
         } else {
             settle("${r.name}, ${s.name}", hypotheses, [Model.Fact.AtLeastZero(Poly.of(-1))])
         }
@@ -157,10 +165,10 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
         [Elab.approver(source, protocol, kind.name, who)?]
     }
     if asked.any(|x| !allowed.contains(x)) {
-        return Ok(Broken("${name} also needs someone else's approval", []))
+        return Ok(Broken("${name} also needs someone else's approval", [], Err(NoRule)))
     }
     if !deal.given.is_empty() {
-        return Ok(Broken("${name} also needs a statement from outside", []))
+        return Ok(Broken("${name} also needs a statement from outside", [], Err(NoRule)))
     }
     # The exact amounts a wallet computes for one use.
     used = amounts(deal)
