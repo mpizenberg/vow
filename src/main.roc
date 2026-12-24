@@ -47,7 +47,7 @@ main! = |args| {
         # Every altered transaction must get the same verdict from both versions.
         ["attack", file, story, blueprint] => {
             text = read!(blueprint)?
-            played!(file, story, [], |scripts, done| attack(scripts, done, text))?
+            played!(file, story, [], |scripts, done| attack(scripts, done, stem(file), text))?
         }
         # What the scripts let an attacker change, to be reviewed by a person.
         ["accepted", file, story] => played!(file, story, [], |_, done| {
@@ -92,7 +92,7 @@ played! = |file, story, blueprint, show| {
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
         compiled = in_source(Lower.scripts(protocol, params))?
-        scripts = blueprint.fold(compiled, |all, text| all.fold([], |before, s| before.append(linked(replaced(s, text), before))))
+        scripts = blueprint.fold(compiled, |all, text| all.fold([], |before, s| before.append(linked(replaced(s, stem(file), text), before))))
         done = in_story(Play.play(syntax, protocol, params, scripts, journey))?
         Ok(show(scripts, done))
     }
@@ -156,20 +156,24 @@ report = |scripts, done| {
 runs : List(Lower.Script), List(Play.Played) -> Str
 runs = |_, done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
 
-attack : List(Lower.Script), List(Play.Played), Str -> Str
-attack = |scripts, done, blueprint| {
+attack : List(Lower.Script), List(Play.Played), Str, Str -> Str
+attack = |scripts, done, name, blueprint| {
     # The other scripts believe they are ours, so that both see the same transactions.
-    other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| linked(replaced(s, blueprint), scripts).code) ?? code
+    other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| linked(replaced(s, name, blueprint), scripts).code) ?? code
     results = done.map(|p| { line: p.at.line, found: Attack.disagreements(p, other) })
     results.map(|r| {
-        "line ${r.line.to_str()}: ${r.found.tried.to_str()} attacks, ${r.found.accepted.len().to_str()} accepted, ${r.found.different.len().to_str()} disagreements${r.found.different.map(|d| "\n  ${d}")->Str.join_with("")}"
+        "line ${r.line.to_str()}: ${r.found.tried.to_str()} attacks, ${r.found.accepted.len().to_str()} accepted, ${r.found.different.len().to_str()} disagreements${r.found.different.take_first(5).map(|d| "\n  ${d}")->Str.join_with("")}"
     })->Str.join_with("\n")
 }
 
+# `protocols/vault.vow` gives `vault`.
+stem : OsStr -> Str
+stem = |file| (file.display().split_on("/").last() ?? "").split_on(".").first() ?? ""
+
 # The compiled code of the validator with the same name.
-replaced : Lower.Script, Str -> Lower.Script
-replaced = |s, blueprint| {
-    title = ".${Model.variable(s.kind.name)}.spend\""
+replaced : Lower.Script, Str, Str -> Lower.Script
+replaced = |s, protocol, blueprint| {
+    title = "\"${protocol}.${Model.variable(s.kind.name)}.spend\""
     marker = "\"compiledCode\": \""
     code = match blueprint.split_first(title) {
         Ok({ after, .. }) => match after.split_first(marker) {

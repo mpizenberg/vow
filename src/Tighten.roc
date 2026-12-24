@@ -21,10 +21,15 @@ Tighten :: [].{
         unique(kind.invariants.concat(divisors.map(|v| Model.Fact.AtLeastZero(at_least_one(v)))).concat(typed(kind.fields, "${Model.variable(kind.name)}.")))
     }
 
-    ## What is known about the numbers a rule meets, besides its own facts.
+    ## What is known about the numbers a rule meets. The state it spends is well formed. A new state
+    ## is only what the rule checks.
     known : Model.Protocol, Model.Kind, Rule.Rule -> List(Poly)
     known = |protocol, kind, r| {
-        facts = r.facts.concat(Tighten.invariants(protocol, kind)).concat(typed(protocol.params, ""))
+        inherited = match r.next {
+            Appears => []
+            _ => Tighten.invariants(protocol, kind)
+        }
+        facts = r.facts.concat(inherited).concat(typed(protocol.params, ""))
         polys = Tighten.hypotheses(facts).map(|p| Rule.through_finals(kind, r, p))
         # A transaction is valid during some moment.
         polys.append(Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1)))
@@ -63,7 +68,7 @@ Tighten :: [].{
         rules = Rule.creating(protocol, kind)?
         numbers = kind.reads.map(|x| x.name).keep_if(|v| kind.fields.any(|f| v.starts_with("${Model.variable(kind.name)}.${f.name}")))
         whole = numbers.map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
-        Ok(rules.map(|r| lean(protocol, { ..kind, invariants: [] }, { ..r, facts: unique(r.facts.concat(Tighten.invariants(protocol, kind)).concat(whole)) })))
+        Ok(rules.map(|r| lean(protocol, kind, { ..r, facts: unique(r.facts.concat(Tighten.invariants(protocol, kind)).concat(whole)) })))
     }
 }
 

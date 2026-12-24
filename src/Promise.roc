@@ -125,7 +125,7 @@ keeps = |source, protocol, e, at| {
     if kind.claim.is_err() {
         return error(at, "Nothing checks a new `${kind.name}`, because it has no claim. A promise about it can't start being true.")
     }
-    new = Tighten.creating(protocol, kind)?.map(|r| settle(r.name, Tighten.known(protocol, { ..kind, invariants: [] }, r), facts))
+    new = Tighten.creating(protocol, kind)?.map(|r| settle(r.name, Tighten.known(protocol, kind, r), facts))
     old = Tighten.spending(protocol, kind)?.keep_if(|r| match r.next {
         Stays => Bool.True
         _ => Bool.False

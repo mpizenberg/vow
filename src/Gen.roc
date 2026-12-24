@@ -13,7 +13,7 @@ Gen :: [].{
     script : Expr.Formula -> Uplc
     script = |formula| {
         start = { known: [{ expr: Expr.Context, name: 0 }], binds: [], next: 1, finish: unit }
-        Uplc.Lam(0, tidy(emit(start, [formula])))
+        Uplc.Lam(0, hoist(tidy(emit(start, [formula]))))
     }
 }
 
@@ -355,6 +355,51 @@ tidy = |term| match term {
     Lam(x, body) => Uplc.Lam(x, tidy(body))
     Case(on, branches) => Uplc.Case(tidy(on), branches.map(tidy))
     _ => term
+}
+
+# Binds once each long constant that the script repeats. A name costs three steps, and a byte costs
+# as much as two.
+hoist : Uplc -> Uplc
+hoist = |term| {
+    var $term = term
+    var $name = 1000000.U64
+    for (c, n) in constants(term, []) {
+        bytes = match c {
+            CBytes(b) => b.len()
+            CData(d) => d.to_cbor().len()
+            _ => 0
+        }
+        if n > 1 and (n - 1) * bytes > 4 {
+            $term = Uplc.App(Uplc.Lam($name, name_constant($term, c, $name)), Uplc.Const(c))
+            $name = $name + 1
+        }
+    }
+    $term
+}
+
+constants : Uplc, List((Const, U64)) -> List((Const, U64))
+constants = |term, found| match term {
+    Const(c) => match found.find_first_index(|(d, _)| c == d) {
+        Ok(i) => found.update(i, |(d, n)| (d, n + 1)) ?? found
+        Err(_) => found.append((c, 1))
+    }
+    Lam(_, body) | Delay(body) | Force(body) => constants(body, found)
+    App(f, a) => constants(a, constants(f, found))
+    Case(on, branches) => branches.fold(constants(on, found), |acc, b| constants(b, acc))
+    Constr(_, args) => args.fold(found, |acc, a| constants(a, acc))
+    Var(_) | Builtin(_) | Error => found
+}
+
+name_constant : Uplc, Const, U64 -> Uplc
+name_constant = |term, c, name| match term {
+    Const(d) => if c == d { Uplc.Var(name) } else { term }
+    Lam(y, body) => Uplc.Lam(y, name_constant(body, c, name))
+    Delay(body) => Uplc.Delay(name_constant(body, c, name))
+    Force(body) => Uplc.Force(name_constant(body, c, name))
+    App(f, a) => Uplc.App(name_constant(f, c, name), name_constant(a, c, name))
+    Case(on, branches) => Uplc.Case(name_constant(on, c, name), branches.map(|b| name_constant(b, c, name)))
+    Constr(tag, args) => Uplc.Constr(tag, args.map(|a| name_constant(a, c, name)))
+    Var(_) | Builtin(_) | Error => term
 }
 
 occurrences : Uplc, U64 -> U64
