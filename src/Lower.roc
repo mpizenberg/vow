@@ -517,7 +517,11 @@ spending = |kind, param_reads, rule| {
     })
     everything_to = |address| {
         out = pay_output(rule.payments.len())
-        Expr.same_data(out, Expr.constr(0, [address, Expr.Call(Prim.value_data, [final_value]), tag, no_script]))
+        # Claims and seals end with the state.
+        without = |v, policy, name| Expr.Call(Prim.insert_coin, [policy, name, Expr.int(0), v])
+        unclaimed = if kind.claim.is_ok() { without(final_value, Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id")) } else { final_value }
+        left = kind.seal.map_ok(|s| without(unclaimed, s.policy, s.name)) ?? unclaimed
+        Expr.same_data(out, Expr.constr(0, [address, Expr.Call(Prim.value_data, [left]), tag, no_script]))
     }
     claims_in = |value| Expr.Call(Prim.lookup_coin, [Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id"), value])
     minted_claims = claims_in(Expr.as_value(tx(4)))
@@ -617,12 +621,14 @@ creating = |kind, param_reads, rule| {
     ].concat(rule.facts.map_with_index(|f, i| fact(q, f, i))).concat(fixed).concat(sealed))
 }
 
-# Seals are minted with claims, whose own check finds all of them in the new state.
+# Seals are minted with claims, whose own check finds all of them in the new state. The names of
+# seals start with a zero, so a token whose name is empty can't vouch for itself, nor for others.
 sealing : Expr.Formula
 sealing = {
     name = Expr.as_bytes(Expr.Fst(Expr.Free("item")))
     claims = Expr.Call(Prim.lookup_coin, [Expr.as_bytes(Expr.field(script_info, 0)), Expr.Call(Prim.slice_bytes, [Expr.int(1), Expr.int(28), name]), Expr.as_value(tx(4))])
     Expr.Formula.All([
+        Expr.same_int(Expr.Call(Prim.index_bytes, [name, Expr.int(0)]), Expr.int(0)),
         Expr.same_int(claims, Expr.int(Model.whole_supply)),
         Expr.same_int(Expr.as_int(Expr.Snd(Expr.Free("item"))), Expr.int(Model.whole_supply)),
     ])

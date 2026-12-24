@@ -2,7 +2,7 @@ use aiken/builtin.{
   drop_list, head_list, insert_value, lookup_value, tail_list, un_b_data,
   un_i_data, un_list_data, un_value_data,
 }
-use vow.{Context, Tx, approves, first, latest, second, with_value}
+use vow.{Context, Tx, approves, first, latest, owner_of, second, with_value}
 
 pub type Redeemer {
   Fill
@@ -60,12 +60,7 @@ validator order {
         )
       }
       Cancel ->
-        approves(
-          withdrawals,
-          signatories,
-          first(first(second(first(out)))),
-          second(redeemer),
-        )
+        approves(withdrawals, signatories, owner_of(out), second(redeemer))
       _ -> fail
     }
   }

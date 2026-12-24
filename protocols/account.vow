@@ -12,11 +12,13 @@ spend(n) by agent, before renews
   account -> caller : n budget.asset
   account becomes account(spent: spent + n)
 
-renew(n, start: Time) by agent, after start, after renews
+renew(n, start: Time) by agent, after start
+  require start >= renews
   require n <= budget.amount
   account -> caller : n budget.asset
   account becomes account(spent: n, renews: start + period)
 
 promise owned: 2 of owners can control
 promise limited: only control, spend, renew lower account.budget
+promise paced: never lowers account.renews
 promise calm: never spend with renew

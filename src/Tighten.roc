@@ -73,7 +73,9 @@ invariants = |protocol, kind| {
 
 spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
 spending = |protocol, kind| {
-    rules = Rule.spending(protocol, kind)?.map_try(|r| {
+    # What a well formed state never allows needs no code.
+    possible = |r| !Tighten.follows(Tighten.known(protocol, kind, r), Model.Fact.AtLeastZero(Poly.of(-1)))
+    rules = Rule.spending(protocol, kind)?.keep_if(possible).map_try(|r| {
         kept = after(protocol, kind, r)
         missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
         match missing.find_first(|f| Tighten.hypotheses([f]).any(|p| Poly.vars(p).any(is_total))) {
@@ -236,3 +238,5 @@ lean = |protocol, kind, r| {
 
 # An approval is never implied by numbers.
 expect !Tighten.follows([Poly.of(-1)], Model.Fact.Approved(Model.Approval.Signature(Expr.bytes([]))))
+# Nothing is both zero and at least one.
+expect Tighten.follows([Poly.minus(Poly.named("a"), Poly.of(1)), Poly.named("a"), Poly.negate(Poly.named("a"))], Model.Fact.AtLeastZero(Poly.of(-1)))

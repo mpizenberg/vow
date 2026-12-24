@@ -11,12 +11,25 @@ pub type Redeemer {
   Release
   Refund
   Expire
-  Settle(Data, Data, Int, Data, Data)
+  Settle
   Unknown
 }
 
 fn as_redeemer(d: Data) -> Redeemer {
   let read: fn(Data) -> Redeemer = fn(x: Redeemer) { x }
+  read(d)
+}
+
+pub type SettleHints {
+  own: Data,
+  sign: Data,
+  n: Int,
+  pay: Data,
+  pay_rest: Data,
+}
+
+fn as_hints(d: Data) -> SettleHints {
+  let read: fn(Data) -> SettleHints = fn(x: SettleHints) { x }
   read(d)
 }
 
@@ -59,7 +72,9 @@ validator deal {
           |> both(
               earliest(validity) >= un_i_data(head_list(drop_list(4, arbiter))),
             )
-      Settle(_, sign, n, pay, pay_rest) -> {
+      Settle -> {
+        let SettleHints { sign, n, pay, pay_rest, .. } = as_hints(redeemer)
+
         let after = tail_list(arbiter)
         let policy = un_b_data(head_list(after))
         let after = tail_list(after)

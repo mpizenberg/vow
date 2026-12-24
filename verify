@@ -46,7 +46,7 @@ for file in protocols/*.vow; do
     grep -v ': proved$' "$out/check" | while read -r line; do echo "  $name $line"; done
     grep -q 'NOT PROVED' "$out/check" && problem "$name breaks a promise"
     "$out/vow" play "$file" "$journey" > "$out/play" 2>&1 || problem "$name: $(cat "$out/play")"
-    grep -q UNEXPECTED "$out/play" && problem "$name: $(grep UNEXPECTED "$out/play")"
+    grep -q 'UNEXPECTED\|NEVER USED' "$out/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$out/play")"
     "$out/vow" runs "$file" "$journey" > "$out/runs"
     "$out/vow-dev" runs "$file" "$journey" | cmp -s - "$out/runs" || problem "$name: development and release builds of the compiler disagree"
     $measure < "$out/runs" | sed 's/^fail.*/fail/' > "$out/measured"

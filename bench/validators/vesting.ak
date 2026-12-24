@@ -2,7 +2,7 @@ use aiken/builtin.{
   drop_list, head_list, insert_value, lookup_value, tail_list, un_b_data,
   un_i_data, un_list_data, un_value_data,
 }
-use vow.{Context, Tx, approves, earliest, first, second, with_value}
+use vow.{Context, Tx, approves, earliest, first, owner_of, second, with_value}
 
 pub type Redeemer {
   Release
@@ -32,13 +32,7 @@ validator grant {
     let end = un_i_data(head_list(tail_list(start)))
     let left = end - earliest(validity)
     expect first(input) == ref
-    expect
-      approves(
-        withdrawals,
-        signatories,
-        first(first(second(first(out)))),
-        second(redeemer),
-      )
+    expect approves(withdrawals, signatories, owner_of(out), second(redeemer))
     when as_redeemer(redeemer) is {
       Release -> {
         let next = head_list(drop_list(own, outputs))

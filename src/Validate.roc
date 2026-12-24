@@ -145,7 +145,7 @@ shape = |e| match e {
         Pair
     } else if [Prim.un_list, Prim.un_map, Prim.drop_list, Prim.mk_cons].contains(f) {
         Listed
-    } else if [Prim.un_i, Prim.add, Prim.subtract, Prim.multiply, Prim.lookup_coin, Prim.eq_int, Prim.lt_int, Prim.lte_int, Prim.eq_bytes, Prim.eq_data, Prim.null_list].contains(f) {
+    } else if [Prim.un_i, Prim.add, Prim.subtract, Prim.multiply, Prim.lookup_coin, Prim.index_bytes, Prim.eq_int, Prim.lt_int, Prim.lte_int, Prim.eq_bytes, Prim.eq_data, Prim.null_list].contains(f) {
         Number
     } else {
         Whole

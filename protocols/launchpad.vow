@@ -3,6 +3,7 @@ protocol Launchpad(token: Asset, money: Asset)
 state Sale(owner: Party, minimum: Int, until: Time, paid: Int)
   holds token, money
   where paid <= 1
+  where sale.token + paid >= 1
   where sale.money >= Ticket.supply * (1 - paid)
 
 claim Ticket of Sale

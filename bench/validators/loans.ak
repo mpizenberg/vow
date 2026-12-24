@@ -1,11 +1,11 @@
 use aiken/builtin.{
   b_data, cons_list, constr_data, drop_list, head_list, i_data, insert_value,
-  less_than_equals_bytearray, list_data, lookup_value, tail_list, un_b_data,
-  un_i_data, un_list_data, un_value_data, value_data,
+  list_data, lookup_value, tail_list, un_b_data, un_i_data, un_list_data,
+  un_value_data, value_data,
 }
 use vow.{
-  Context, Tx, approves, at, both, datum_of, earliest, first, latest, none,
-  second, supply, third,
+  Context, Minting, Spending, Tx, approves, as_purpose, at, both, datum_of,
+  earliest, first, is_owned, latest, none, owner_of, second, supply, third,
 }
 
 pub type Redeemer {
@@ -25,139 +25,142 @@ fn as_redeemer(d: Data) -> Redeemer {
 // Datum: id, lender, asset (policy, name), due, pledge (policy, name), deadline, release.
 // The borrower is the staking part of the address.
 validator loan {
-  spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Tx) {
-    let Tx { inputs, outputs, mint, withdrawals, validity, signatories, .. } = tx
-    let index = first(redeemer)
-    let input = at(inputs, index)
-    let out = second(input)
-    let id = un_list_data(first(datum))
-    let lender = tail_list(id)
-    let asset = tail_list(lender)
-    let asset_name = tail_list(asset)
-    let due_ = tail_list(asset_name)
-    let pledge = tail_list(due_)
-    let pledge_name = tail_list(pledge)
-    let deadline = tail_list(pledge_name)
-    let own = un_b_data(first(first(first(out))))
-    let bonds = lookup_value(own, un_b_data(head_list(id)), _)
-    let value = un_value_data(second(out))
-    let due = un_i_data(head_list(due_))
-    let after = fn(slots) { earliest(validity) >= un_i_data(head_list(slots)) }
-    // The claims that this state still holds and those returned disappear.
-    let ends = fn(returned) {
-      bonds(un_value_data(mint)) + bonds(value) + returned == 0
-    }
-    let signed = fn() {
-      approves(
-        withdrawals,
-        signatories,
-        first(first(second(first(out)))),
-        second(redeemer),
-      )
-    }
-    let pays = fn(position, to) {
-      let paid = at(outputs, position)
-      if ( first(paid) == to ) |> both(datum_of(paid) == ref) {
-        un_value_data(second(paid))
-      } else {
-        fail
-      }
-    }
-    let repays = fn(least) {
-      signed()
-        |> both(latest(validity) <= un_i_data(head_list(deadline)))
-        |> both(
-            least <= lookup_value(
-              un_b_data(head_list(asset)),
-              un_b_data(head_list(asset_name)),
-              pays(third(redeemer), head_list(lender)),
-            ),
-          )
-    }
-    let becomes = fn(value, slots) {
-      at(outputs, index) == constr_data(
-        0,
-        [
-          first(out),
-          value,
-          constr_data(2, [list_data(cons_list(head_list(id), slots))]),
-          none(),
-        ],
-      )
-    }
-    ( first(input) == ref )
-      |> both(
-          when as_redeemer(redeemer) is {
-            Pay -> {
-              let next = at(outputs, index)
-              let next_due_ = head_list(
-                drop_list(4, un_list_data(datum_of(next))),
-              )
-              let next_due = un_i_data(next_due_)
-              let policy = un_b_data(head_list(pledge))
-              let name = un_b_data(head_list(pledge_name))
-              let next_pledge = lookup_value(
-                policy,
-                name,
-                un_value_data(second(next)),
-              )
-              repays(due - next_due)
-                |> both(next_due >= 1)
-                |> both(next_due < due)
-                |> both(
-                    next_due * lookup_value(policy, name, value) <= next_pledge * due,
-                  )
-                |> both(
-                    becomes(
-                      value_data(insert_value(policy, name, next_pledge, value)),
-                      cons_list(
-                        head_list(lender),
-                        cons_list(
-                          head_list(asset),
-                          cons_list(
-                            head_list(asset_name),
-                            cons_list(next_due_, pledge),
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-            }
-            Settle -> repays(due) |> both(ends(0))
-            Assign -> {
-              let next = at(outputs, index)
-              let to = head_list(tail_list(un_list_data(datum_of(next))))
-              ( bonds(pays(second(redeemer), to)) >= 1 )
-                |> both(becomes(second(out), cons_list(to, asset)))
-            }
-            Seize -> after(deadline) |> both(ends(1))
-            Unlock ->
-              signed() |> both(after(tail_list(deadline))) |> both(ends(0))
-            _ -> fail
+  else(ctx: Context) {
+    let Context { tx, redeemer, purpose } = ctx
+    when as_purpose(purpose) is {
+      Minting ->
+        vow.minting(
+          ctx,
+          fn(_, _, out, slots) {
+            let due = drop_list(4, slots)
+            let deadline = drop_list(3, due)
+            is_owned(out)
+              |> both(un_i_data(head_list(due)) >= 1)
+              |> both(un_i_data(head_list(deadline)) >= 0)
+              |> both(un_i_data(head_list(tail_list(deadline))) >= 0)
           },
         )
-  }
-
-  else(ctx: Context) {
-    vow.minting(
-      ctx,
-      fn(_, _, out, slots) {
-        let due = drop_list(4, slots)
-        let deadline = drop_list(3, due)
-        // The borrower is a credential, which only `Some(Inline(_))` can hold.
-        let stake = second(first(out))
-        less_than_equals_bytearray("", un_b_data(first(first(first(stake)))))
-          |> both(un_i_data(head_list(due)) >= 1)
-          |> both(un_i_data(head_list(deadline)) >= 0)
-          |> both(un_i_data(head_list(tail_list(deadline))) >= 0)
-      },
-    )
+      Spending -> {
+        let ref = first(purpose)
+        let datum = second(purpose)
+        let Tx { inputs, outputs, mint, withdrawals, validity, signatories, .. }
+          = tx
+        let index = first(redeemer)
+        let input = at(inputs, index)
+        let out = second(input)
+        let id = un_list_data(first(datum))
+        let lender = tail_list(id)
+        let asset = tail_list(lender)
+        let asset_name = tail_list(asset)
+        let due_ = tail_list(asset_name)
+        let pledge = tail_list(due_)
+        let pledge_name = tail_list(pledge)
+        let deadline = tail_list(pledge_name)
+        let own = un_b_data(first(first(first(out))))
+        let bonds = lookup_value(own, un_b_data(head_list(id)), _)
+        let value = un_value_data(second(out))
+        let due = un_i_data(head_list(due_))
+        let after = fn(slots) {
+          earliest(validity) >= un_i_data(head_list(slots))
+        }
+        // The claims that this state still holds and those returned disappear.
+        let ends = fn(returned) {
+          bonds(un_value_data(mint)) + bonds(value) + returned == 0
+        }
+        let signed = fn() {
+          approves(withdrawals, signatories, owner_of(out), second(redeemer))
+        }
+        let pays = fn(position, to) {
+          let paid = at(outputs, position)
+          if ( first(paid) == to ) |> both(datum_of(paid) == ref) {
+            un_value_data(second(paid))
+          } else {
+            fail
+          }
+        }
+        let repays = fn(least) {
+          signed()
+            |> both(latest(validity) <= un_i_data(head_list(deadline)))
+            |> both(
+                least <= lookup_value(
+                  un_b_data(head_list(asset)),
+                  un_b_data(head_list(asset_name)),
+                  pays(third(redeemer), head_list(lender)),
+                ),
+              )
+        }
+        let becomes = fn(value, slots) {
+          at(outputs, index) == constr_data(
+            0,
+            [
+              first(out),
+              value,
+              constr_data(2, [list_data(cons_list(head_list(id), slots))]),
+              none(),
+            ],
+          )
+        }
+        ( first(input) == ref )
+          |> both(
+              when as_redeemer(redeemer) is {
+                Pay -> {
+                  let next = at(outputs, index)
+                  let next_due_ = head_list(
+                    drop_list(4, un_list_data(datum_of(next))),
+                  )
+                  let next_due = un_i_data(next_due_)
+                  let policy = un_b_data(head_list(pledge))
+                  let name = un_b_data(head_list(pledge_name))
+                  let next_pledge = lookup_value(
+                    policy,
+                    name,
+                    un_value_data(second(next)),
+                  )
+                  repays(due - next_due)
+                    |> both(next_due >= 1)
+                    |> both(next_due < due)
+                    |> both(
+                        next_due * lookup_value(policy, name, value) <= next_pledge * due,
+                      )
+                    |> both(
+                        becomes(
+                          value_data(
+                            insert_value(policy, name, next_pledge, value),
+                          ),
+                          cons_list(
+                            head_list(lender),
+                            cons_list(
+                              head_list(asset),
+                              cons_list(
+                                head_list(asset_name),
+                                cons_list(next_due_, pledge),
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                }
+                Settle -> repays(due) |> both(ends(0))
+                Assign -> {
+                  let next = at(outputs, index)
+                  let to = head_list(tail_list(un_list_data(datum_of(next))))
+                  ( bonds(pays(second(redeemer), to)) >= 1 )
+                    |> both(becomes(second(out), cons_list(to, asset)))
+                }
+                Seize -> after(deadline) |> both(ends(1))
+                Unlock ->
+                  signed() |> both(after(tail_list(deadline))) |> both(ends(0))
+                _ -> fail
+              },
+            )
+      }
+    }
   }
 }
 
 pub type Choice {
   Cancel(Data)
-  Accept(Int, Data, Data, Int, Int)
+  Accept(Int, Data, Data, Data, Data)
   UnknownChoice
 }
 
@@ -192,8 +195,8 @@ validator offer(loan_hash: Data) {
         let pledge = un_list_data(at(un_list_data(head_list(pledges)), choice))
         let pledge_name = tail_list(pledge)
         let pledge_num = tail_list(pledge_name)
-        let input = at(inputs, own)
-        let next = at(outputs, own)
+        let input = head_list(drop_list(own, inputs))
+        let next = head_list(drop_list(own, outputs))
         let paid = at(outputs, payment)
         let next_slots = un_list_data(datum_of(next))
         let id = head_list(next_slots)

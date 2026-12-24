@@ -199,9 +199,11 @@ state = |c, at| {
         match peek(clause) {
             "holds" => {
                 (items, end) = clause_list(skip(clause))?
-                $s = { ..$s, holds: items }
+                $s = { ..$s, holds: $s.holds.concat(items) }
                 $c = end
             }
+            "of" if $s.of.is_ok() => return fail(clause, "A state can only belong to one other.")
+            "staked" if $s.staked.is_ok() => return fail(clause, "Only one party can decide on the staking of a state.")
             "of" => {
                 (whole, end) = name_token(skip(clause), "a state")?
                 $s = { ..$s, of: Ok(whole) }
@@ -215,7 +217,7 @@ state = |c, at| {
             }
             "where" => {
                 (items, end) = clause_list(skip(clause))?
-                $s = { ..$s, invariants: items }
+                $s = { ..$s, invariants: $s.invariants.concat(items) }
                 $c = end
             }
             _ => return fail(clause, "I expected `of`, `holds`, `staked by` or `where` here.")
@@ -621,4 +623,9 @@ expect {
 expect match Parser.parse("protocol P\nstate S holds a b") {
     Err(e) => e == { at: { line: 2, col: 17 }, message: "I expected `of`, `holds`, `staked by` or `where` here." }
     Ok(_) => Bool.False
+}
+
+expect match Parser.parse("protocol P\nstate S(a: Int, b: Int)\n  where a <= 1\n  where b <= 1") {
+    Ok(p) => p.states.map(|s| s.invariants.len()) == [2]
+    Err(_) => Bool.False
 }

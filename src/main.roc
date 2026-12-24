@@ -200,8 +200,6 @@ manifest = |syntax, checked, scripts| {
     judged = Promise.judge(syntax, checked)?
     text = |t| "\"${t.replace_each("\\", "\\\\").replace_each("\"", "\\\"")}\""
     object = |fields| "{ ${fields.map(|(k, v)| "${text(k)}: ${v}")->Str.join_with(", ")} }"
-    # States that belong to another one share its script.
-    codes = scripts.fold([], |all, s| if all.any(|t| t.hash == s.hash) { all } else { all.append(s) })
     cases = |list| list_of(list.map_with_index(|c, i| object([
         ("action", text(c.rule.name)),
         ("tag", if list.len() == 1 { "null" } else { i.to_str() }),
@@ -223,12 +221,16 @@ manifest = |syntax, checked, scripts| {
         \\{
         \\  "protocol": ${text(syntax.name)},
         \\  "plutus": "V3, protocol version 11",
-        \\  "scripts": ${list_of(codes.map(script), 4)},
+        \\  "scripts": ${list_of(distinct(scripts).map(script), 4)},
         \\  "promises": ${list_of(judged.map(promise), 4)},
         \\  "assumptions": ${list_of(assumptions(syntax, checked).map(text), 4)}
         \\}
     )
 }
+
+# States that belong to another one share its script.
+distinct : List(Lower.Script) -> List(Lower.Script)
+distinct = |scripts| scripts.fold([], |all, s| if all.any(|t| t.hash == s.hash) { all } else { all.append(s) })
 
 list_of : List(Str), U64 -> Str
 list_of = |items, indent| {
@@ -286,9 +288,23 @@ report = |_, scripts, done| {
         verdict = if Play.accepted(p) == !p.rejected { "" } else { "  UNEXPECTED: ${p.runs.map(|r| "${r.kind} ${Str.inspect(r.outcome.result)}")->Str.join_with(", ")}" }
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
-        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${disturbed}"
+        forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
+        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${disturbed}${forged}"
     })
-    [sizes].concat(lines).append("total fee ${done.fold(0, |n, p| n + p.fee).to_str()}")->Str.join_with("\n")
+    # A case that no transaction takes may never have worked.
+    unused = distinct(scripts).join_map(|s| {
+        taken = done.keep_if(|p| Play.accepted(p)).join_map(|p| p.runs.keep_if(|r| r.code == s.code).join_map(|r| match (r.purpose, p.tx.redeemers.find_first(|(q, _)| q == r.purpose)) {
+            (Mint(_), Ok((_, Array(plans)))) => plans.drop_first(1).map(|plan| (Bool.True, plan))
+            (_, Ok((_, redeemer))) => [(Bool.False, redeemer)]
+            _ => []
+        }))
+        never = |cases, minting| cases.map_with_index(|c, i| (c, i)).keep_if(|(_, i)| !taken.any(|(m, data)| m == minting and (cases.len() == 1 or match data {
+            Constr(tag, _) => tag == i
+            _ => Bool.False
+        }))).map(|(c, _)| "  NEVER USED: ${s.kind.name} ${c.rule.name}")
+        never(s.spends, Bool.False).concat(never(s.mints, Bool.True))
+    })
+    [sizes].concat(lines).concat(unused).append("total fee ${done.fold(0, |n, p| n + p.fee).to_str()}")->Str.join_with("\n")
 }
 
 # Each transaction, followed by its altered versions.
@@ -356,18 +372,14 @@ Costs : { steps : List(Cost), bytes : U64 }
 
 costs : List(Lower.Script), List(Play.Played) -> Costs
 costs = |scripts, done| {
-    # States that belong to another one share its script.
-    codes = scripts.map(|s| s.code).fold([], |all, c| if all.contains(c) { all } else { all.append(c) })
-    {
-        steps: done.map(|p| {
-            line: p.at.line,
-            ok: Play.accepted(p) == !p.rejected,
-            fee: p.fee,
-            cpu: p.runs.fold(0, |n, r| n + r.outcome.cost.cpu),
-            mem: p.runs.fold(0, |n, r| n + r.outcome.cost.mem),
-        }),
-        bytes: codes.fold(0, |n, c| n + c.len()),
-    }
+    steps: done.map(|p| {
+        line: p.at.line,
+        ok: Play.accepted(p) == !p.rejected,
+        fee: p.fee,
+        cpu: p.runs.fold(0, |n, r| n + r.outcome.cost.cpu),
+        mem: p.runs.fold(0, |n, r| n + r.outcome.cost.mem),
+    }),
+    bytes: distinct(scripts).fold(0, |n, s| n + s.code.len()),
 }
 
 versus : Costs, Costs -> Str

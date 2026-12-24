@@ -116,6 +116,12 @@ end alone, and the pool can't end while a seal is missing. One script serves bot
 that use a loan and its pool would pay for two scripts otherwise. The loan's own part of the script is
 short: it checks that the pool's part runs and looks after it.
 
+A seal's name is a zero followed by the name of the claim it comes with. The script that mints it must
+check this zero. The first version did not, and accepted a chain of tokens, each vouching for the next,
+down to one with an empty name that vouched for itself. Anyone could mint shares of any pool. The
+promises said nothing, because they take claims to be genuine. Writing the same contract in Aiken,
+independently, found it. Every journey now also tries such chains.
+
 `total loan.debt` can appear in invariants because of this. No script can add up all loans, so an
 action that could break the total is an error when compiling, not a check at run time.
 

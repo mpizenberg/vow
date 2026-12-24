@@ -12,7 +12,7 @@ contribute(n) by anyone, before until
   caller -> campaign : n money
   campaign -> caller : n Pledge
 
-withdraw by owner, after until
+withdraw by anyone, after until
   require Pledge.supply >= goal
   campaign -> owner : rest
   campaign ends as Funded
@@ -24,4 +24,5 @@ refund(n) by anyone, after until
 
 promise backed: keeps campaign.money >= Pledge.supply
 promise refundable: anyone can refund(n) when n <= Pledge.supply, Pledge.supply < goal
+promise delivered: anyone can withdraw when Pledge.supply >= goal
 promise exclusive: never withdraw with refund
