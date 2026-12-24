@@ -61,6 +61,6 @@ later improved, so only the second still tells how it does on contracts it has n
    fixed, and what guards each is in [decisions](docs/decisions.md#what-an-adversary-found). Nobody has
    attacked the repaired version yet.
 2. The Aiken versions had some of the same holes. Until theirs are closed too, the comparison is not
-   fair, and `verify` says which attacks they accept. Loans currently cost more than in Aiken.
+   fair, and `verify` says which attacks they accept.
 3. Regulated tokens follow our own roster, not CIP-113.
 4. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.
