@@ -5,6 +5,7 @@
 # actions that can combine, then eliminates the individual amounts it can do without.
 
 import Expr
+import Int
 import Model
 import Poly
 import Prim
@@ -58,28 +59,26 @@ Rule :: [].{
     creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
     creating = |protocol, kind| {
         opened = protocol.deals.keep_if(|d| d.state.is_err() and d.creates.any(|c| c.kind == kind.name)).map_try(|d| opening(kind, d))?
-        derived = protocol.deals.any(|d| match d.next {
-            Become(c) => c.kind == kind.name and d.state != Ok(kind.name)
-            _ => Bool.False
-        })
-        from_others = if derived {
-            [{
-                name: "create ${kind.name}",
-                kind: kind.name,
-                actions: [],
-                hints: [],
-                # The state that this one replaces hands out less than half of the claims. So only one
-                # output has the others, and it is the one that both scripts mean.
-                facts: kind.invariants.concat(kind.shape).concat(kind.claim.map_ok(|c| [minority(Poly.named("${c}.supply"))]) ?? []),
-                changes: [],
-                payments: [],
-                side: Err(NoSide),
-                next: Appears(Err(FromOthers)),
-                reads: kind.reads,
-            }]
-        } else {
-            []
-        }
+        from_others = protocol.deals.map_try(|d| match d.next {
+            Become(c) if c.kind == kind.name and d.state != Ok(kind.name) => {
+                facts = Rule.throughout(d, restated(protocol, kind, d, c))?
+                Ok([{
+                    name: d.action,
+                    kind: kind.name,
+                    actions: [d.action],
+                    hints: [],
+                    # The state that this one replaces keeps most of the claims in one output, so both
+                    # scripts mean the same one.
+                    facts: facts.concat(kind.shape),
+                    changes: [],
+                    payments: [],
+                    side: Err(NoSide),
+                    next: Appears(Err(FromOthers)),
+                    reads: kind.reads.concat(d.reads.keep_if(published)),
+                }])
+            }
+            _ => Ok([])
+        })?.join()
         Ok(opened.concat(from_others))
     }
 
@@ -207,8 +206,42 @@ Rule :: [].{
     }))
 }
 
-minority : Poly -> Model.Fact
-minority = |claims| Model.Fact.AtLeastZero(Poly.minus(Poly.of(Model.whole_supply // 2), claims))
+published : Model.Read -> Bool
+published = |x| Expr.free(x.expr).any(|n| n.starts_with("fact:"))
+
+# What an action asks for when it turns another state into this one, as far as the new state shows
+# it. Whoever makes up the old state chooses the rest.
+restated : Model.Protocol, Model.Kind, Model.Deal, Model.Creation -> List(Model.Fact)
+restated = |protocol, kind, d, c| {
+    own = Model.variable(kind.name)
+    numbers_kept = c.slots.join_map(|s| match s {
+        Computed(name, { terms: [{ vars: [v], factor }] }) if factor == Int.one => [{ name: v, value: Poly.named(name) }]
+        _ => []
+    })
+    outside = protocol.param_reads.concat(d.reads.keep_if(published)).map(|x| x.name).append("now")
+    visible_number = |v| outside.contains(v) or numbers_kept.any(|n| n.name == v)
+    number = |p| Poly.replace(p, numbers_kept)
+    owner = Expr.Free("${own}.owner")
+    parts_kept = c.slots.map_with_index(|s, i| match s {
+        Stored(e) => [{ old: e, new: Expr.Item(Expr.Free("${own}.slots"), i + c.first) }]
+        Computed(_, _) => []
+    }).join().concat(d.facts.join_map(|f| match f {
+        Approved(Credential(e)) if c.stake == Expr.constr(0, [Expr.constr(0, [e])]) => [{ old: e, new: owner }]
+        _ => []
+    }))
+    part = |e| Expr.renamed(e, parts_kept)
+    visible_part = |e| Expr.free(part(e)).all(|n| n.starts_with("param:") or n.starts_with("fact:") or n.starts_with("${own}."))
+    facts = d.facts.join_map(|f| match f {
+        AtLeastZero(p) | IsZero(p) if Poly.vars(p).all(visible_number) => [Model.Fact.map(f, number)]
+        Approved(Signature(e)) if visible_part(e) => [Model.Fact.Approved(Signature(part(e)))]
+        Approved(Credential(e)) if visible_part(e) => [Model.Fact.Approved(Credential(part(e)))]
+        Approved(OutOf(n, e, group)) if visible_part(e) => [Model.Fact.Approved(OutOf(n, part(e), group))]
+        _ => []
+    })
+    issued = c.holds.fold(Poly.zero, |sum, m| if m.into { Poly.minus(sum, m.amount.num) } else { Poly.plus(sum, m.amount.num) })
+    supply = kind.claim.map_ok(|name| Poly.named("${name}.supply")) ?? Poly.zero
+    if Poly.vars(issued).all(visible_number) { facts.append(Model.Fact.IsZero(Poly.minus(supply, number(issued)))) } else { facts }
+}
 
 # The numbers in the datum of the state that a rule leads to.
 stored : Model.Kind, Rule.Rule -> List({ name : Str, value : Poly })
@@ -354,7 +387,7 @@ rule = |kind, deals, anywhere| {
     moves = deals.join_map(|d| d.moves)
     flows = forward(moves.keep_if(|m| m.into), Bool.True, least).concat(forward(moves.drop_if(|m| m.into), Bool.False, least)).concat(forward(first.payments, Bool.True, least))
     issued = made.map_ok(|c| c.holds.map(|m| if m.into { Poly.negate(m.amount.num) } else { m.amount.num })) ?? []
-    few = if issued.is_empty() { [] } else { [minority(issued.fold(Poly.zero, Poly.plus))] }
+    few = if issued.is_empty() { [] } else { [Model.minority(issued.fold(Poly.zero, Poly.plus))] }
     var $sum = { unknown: [], facts: first.facts.concat(flows).concat(few), nets: [], made, beside: made_beside(first.payments), ends }
     for d in deals {
         additive(d)?
@@ -612,7 +645,8 @@ closing = |kind, r| {
         Ok(seal) => [Model.Fact.IsZero(Poly.minus(Poly.named(Rule.quantity(kind, seal)), Poly.of(Model.whole_supply)))]
         Err(_) => []
     }
-    facts = tidy(r.facts.map(|f| Model.Fact.map(f, fill)).concat(left).concat(alone).append(some), r.hints, [])
+    # Whoever returns all claims in circulation has shown that there is no other state with them.
+    facts = tidy(r.facts.drop_if(|f| kind.genuine.contains(f)).map(|f| Model.Fact.map(f, fill)).concat(left).concat(alone).append(some), r.hints, [])
     if impossible(facts) {
         return Err(CannotClose)
     }

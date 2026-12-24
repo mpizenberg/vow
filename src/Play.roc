@@ -585,7 +585,8 @@ spend = |w, d, live, uses, e| {
     new_label = uses.first().map_ok(|u| u.label) ?? Err(NoLabel)
     creates = $payments.any(|p| p.made.is_ok())
     tag = Ok(Ledger.ref_data(live.input.ref))
-    var $hints = $amounts.map(|(name, n)| (name, Exactly(Data.I(n)))).concat(exact(scene.given)).concat(planned.join_map(|p| sources(p.args.published)))
+    chosen = $amounts.map(|(name, n)| (name, Exactly(Data.I(n)))).concat(exact(scene.given)).concat(planned.join_map(|p| sources(p.args.published)))
+    var $hints = chosen
     var $k = 0.U64
     pay = |draft, k, to, value, datum| {
         (output, _) = fund({ address: address_of(to), value, datum, script: Err(NoScript) })
@@ -669,7 +670,7 @@ spend = |w, d, live, uses, e| {
             draft = gain($d, payer, made.gained)
             next = stays(made.output)
             kept = keep(draft, Ok(next.output), index, all_hints)
-            birth = creation_case(w, c.kind, "")
+            birth = creation_case(w, c.kind, first_deal.deal.action)
             changed = { ..scene, live: Ok({ kind: c.kind, input: { ..live.input, output: made.output } }) }
             found = if c.claim.is_ok() and c.kind != live.kind {
                 approvals(changed, kept, minted_facts(w, c.kind, birth))
@@ -677,7 +678,7 @@ spend = |w, d, live, uses, e| {
                 { draft: kept, hints: [] }
             }
             minted = if c.claim.is_ok() and c.kind != live.kind {
-                minting(w, c.kind, seed_id, birth, found.hints.concat([("seed", Seed("own ${live.label}")), ("new", Position("own ${live.label}"))]))
+                minting(w, c.kind, seed_id, birth, found.hints.concat(chosen).concat([("seed", Seed("own ${live.label}")), ("new", Position("own ${live.label}"))]))
             } else {
                 []
             }
@@ -837,7 +838,7 @@ timing = |timed, facts| facts.fold(timed, |t, f| match f {
 creation_case : World, Str, Str -> U64
 creation_case = |w, kind, action| {
     mints = find_script(w, kind).map_ok(|s| s.mints) ?? []
-    mints.find_first_index(|c| if action == "" { c.rule.actions.is_empty() } else { c.rule.actions.contains(action) }) ?? 0
+    mints.find_first_index(|c| c.rule.actions.contains(action)) ?? 0
 }
 
 minted_facts : World, Str, U64 -> List(Model.Fact)

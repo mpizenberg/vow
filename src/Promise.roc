@@ -275,7 +275,7 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
             { name: x.name, value: stored(deal, x.name) ?? Poly.plus(Poly.named(x.name), change) }
         })
         settled = |p| concrete(Poly.replace(p, after.map(|x| { ..x, name: "final ${x.name}" })))
-        known = Tighten.known(protocol, kind, { ..r, facts: [] })
+        known = Tighten.known(protocol, kind, { ..r, facts: kind.genuine })
         conditions_met = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
         checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
             # Whoever acts gives values that make sense.

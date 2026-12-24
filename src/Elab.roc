@@ -256,9 +256,10 @@ kind = |base, s| {
         Err(_) => []
     }
     seal = if base.source.states.any(|x| x.of == Ok(s.name)) { Ok(seal_of(s.name)) } else { Err(NoSeal) }
-    sealed = match seal {
-        Ok(a) => [seals_in(a, own)]
-        Err(_) => []
+    sealed = match (seal, s.of) {
+        (Ok(a), _) => [seals_in(a, own)]
+        (_, Ok(whole)) => [seals_in(seal_of(whole), own)]
+        _ => []
     }
     known = {
         name: s.name,
@@ -276,6 +277,11 @@ kind = |base, s| {
         stake: stake(s, d.names)?,
         owner: s.fields.find_first(|f| is_owner(s, f)).map_ok(|f| f.name).map_err(|_| InDatum),
         invariants: [],
+        genuine: match (s.of, claim) {
+            (Ok(whole), _) => [Model.Fact.IsZero(Poly.minus(Poly.named(seals_in(seal_of(whole), own).name), Poly.of(1)))]
+            (_, Ok(c)) => [Model.minority(Poly.named("${c}.supply"))]
+            _ => []
+        },
         shape: [],
         reads: d.reads.concat(amounts).concat(supply).concat(sealed),
     }
@@ -775,7 +781,7 @@ deal = |base, kinds, a| {
         params: amounts.map(|p| param_name(p.name)),
         choices: a.choices.map(|c| c.name),
         given: facts.map(|f| { name: f.name, type: f.type, holder: f.holder }),
-        facts: approvals.map(|p| Model.Fact.Approved(p)).concat(before).concat(after).concat(given.join_map(|g| g.facts)).concat(facts.join_map(|f| f.facts)),
+        facts: genuine(own).concat(genuine(beside)).concat(approvals.map(|p| Model.Fact.Approved(p))).concat(before).concat(after).concat(given.join_map(|g| g.facts)).concat(facts.join_map(|f| f.facts)),
         window: before.concat(after),
         moves: [],
         payments: [],
@@ -819,13 +825,17 @@ deal = |base, kinds, a| {
         End(_) => Bool.True
         _ => Bool.False
     }
-    match (own.map_ok(|k| k.of), own.map_ok(|k| k.seal), beside) {
-        (Ok(Ok(whole)), _, _) if ends => error(a.at, "`${a.name}` can only end this state by an action that also uses its `${Model.variable(whole)}`.")
-        (_, Ok(Ok(seal)), Ok(other)) => Ok(join_side(finished, seal, Model.variable(state ?? ""), Model.variable(other.name)))
-        # What belongs to a state can't outlive it.
-        (_, Ok(Ok(seal)), _) if ends => {
-            all_back = Poly.minus(Poly.named(seals_in(seal, Model.variable(state ?? "")).name), Poly.of(Model.whole_supply))
-            Ok({ ..finished, facts: finished.facts.append(Model.Fact.IsZero(all_back)) })
+    one = Poly.of(1)
+    match (own.map_ok(|k| k.of), own.map_ok(|k| k.seal)) {
+        (Ok(Ok(whole)), _) if ends => error(a.at, "`${a.name}` can only end this state by an action that also uses its `${Model.variable(whole)}`.")
+        (_, Ok(Ok(seal))) => {
+            # A state that ends beside its whole returns its seal.
+            returned = if beside.is_ok() { one } else { Poly.zero }
+            back = if beside.is_ok() { [{ asset: seal, into: Bool.True, amount: Ratio.of(one), round: Exact }] } else { [] }
+            # What belongs to a state can't outlive it.
+            held = Poly.plus(Poly.named(seals_in(seal, Model.variable(state ?? "")).name), returned)
+            all_back = if ends { [Model.Fact.IsZero(Poly.minus(held, Poly.of(Model.whole_supply)))] } else { [] }
+            Ok({ ..finished, facts: finished.facts.concat(all_back), moves: finished.moves.concat(back) })
         }
         _ => Ok(finished)
     }
@@ -888,6 +898,9 @@ not_zero = |d, kinds, known| {
     }
     Rule.divisors(d).drop_if(kept).map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).drop_if(|f| known.contains(f))
 }
+
+genuine : Try(Model.Kind, err) -> List(Model.Fact)
+genuine = |own| own.map_ok(|k| k.genuine) ?? []
 
 base_reads : Try(Model.Kind, err) -> List(Model.Read)
 base_reads = |own| own.map_ok(|k| k.reads) ?? []
@@ -973,22 +986,6 @@ leads_to = |d, next, at| match d.next {
     Stay => Ok({ ..d, next })
     _ => error(at, "`${d.action}` already says what becomes of `${d.state.map_ok(Model.variable) ?? "it"}`.")
 }
-
-# A state that ends beside its whole returns the seal that proves it belongs there. So does the
-# whole prove to be one, which holds nearly all seals.
-join_side : Model.Deal, Model.Asset, Str, Str -> Model.Deal
-join_side = |d, seal, whole, member| {
-    held = seals_in(seal, member)
-    {
-        ..d,
-        facts: d.facts.concat([Model.Fact.IsZero(Poly.minus(Poly.named(held.name), Poly.of(1))), genuine(seal, whole)]),
-        moves: d.moves.append({ asset: seal, into: Bool.True, amount: Ratio.of(Poly.of(1)), round: Exact }),
-        reads: d.reads.append(held),
-    }
-}
-
-genuine : Model.Asset, Str -> Model.Fact
-genuine = |seal, whole| Model.Fact.AtLeastZero(Poly.minus(Poly.named(seals_in(seal, whole).name), Poly.of(Model.whole_supply // 2)))
 
 flow : Scope, List(Model.Kind), Model.Deal, Holder, Holder, { amount : Syntax.Amount, favors : Try(Str, [Exact]), .. }, Syntax.Pos -> Try(Model.Deal, Syntax.Error)
 flow = |scope, kinds, d, from, to, f, at| {
@@ -1093,7 +1090,6 @@ flow = |scope, kinds, d, from, to, f, at| {
             one = Ratio.of(Poly.of(1))
             Ok({
                 ..given,
-                facts: given.facts.append(genuine(seal, Model.variable(whole.name))),
                 moves: given.moves.append({ asset: seal, into: Bool.False, amount: one, round: Exact }),
                 payments: [{ to: address, asset, amount, round, made: Ok(made) }, { to: address, asset: seal, amount: one, round: Exact, made: Ok(made) }].concat(given.payments),
             })

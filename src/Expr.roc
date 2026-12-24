@@ -99,12 +99,25 @@ Expr := [
     fill : Expr, (Str -> Expr) -> Expr
     fill = |e, value| match e {
         Free(name) => value(name)
-        Context | Lit(_) => e
-        Call(f, args) => Expr.call(f, args.map(|x| Expr.fill(x, value)))
-        Item(x, k) => Expr.Item(Expr.fill(x, value), k)
-        Rest(x, k) => Expr.Rest(Expr.fill(x, value), k)
-        Fst(x) => Expr.Fst(Expr.fill(x, value))
-        Snd(x) => Expr.Snd(Expr.fill(x, value))
+        _ => Expr.within(e, |x| Expr.fill(x, value))
+    }
+
+    ## Replaces every expression that has another name.
+    renamed : Expr, List({ old : Expr, new : Expr }) -> Expr
+    renamed = |e, names| match names.find_first(|n| n.old == e) {
+        Ok(n) => n.new
+        Err(_) => Expr.within(e, |x| Expr.renamed(x, names))
+    }
+
+    ## Applies a function to the parts of an expression.
+    within : Expr, (Expr -> Expr) -> Expr
+    within = |e, f| match e {
+        Context | Free(_) | Lit(_) => e
+        Call(g, args) => Expr.call(g, args.map(f))
+        Item(x, k) => Expr.Item(f(x), k)
+        Rest(x, k) => Expr.Rest(f(x), k)
+        Fst(x) => Expr.Fst(f(x))
+        Snd(x) => Expr.Snd(f(x))
     }
 
     ## The value of an expression, given the free values and the script context.

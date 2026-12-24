@@ -65,10 +65,16 @@ Tighten :: [].{
     certain = |protocol, kind, r| if Tighten.is_checked(kind) {
         { known: Tighten.known(protocol, kind, r), seen: |p| p }
     } else {
+        Tighten.doubtful(protocol, kind, r)
+    }
+
+    ## What is known of a state that may be a fake.
+    doubtful : Model.Protocol, Model.Kind, Rule.Rule -> { known : List(Poly), seen : Poly -> Poly }
+    doubtful = |protocol, kind, r| {
         chosen = r.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("hint:"))).map(|x| x.name)
-        doubtful = fields(kind).concat(chosen).join_map(|v| [v, "final ${v}"])
-        seen = |p| Poly.replace(p, doubtful.map(|v| { name: v, value: Poly.minus(Poly.named(v), Poly.named("${v} below zero")) }))
-        { known: Tighten.known(protocol, { ..kind, invariants: [] }, r).map(seen), seen }
+        free = fields(kind).concat(chosen).join_map(|v| [v, "final ${v}"])
+        seen = |p| Poly.replace(p, free.map(|v| { name: v, value: Poly.minus(Poly.named(v), Poly.named("${v} below zero")) }))
+        { known: Tighten.known(protocol, { ..kind, invariants: [], seal: Err(NoSeal) }, r).map(seen), seen }
     }
 
     ## What facts say about numbers, as polynomials that are never negative.
@@ -131,7 +137,7 @@ is_possible = |protocol, kind, r| !Tighten.follows(Tighten.known(protocol, kind,
 creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
 creating = |protocol, kind| {
     Rule.creating(protocol, kind)?.map_try(|r| {
-        needed = { ..r, facts: Unique.of(r.facts.concat(kind.invariants).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) }
+        needed = { ..r, facts: Unique.of(r.facts.concat(kind.invariants).concat(kind.genuine).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) }
         if is_possible(protocol, kind, needed) {
             Ok(lean(protocol, kind, needed))
         } else {
@@ -231,8 +237,8 @@ after : Model.Protocol, Model.Kind, Rule.Rule -> List(Model.Fact)
 after = |protocol, kind, r| {
     stated = |facts, values| facts.map(|f| Model.Fact.map(f, |p| Poly.replace(p, values)))
     next = match r.next {
-        Stays => stated(kind.invariants, Rule.finals(kind, r))
-        Turns(c) if c.kind == kind.name => stated(Unique.of(kind.invariants.concat(natural(kind))), Rule.finals(kind, r))
+        Stays => stated(kind.invariants.concat(kind.genuine), Rule.finals(kind, r))
+        Turns(c) if c.kind == kind.name => stated(Unique.of(kind.invariants.concat(kind.genuine).concat(natural(kind))), Rule.finals(kind, r))
         Turns(c) if c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
             Ok(k) => stated(Unique.of(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, none_yet))
             Err(_) => []
@@ -298,10 +304,17 @@ lean = |protocol, kind, r| {
         AtLeastZero(p) => Rule.unsure(r).any(|h| p == Poly.named(h) or p == at_least_one(h))
         _ => Bool.False
     }
-    for f in r.facts.drop_if(bound) {
+    is_genuine = |f| kind.genuine.contains(f)
+    # What proves that a state is genuine comes last. It can't follow from what only holds for such.
+    for f in r.facts.drop_if(|f| bound(f) or is_genuine(f)).concat(r.facts.keep_if(is_genuine)) {
         others = { ..$r, facts: $r.facts.drop_if(|x| x == f) }
         stated = Model.Fact.map(f, |p| Rule.through_finals(kind, r, p))
-        if Tighten.follows(Tighten.known(protocol, kind, others), stated) {
+        implied_by = if is_genuine(f) {
+            Tighten.doubtful(protocol, kind, others)
+        } else {
+            { known: Tighten.known(protocol, kind, others), seen: |p| p }
+        }
+        if Tighten.follows(implied_by.known, Model.Fact.map(stated, implied_by.seen)) {
             $r = others
         }
     }

@@ -173,6 +173,8 @@ Model :: [].{
         # The field that the address stores instead of the datum.
         owner : Try(Str, [InDatum]),
         invariants : List(Model.Fact),
+        # What proves that a state is one that this protocol's actions made.
+        genuine : List(Model.Fact),
         # What must also be found out about a new state whose fields nobody computed.
         shape : List(Model.Fact),
         reads : List(Model.Read),
@@ -198,6 +200,10 @@ Model :: [].{
         first = bytes.first() ?? 'x'
         Str.from_utf8_lossy([if first >= 'A' and first <= 'Z' { first + 32 } else { first }].concat(bytes.drop_first(1)))
     }
+
+    ## Nobody can fake a state as long as every real one keeps most of its claims.
+    minority : Poly -> Model.Fact
+    minority = |claims| Model.Fact.AtLeastZero(Poly.minus(Poly.of(Model.whole_supply // 2), claims))
 
     ## The whole supply of a claim. What its state does not hold is in circulation.
     whole_supply : I128
