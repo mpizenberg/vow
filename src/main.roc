@@ -175,19 +175,21 @@ replaced : Lower.Script, Str, Str, List(Data), List(Lower.Script) -> Lower.Scrip
 replaced = |s, protocol, blueprint, params, others| {
     section = blueprint.split_first("\"${protocol}.${Model.variable(s.kind.name)}.spend\"").map_ok(|x| x.after) ?? ""
     before_code = section.split_first("\"compiledCode\": \"").map_ok(|x| x) ?? { before: "", after: "" }
-    declared = before_code.before.split_first("\"parameters\"").map_ok(|x| x.after.split_on("\"title\"").len() - 1) ?? 0
+    declared = before_code.before.split_first("\"parameters\"").map_ok(|x| x.after.split_on("\"title\": \"").drop_first(1).map(|t| t.split_on("\"").first() ?? "")) ?? []
     code = Hex.decode(before_code.after.split_on("\"").first() ?? "") ?? []
     linked({ ..s, code }, declared, params, others)
 }
 
-# Gives a validator its parameters: as many of the protocol's as it declares, or else the hashes of
-# the validators it creates states for.
-linked : Lower.Script, U64, List(Data), List(Lower.Script) -> Lower.Script
-linked = |s, wanted, params, others| {
-    hashes = others.map(|o| Data.B(o.hash))
-    given = if params.is_empty() { hashes } else { params }
+# Gives a validator its parameters: `loan_hash` is the hash of the validator `loan`, and others are
+# those of the protocol, in order.
+linked : Lower.Script, List(Str), List(Data), List(Lower.Script) -> Lower.Script
+linked = |s, declared, params, others| {
+    given = declared.map_with_index(|name, i| match others.find_first(|o| "${Model.variable(o.kind.name)}_hash" == name) {
+        Ok(o) => Data.B(o.hash)
+        Err(_) => params.get(i) ?? Data.B([])
+    })
     program = Uplc.from_script(s.code) ?? Uplc.Error
-    applied = given.take_first(wanted).fold(program, |t, d| Uplc.App(t, Uplc.Const(Const.CData(d))))
+    applied = given.fold(program, |t, d| Uplc.App(t, Uplc.Const(Const.CData(d))))
     code = Uplc.to_script(applied)
     { ..s, code, hash: Uplc.script_hash(code) }
 }
