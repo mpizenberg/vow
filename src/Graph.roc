@@ -153,8 +153,15 @@ Graph := { nodes : List(Node), index : Dict(Node, U64), constants : List(Const) 
     want : Graph, List(U64), Graph.Demand, U64 -> Graph.Demand
     want = |g, names, demand, i| {
         before = demand.get(i) ?? 0
-        now = demand.set(i, before + 1) ?? demand
-        if before > 0 or (names.get(i) ?? 0) > 0 { now } else { Graph.parts(Graph.node(g, i)).fold(now, |d, p| Graph.want(g, names, d, p)) }
+        now = demand.set(i, before + 1) ?? []
+        if before > 0 or (names.get(i) ?? 0) > 0 {
+            return now
+        }
+        match Graph.node(g, i) {
+            Context | Free(_) | Lit(_) => now
+            Call(_, args) => args.fold(now, |d, p| Graph.want(g, names, d, p))
+            Item(x, _) | Rest(x, _) | Fst(x) | Snd(x) => Graph.want(g, names, now, x)
+        }
     }
 
     want_goals : Graph, List(U64), Graph.Demand, List(Graph.Goal) -> Graph.Demand

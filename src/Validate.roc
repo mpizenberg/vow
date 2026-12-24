@@ -217,9 +217,19 @@ condition = |e| match e {
 
 agree : List(Path), List(Path) -> Bool
 agree = |found, expected| {
-    covers = |some, all| some.all(|p| all.any(|q| same_path(p, q)))
-    covers(found, expected) and expected.all(|q| found.any(|p| same_path(p, q)))
+    (ours, theirs) = (found.keep_if(possible), expected.keep_if(possible))
+    ours.all(|p| theirs.any(|q| same_path(p, q))) and theirs.all(|q| ours.any(|p| same_path(p, q)))
 }
+
+# Choosing twice by the same value gives the same branch both times.
+possible : Path -> Bool
+possible = |p| p.conditions.all(|c| match c {
+    Is(x, i) => p.conditions.all(|d| match d {
+        Is(y, j) => i == j or x != y
+        Every(_, _, _) => Bool.True
+    })
+    Every(_, _, _) => Bool.True
+})
 
 same_path : Path, Path -> Bool
 same_path = |found, expected| {
@@ -271,6 +281,18 @@ compiled : Expr.Formula -> List(U8)
 compiled = |f| Uplc.to_script(Gen.script(f))
 
 expect Validate.same(sample(1, []), compiled(sample(1, [])))
+# The branch that a second choice by the same value can't take doesn't matter.
+expect {
+    tag = Expr.as_int(Expr.field(Expr.Context, 0))
+    twice = |other| Expr.Formula.Switch(tag, [Expr.Formula.Switch(tag, [sample(1, []), other]), sample(2, [])])
+    Validate.same(twice(sample(3, [])), compiled(twice(Expr.Formula.Reject)))
+}
+# A loop in the only branch that can accept.
+expect {
+    loop = Expr.Formula.Each(Expr.as_map(Expr.field(Expr.Context, 1)), Expr.as_list(Expr.field(Expr.Context, 0)), Expr.Formula.All([]))
+    f = Expr.Formula.Switch(Expr.tag(Expr.Context), [Expr.Formula.Reject, loop])
+    Validate.same(f, compiled(f))
+}
 # A different number, a missing check, an extra one, and a check that reads too much.
 expect !Validate.same(sample(1, []), compiled(sample(0, [])))
 expect !Validate.same(sample(1, [Expr.has_tag(Expr.Context, 2)]), compiled(sample(1, [])))

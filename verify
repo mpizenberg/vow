@@ -6,8 +6,8 @@ cd "$(dirname "$0")" || exit 1
 aiken=${AIKEN:-aiken}
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-problems=0
-problem() { printf 'PROBLEM: %s\n' "$*"; problems=$((problems + 1)); }
+: > "$out/problems"
+problem() { printf 'PROBLEM: %s\n' "$*" | tee -a "$out/problems"; }
 
 [ "$(roc version)" = "Roc compiler version 0.1.0" ] || problem "this is not Roc 0.1.0"
 case "$($aiken --version)" in *v1.1.24*) ;; *) problem "this is not Aiken 1.1.24" ;; esac
@@ -33,38 +33,44 @@ while read -r target; do
         || { cat "$out/log"; problem "random test \`$target\` fails"; }
 done < "$out/targets"
 
-echo "Proving, playing and attacking"
+echo "Proving"
 now() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
-: > "$out/table"
 for file in protocols/*.vow; do
     name=$(basename "$file" .vow)
-    journey=protocols/$name.journey
     start=$(now)
     "$out/vow" check "$file" > "$out/check" 2>&1 || problem "$name: $(cat "$out/check")"
     check_time=$(($(now) - start))
     [ "$check_time" -lt 1000 ] || problem "checking $name takes $check_time ms"
     grep -v ': proved$' "$out/check" | while read -r line; do echo "  $name $line"; done
     grep -q 'NOT PROVED' "$out/check" && problem "$name breaks a promise"
-    "$out/vow" play "$file" "$journey" > "$out/play" 2>&1 || problem "$name: $(cat "$out/play")"
-    grep -q 'UNEXPECTED\|NEVER USED' "$out/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$out/play")"
-    "$out/vow" runs "$file" "$journey" > "$out/runs"
-    "$out/vow-dev" runs "$file" "$journey" | cmp -s - "$out/runs" || problem "$name: development and release builds of the compiler disagree"
-    $measure < "$out/runs" | sed 's/^fail.*/fail/' > "$out/measured"
-    "$out/vow" verdicts "$file" "$journey" > "$out/verdicts"
-    cmp -s "$out/measured" "$out/verdicts" || problem "$name: the independent evaluator disagrees"
-    if [ ! -f "bench/validators/$name.ak" ]; then
-        problem "$name has no Aiken version"
-        continue
-    fi
-    "$out/vow" versus "$file" "$journey" bench/plutus.json > "$out/versus" 2>&1 || problem "$name: $(cat "$out/versus")"
-    grep -q WRONG "$out/versus" && problem "$name: $(grep WRONG "$out/versus")"
-    grep MORE "$out/versus" | while read -r line; do echo "  $name $line"; done
-    "$out/vow" attack "$file" "$journey" bench/plutus.json > "$out/attack"
-    grep -qv ' 0 disagreements$' "$out/attack" && problem "$name: $(grep -v ' 0 disagreements$' "$out/attack")"
-    tried=$(sed 's/.*: \([0-9]*\) attacks.*/\1/' "$out/attack" | awk '{ n += $1 } END { print n }')
-    lines() { grep -cv '^ *\(#.*\|//.*\)*$' "$1"; }
-    echo "$name $(tail -1 "$out/versus" | cut -d' ' -f2-) $(lines "$file") $(lines "bench/validators/$name.ak") $tried" >> "$out/table"
 done
+
+echo "Playing and attacking"
+lines() { grep -cv '^ *\(#.*\|//.*\)*$' "$1"; }
+try() {
+    name=$1
+    dir=$out/$name
+    mkdir "$dir"
+    set -- "protocols/$name.vow" "protocols/$name.journey"
+    "$out/vow" play "$@" > "$dir/play" 2>&1 || problem "$name: $(cat "$dir/play")"
+    grep -q 'UNEXPECTED\|NEVER USED' "$dir/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$dir/play")"
+    "$out/vow" runs "$@" > "$dir/runs"
+    "$out/vow-dev" runs "$@" | cmp -s - "$dir/runs" || problem "$name: development and release builds of the compiler disagree"
+    $measure < "$dir/runs" | sed 's/^fail.*/fail/' > "$dir/measured"
+    "$out/vow" verdicts "$@" > "$dir/verdicts"
+    cmp -s "$dir/measured" "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
+    "$out/vow" versus "$@" bench/plutus.json > "$dir/versus" 2>&1 || problem "$name: $(cat "$dir/versus")"
+    grep -q 'WRONG\|MORE' "$dir/versus" && problem "$name: $(grep 'WRONG\|MORE' "$dir/versus")"
+    "$out/vow" attack "$@" bench/plutus.json > "$dir/attack"
+    grep -qv ' 0 disagreements$' "$dir/attack" && problem "$name: $(grep -v ' 0 disagreements$' "$dir/attack")"
+    tried=$(sed 's/.*: \([0-9]*\) attacks.*/\1/' "$dir/attack" | awk '{ n += $1 } END { print n }')
+    echo "$name $(tail -1 "$dir/versus" | cut -d' ' -f2-) $(lines "$1") $(lines "bench/validators/$name.ak") $tried" > "$dir/row"
+}
+for file in protocols/*.vow; do
+    try "$(basename "$file" .vow)" &
+done
+wait
+cat "$out"/*/row > "$out/table"
 
 echo "Breaking protocols"
 while IFS='	' read -r name old new; do
@@ -88,9 +94,9 @@ awk '
     { printf "| %s | %d | %d | %.1f%% | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", $1, $2, $6, 100 * ($6 - $2) / $6, $3, $7, $4, $8, $5, $9, $10, $11, $12 }
 ' "$out/table"
 echo
-awk '$2 >= $6 { print "PROBLEM: " $1 " costs more than Aiken"; n++ } $10 >= $11 { print "PROBLEM: " $1 " is longer than Aiken"; n++ } END { exit n > 0 }' "$out/table" || problems=$((problems + 1))
-if [ $problems -gt 0 ]; then
-    echo "$problems problems."
+awk '$2 >= $6 { print "PROBLEM: " $1 " costs more than Aiken" } $10 >= $11 { print "PROBLEM: " $1 " is longer than Aiken" }' "$out/table" | tee -a "$out/problems"
+if [ -s "$out/problems" ]; then
+    echo "$(grep -c '^PROBLEM' "$out/problems") problems."
     exit 1
 fi
 echo "Every target is met."

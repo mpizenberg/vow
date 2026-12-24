@@ -64,19 +64,10 @@ Expr := [
         Reject => formula
     }
 
-    ## Decides what doesn't depend on the transaction.
+    ## Decides what doesn't depend on the transaction, and what an earlier switch has decided. A
+    ## formula that always fails becomes `Reject`.
     settled : Expr.Formula -> Expr.Formula
-    settled = |formula| match formula {
-        Check(Lit(CBool(b))) => if b { Expr.Formula.All([]) } else { Expr.Formula.Reject }
-        All(parts) => Expr.Formula.All(parts.map(Expr.settled))
-        Switch(Lit(CInt(n)), branches) => match n.to_u64() {
-            Ok(i) => Expr.settled(branches.get(i) ?? Expr.Formula.Reject)
-            Err(_) => Expr.Formula.Reject
-        }
-        Switch(e, branches) => Expr.Formula.Switch(e, branches.map(Expr.settled))
-        Each(xs, ys, body) => Expr.Formula.Each(xs, ys, Expr.settled(body))
-        Check(_) | Reject => formula
-    }
+    settled = |formula| settle(formula, [])
 
     ## The expressions a formula mentions directly.
     exprs : Expr.Formula -> List(Expr)
@@ -275,3 +266,34 @@ Expr := [
 # Conversions that cancel each other.
 undoes : List((U64, U64))
 undoes = [(Prim.un_i, Prim.i_data), (Prim.i_data, Prim.un_i), (Prim.un_b, Prim.b_data), (Prim.b_data, Prim.un_b), (Prim.un_list, Prim.list_data)]
+
+# `known` has the branch that each switch around the formula takes.
+settle : Expr.Formula, List((Expr, U64)) -> Expr.Formula
+settle = |formula, known| match formula {
+    Check(Lit(CBool(b))) => if b { Expr.Formula.All([]) } else { Expr.Formula.Reject }
+    All(parts) => {
+        rest = parts.map(|p| settle(p, known))
+        if rest.any(fails) { Expr.Formula.Reject } else { Expr.Formula.All(rest) }
+    }
+    Switch(e, branches) => match taken(e, known) {
+        Ok(i) => settle(branches.get(i) ?? Expr.Formula.Reject, known)
+        Err(_) => {
+            rest = branches.map_with_index(|b, i| settle(b, known.append((e, i))))
+            if rest.all(fails) { Expr.Formula.Reject } else { Expr.Formula.Switch(e, rest) }
+        }
+    }
+    Each(xs, ys, body) => Expr.Formula.Each(xs, ys, settle(body, known))
+    Check(_) | Reject => formula
+}
+
+taken : Expr, List((Expr, U64)) -> Try(U64, [Unknown])
+taken = |e, known| match e {
+    Lit(CInt(n)) => Ok(n.to_u64() ?? 18446744073709551615)
+    _ => known.find_first(|(x, _)| x == e).map_ok(|(_, i)| i).map_err(|_| Unknown)
+}
+
+fails : Expr.Formula -> Bool
+fails = |formula| match formula {
+    Reject => Bool.True
+    _ => Bool.False
+}

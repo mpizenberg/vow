@@ -172,11 +172,23 @@ journeys, attacks and the independent Aiken versions test.
 *Rejected: equality saturation, and hand-written rules on when to share.*
 
 Expressions are numbered, so equal ones are the same one. Any two that differ in up to three places
-suggest a function. Each suggestion is compiled, and stays if the estimated fee of the most expensive
-path goes down. This took the launchpad's script from 1855 to 1304 bytes. Without it, Vow lost to
-Aiken on four protocols of ten. Equality saturation finds cheaper equivalent expressions, but our
+suggest a function. Actions that have much in common can go through one more choice of the action,
+which writes and computes once what they share. Each suggestion is compiled, and stays if the
+estimated fee of the most expensive path goes down. Equality saturation finds cheaper equivalent expressions, but our
 losses came from repeated code and not from poor arithmetic. A handful of rewrites in the
 compiler covered the rest.
+
+The last two losses to Aiken, a deposit and a withdrawal in lending, came from the analysis of what
+every action surely needs. It ignored what nested choices and loops need, so scripts took the same
+values apart up to three times. Looking inside them made 13 of 18 protocols cheaper by more than
+1,000 lovelace, and one 940 dearer.
+
+Tried and dropped: functions that also receive what their caller already knows (lending cost 600 more),
+and never calling a function that computes something needed later (140,000 more over all protocols,
+because scripts grew by up to 28%).
+
+The search compiles the largest script about 1,400 times, which takes 12 seconds. Proving doesn't
+wait for it.
 
 ## The policy of a claim stays in the state's script
 

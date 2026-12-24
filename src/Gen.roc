@@ -9,6 +9,7 @@ import Const
 import Estimate
 import Expr
 import Graph
+import Group
 import Int
 import Prim
 import Share
@@ -18,20 +19,41 @@ Gen :: [].{
     script : Expr.Formula -> Uplc
     script = |formula| {
         (bare, goals) = Graph.goals(Graph.empty, formula)
-        (graph, candidates) = Share.templates(bare, goals)
-        using = |templates| {
-            names = learn(graph, Graph.nothing(graph), Context, context)
-            start = { graph, names, functions: [], templates, blocks: [], binds: [], next: context + 1, finish: unit }
-            (term, next) = emit(start, goals)
-            hoist(tidy(term, next))
-        }
-        chosen = candidates.fold({ templates: [], best: using([]) }, |found, t| {
-            templates = found.templates.append(t)
-            best = using(templates)
-            if best.fee < found.best.fee { { templates, best } } else { found }
-        })
-        Uplc.Lam(context, chosen.best.term)
+        (graph, templates) = Share.templates(bare, goals)
+        start = { goals, templates: [], best: written(graph, goals, []) }
+        # Functions and groups compete for the same savings, so either can come first.
+        one = with_functions(graph, templates, with_groups(graph, start))
+        two = with_functions(graph, templates, with_groups(graph, with_functions(graph, templates, start)))
+        Uplc.Lam(context, if one.best.fee < two.best.fee { one.best.term } else { two.best.term })
     }
+}
+
+Written : { term : Uplc, fee : U64 }
+
+Plan : { goals : List(Graph.Goal), templates : List(Share.Template), best : Written }
+
+cheaper : Graph, Plan, List(Graph.Goal), List(Share.Template) -> Plan
+cheaper = |graph, plan, goals, templates| {
+    best = written(graph, goals, templates)
+    if best.fee < plan.best.fee { { goals, templates, best } } else { plan }
+}
+
+# Adds or removes each function if this lowers the fee.
+with_functions : Graph, List(Share.Template), Plan -> Plan
+with_functions = |graph, templates, plan| templates.fold(plan, |p, t| {
+    others = p.templates.drop_if(|u| u.id == t.id)
+    cheaper(graph, p, p.goals, if others.len() < p.templates.len() { others } else { others.append(t) })
+})
+
+with_groups : Graph, Plan -> Plan
+with_groups = |graph, plan| Group.pairs(plan.goals).fold(plan, |p, pair| cheaper(graph, p, Group.join(p.goals, pair), p.templates))
+
+written : Graph, List(Graph.Goal), List(Share.Template) -> Written
+written = |graph, goals, templates| {
+    names = learn(graph, Graph.nothing(graph), Context, context)
+    start = { graph, names, functions: [], templates, blocks: [], binds: [], next: context + 1, finish: unit }
+    (term, next) = emit(start, goals)
+    hoist(tidy(term, next))
 }
 
 # The variable that holds the script's argument.
@@ -126,11 +148,11 @@ apply = |f, args| args.fold(f, |t, arg| Uplc.App(t, arg))
 lambda : List(U64), Uplc -> Uplc
 lambda = |names, body| names.fold_rev(body, |x, t| Uplc.Lam(x, t))
 
-# The checks that every branch makes.
+# The checks that every branch makes, unless it rejects anyway.
 shared_checks : List(List(Graph.Goal)) -> List(Graph.Goal)
-shared_checks = |branches| match branches {
-    [first, .. as others] => first.keep_if(|goal| others.all(|o| is_among(goal, o)))
-    [] => []
+shared_checks = |branches| {
+    live = branches.drop_if(|b| b == [Reject])
+    (live.first() ?? []).keep_if(|goal| live.all(|b| is_among(goal, b)))
 }
 
 is_among : Graph.Goal, List(Graph.Goal) -> Bool
@@ -160,16 +182,27 @@ check = |state, e, later| {
 # Computes once, before a switch, what every branch would compute anyway.
 share : State, List(List(Graph.Goal)) -> State
 share = |state, futures| {
-    certain = futures.map(|f| demand_of(state, f.keep_if(|goal| match goal {
-        Check(_) => Bool.True
-        _ => Bool.False
-    })))
+    certain = certainly(state, futures)
     later = demand_of(state, futures.join())
     # Parts have smaller numbers, so they come first.
-    state.names.map_with_index(|_, i| i).keep_if(|i| certain.all(|d| is_wanted(d, i)) and worth_naming(state.graph, i)).fold(state, |s, i| {
+    state.names.map_with_index(|_, i| i).keep_if(|i| is_wanted(certain, i) and worth_naming(state.graph, i)).fold(state, |s, i| {
         (after, _) = need(s, i, later)
         after
     })
+}
+
+# What every one of these branches uses, whatever way it takes.
+certainly : State, List(List(Graph.Goal)) -> Graph.Demand
+certainly = |state, branches| {
+    none = Graph.nothing(state.graph)
+    want = |d, i| Graph.want(state.graph, state.names, d, i)
+    each = branches.drop_if(|b| b == [Reject]).map(|goals| goals.fold(none, |d, goal| match goal {
+        Check(i) => want(d, i)
+        Each(xs, ys, _) => want(want(d, xs), ys)
+        Switch(on, inner) => List.map2(want(d, on), certainly(state, inner), |a, b| a + b)
+        Reject => d
+    }))
+    none.map_with_index(|_, i| if each.all(|d| is_wanted(d, i)) { 1 } else { 0 })
 }
 
 worth_naming : Graph, U64 -> Bool
@@ -199,6 +232,9 @@ need = |state, i, later| {
         Ok(v) => return (state, v)
         Err(_) => {}
     }
+    if at_hand(state, i) {
+        return need_inline(state, i, later)
+    }
     match state.functions.find_last(|f| arguments(f.template, i).is_ok()) {
         Ok(f) => {
             args = arguments(f.template, i) ?? []
@@ -211,6 +247,17 @@ need = |state, i, later| {
         Ok(t) => need(define(state, t), i, later)
         Err(_) => need_inline(state, i, later)
     }
+}
+
+# Whether one `case` on something already named gives this.
+at_hand : State, U64 -> Bool
+at_hand = |state, i| match Graph.node(state.graph, i) {
+    Fst(x) | Snd(x) => find(state, x).is_ok()
+    Item(list, k) => {
+        (from, start) = nearest(state, list, k)
+        from == k and find(state, start).is_ok()
+    }
+    _ => Bool.False
 }
 
 need_inline : State, U64, Graph.Demand -> (State, Uplc)
@@ -485,13 +532,10 @@ inline = |term, values| match term {
 }
 
 # Binds once each constant that the script repeats, if this lowers the fees.
-hoist : Uplc -> { term : Uplc, fee : U64 }
+hoist : Uplc -> Written
 hoist = |term| {
-    hoisted = constants(term, []).fold({ term, name: 1000000.U64 }, |found, (c, n)| if Estimate.gains_name(c, n) {
-        { term: Uplc.App(Uplc.Lam(found.name, name_constant(found.term, c, found.name)), Uplc.Const(c)), name: found.name + 1 }
-    } else {
-        found
-    }).term
+    named = constants(term, []).keep_if(|(c, n)| Estimate.gains_name(c, n)).map_with_index(|(c, _), i| (c, 1000000 + i))
+    hoisted = named.fold(name_constants(term, named), |t, (c, name)| Uplc.App(Uplc.Lam(name, t), Uplc.Const(c)))
     { term: hoisted, fee: Estimate.fee(hoisted) }
 }
 
@@ -508,14 +552,14 @@ constants = |term, found| match term {
     Var(_) | Builtin(_) | Error => found
 }
 
-name_constant : Uplc, Const, U64 -> Uplc
-name_constant = |term, c, name| match term {
-    Const(d) => if c == d { Uplc.Var(name) } else { term }
-    Lam(y, body) => Uplc.Lam(y, name_constant(body, c, name))
-    Delay(body) => Uplc.Delay(name_constant(body, c, name))
-    Force(body) => Uplc.Force(name_constant(body, c, name))
-    App(f, a) => Uplc.App(name_constant(f, c, name), name_constant(a, c, name))
-    Case(on, branches) => Uplc.Case(name_constant(on, c, name), branches.map(|b| name_constant(b, c, name)))
-    Constr(tag, args) => Uplc.Constr(tag, args.map(|a| name_constant(a, c, name)))
+name_constants : Uplc, List((Const, U64)) -> Uplc
+name_constants = |term, named| match term {
+    Const(c) => named.find_first(|(d, _)| c == d).map_ok(|(_, name)| Uplc.Var(name)) ?? term
+    Lam(y, body) => Uplc.Lam(y, name_constants(body, named))
+    Delay(body) => Uplc.Delay(name_constants(body, named))
+    Force(body) => Uplc.Force(name_constants(body, named))
+    App(f, a) => Uplc.App(name_constants(f, named), name_constants(a, named))
+    Case(on, branches) => Uplc.Case(name_constants(on, named), branches.map(|b| name_constants(b, named)))
+    Constr(tag, args) => Uplc.Constr(tag, args.map(|a| name_constants(a, named)))
     Var(_) | Builtin(_) | Error => term
 }

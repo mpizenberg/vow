@@ -373,11 +373,15 @@ Costs : { steps : List(Cost), bytes : U64 }
 costs : List(Lower.Script), List(Play.Played) -> Costs
 costs = |scripts, done| {
     steps: done.map(|p| {
-        line: p.at.line,
-        ok: Play.accepted(p) == !p.rejected,
-        fee: p.fee,
-        cpu: p.runs.fold(0, |n, r| n + r.outcome.cost.cpu),
-        mem: p.runs.fold(0, |n, r| n + r.outcome.cost.mem),
+        # Nobody pays for a transaction that is meant to be refused.
+        paid = if p.rejected { [] } else { p.runs }
+        {
+            line: p.at.line,
+            ok: Play.accepted(p) == !p.rejected,
+            fee: if p.rejected { 0 } else { p.fee },
+            cpu: paid.fold(0, |n, r| n + r.outcome.cost.cpu),
+            mem: paid.fold(0, |n, r| n + r.outcome.cost.mem),
+        }
     }),
     bytes: distinct(scripts).fold(0, |n, s| n + s.code.len()),
 }
