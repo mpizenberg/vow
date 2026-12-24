@@ -68,8 +68,9 @@ order or an escrow. Read its fields before using one. A promise that depends on 
 
 `exercise(n) by anyone, before until`
 
-- **Who:** `by anyone`, `by owner`, `by 2 of [a, b, c]`, `by 2 of owners`. An `Owner` is a key or a
-  script, a `Party` is an address that also says where to pay, and a `Key` can only sign.
+- **Who:** `by anyone`, `by owner`, `by 2 of [a, b, c]`, `by 2 of owners`. Someone listed twice
+  counts twice. An `Owner` is a key or a script, a `Party` is an address that also says where to pay,
+  and a `Key` can only sign.
 - **When:** `before t`, `after t`. The transaction's validity must lie entirely on that side.
 - **Parameters:** `n` is a whole number. Others have a type: `until: Time`. `t in menu` picks an
   element of a list.
