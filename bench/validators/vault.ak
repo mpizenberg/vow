@@ -5,12 +5,7 @@ use aiken/builtin.{
 }
 use vow.{fields, supply}
 
-const policy: ByteArray =
-  #"64da6530b690d20e42c9e0a699d342593dc33daea95af28d99dc29a5"
-
-const name: ByteArray = "Gold"
-
-validator pool {
+validator pool(policy: ByteArray, name: ByteArray) {
   mint(plan: Data, own: ByteArray, tx: Data) {
     vow.minting(
       plan,

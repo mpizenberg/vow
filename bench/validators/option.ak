@@ -5,10 +5,6 @@ use aiken/builtin.{
 }
 use vow.{approves, at, earliest, field, fields, latest, supply, tag}
 
-// Stands for the hash of the validator `written`.
-const written_hash: ByteArray =
-  #"65e87b2b6932c7e27880c3bf96073d81c9393d2bd73d14fe70288297"
-
 // Datum of a sold option: id, writer, give (policy, name), strike (policy, name, num, den), until.
 validator written {
   mint(plan: Data, own: ByteArray, tx: Data) {
@@ -143,7 +139,7 @@ validator written {
 }
 
 // Datum of an offer: writer, give (policy, name, amount), menu.
-validator listed {
+validator listed(written_hash: ByteArray) {
   spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Data) {
     expect Some(datum) = datum
     expect [writer, policy, name, amount, menu] = un_list_data(datum)

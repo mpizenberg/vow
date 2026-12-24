@@ -5,7 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import Attack
-import Blake2b
+import Const
 import Data
 import Elab
 import Hex
@@ -35,8 +35,8 @@ main! = |args| {
         # the kinds of states.
         ["versus", file, story, blueprint] => {
             text = read!(blueprint)?
-            ours = played!(file, story, [], |_, done| costs(done))?
-            theirs = played!(file, story, [text], |_, done| costs(done))?
+            ours = played!(file, story, [], |_, _, done| costs(done))?
+            theirs = played!(file, story, [text], |_, _, done| costs(done))?
             match (ours, theirs) {
                 (Ok(a), Ok(b)) => Ok(versus(a, b))
                 (Err(e), _) | (_, Err(e)) => Err(e)
@@ -47,10 +47,10 @@ main! = |args| {
         # Every altered transaction must get the same verdict from both versions.
         ["attack", file, story, blueprint] => {
             text = read!(blueprint)?
-            played!(file, story, [], |scripts, done| attack(scripts, done, stem(file), text))?
+            played!(file, story, [], |params, scripts, done| attack(params, scripts, done, stem(file), text))?
         }
         # What the scripts let an attacker change, to be reviewed by a person.
-        ["accepted", file, story] => played!(file, story, [], |_, done| {
+        ["accepted", file, story] => played!(file, story, [], |_, _, done| {
             done.map(|p| {
                 found = Attack.disagreements(p, |_, code| code)
                 "line ${p.at.line.to_str()}\n  ${found.accepted->Str.join_with("\n  ")}"
@@ -80,7 +80,7 @@ read! = |file| match Path.read_utf8!(Path.from_os_str(file)) {
     }
 }
 
-played! : OsStr, OsStr, List(Str), (List(Lower.Script), List(Play.Played) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
+played! : OsStr, OsStr, List(Str), (List(Data), List(Lower.Script), List(Play.Played) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
 played! = |file, story, blueprint, show| {
     source = read!(file)?
     journey_text = read!(story)?
@@ -92,9 +92,9 @@ played! = |file, story, blueprint, show| {
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
         compiled = in_source(Lower.scripts(protocol, params))?
-        scripts = blueprint.fold(compiled, |all, text| all.fold([], |before, s| before.append(linked(replaced(s, stem(file), text), before))))
+        scripts = blueprint.fold(compiled, |all, text| all.fold([], |before, s| before.append(replaced(s, stem(file), text, params, before))))
         done = in_story(Play.play(syntax, protocol, params, scripts, journey))?
-        Ok(show(scripts, done))
+        Ok(show(params, scripts, done))
     }
     Ok(go())
 }
@@ -125,8 +125,8 @@ rules = |source| {
 }
 
 # Scripts with the redeemers they take.
-layout : List(Lower.Script), List(Play.Played) -> Str
-layout = |scripts, _| scripts.map(|s| {
+layout : List(Data), List(Lower.Script), List(Play.Played) -> Str
+layout = |_, scripts, _| scripts.map(|s| {
     cases = |list| list.map(|c| "  ${c.rule.name}: [${c.hints->Str.join_with(", ")}]\n")->Str.join_with("")
     "${s.kind.name} ${Hex.encode(s.hash)}\n${cases(s.spends)}${if s.mints.is_empty() { "" } else { " mint\n${cases(s.mints)}" }}"
 })->Str.join_with("\n")
@@ -141,8 +141,8 @@ show_rule = |r| {
         ->Str.join_with("\n")
 }
 
-report : List(Lower.Script), List(Play.Played) -> Str
-report = |scripts, done| {
+report : List(Data), List(Lower.Script), List(Play.Played) -> Str
+report = |_, scripts, done| {
     sizes = scripts.map(|s| "${s.kind.name} ${s.code.len().to_str()} bytes")->Str.join_with(", ")
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
@@ -153,13 +153,13 @@ report = |scripts, done| {
     [sizes].concat(lines).append("total fee ${done.fold(0, |n, p| n + p.fee).to_str()}")->Str.join_with("\n")
 }
 
-runs : List(Lower.Script), List(Play.Played) -> Str
-runs = |_, done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
+runs : List(Data), List(Lower.Script), List(Play.Played) -> Str
+runs = |_, _, done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
 
-attack : List(Lower.Script), List(Play.Played), Str, Str -> Str
-attack = |scripts, done, name, blueprint| {
+attack : List(Data), List(Lower.Script), List(Play.Played), Str, Str -> Str
+attack = |params, scripts, done, name, blueprint| {
     # The other scripts believe they are ours, so that both see the same transactions.
-    other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| linked(replaced(s, name, blueprint), scripts).code) ?? code
+    other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| replaced(s, name, blueprint, params, scripts.drop_if(|t| t.kind.name == s.kind.name)).code) ?? code
     results = done.map(|p| { line: p.at.line, found: Attack.disagreements(p, other) })
     results.map(|r| {
         "line ${r.line.to_str()}: ${r.found.tried.to_str()} attacks, ${r.found.accepted.len().to_str()} accepted, ${r.found.different.len().to_str()} disagreements${r.found.different.take_first(5).map(|d| "\n  ${d}")->Str.join_with("")}"
@@ -170,39 +170,26 @@ attack = |scripts, done, name, blueprint| {
 stem : OsStr -> Str
 stem = |file| (file.display().split_on("/").last() ?? "").split_on(".").first() ?? ""
 
-# The compiled code of the validator with the same name.
-replaced : Lower.Script, Str, Str -> Lower.Script
-replaced = |s, protocol, blueprint| {
-    title = "\"${protocol}.${Model.variable(s.kind.name)}.spend\""
-    marker = "\"compiledCode\": \""
-    code = match blueprint.split_first(title) {
-        Ok({ after, .. }) => match after.split_first(marker) {
-            Ok(rest) => rest.after.split_on("\"").first() ?? ""
-            Err(_) => ""
-        }
-        Err(_) => ""
-    }
-    bytes = Hex.decode(code) ?? []
-    { ..s, code: bytes, hash: Uplc.script_hash(bytes) }
+# The validator with the same name, applied to its parameters.
+replaced : Lower.Script, Str, Str, List(Data), List(Lower.Script) -> Lower.Script
+replaced = |s, protocol, blueprint, params, others| {
+    section = blueprint.split_first("\"${protocol}.${Model.variable(s.kind.name)}.spend\"").map_ok(|x| x.after) ?? ""
+    before_code = section.split_first("\"compiledCode\": \"").map_ok(|x| x) ?? { before: "", after: "" }
+    declared = before_code.before.split_first("\"parameters\"").map_ok(|x| x.after.split_on("\"title\"").len() - 1) ?? 0
+    code = Hex.decode(before_code.after.split_on("\"").first() ?? "") ?? []
+    linked({ ..s, code }, declared, params, others)
 }
 
-# In a blueprint, the hash of a text stands for the hash of another validator.
-linked : Lower.Script, List(Lower.Script) -> Lower.Script
-linked = |s, others| {
-    code = others.fold(s.code, |sofar, t| replace_bytes(sofar, Blake2b.hash224("hash of ${t.kind.name}".to_utf8()), t.hash))
+# Gives a validator its parameters: as many of the protocol's as it declares, or else the hashes of
+# the validators it creates states for.
+linked : Lower.Script, U64, List(Data), List(Lower.Script) -> Lower.Script
+linked = |s, wanted, params, others| {
+    hashes = others.map(|o| Data.B(o.hash))
+    given = if params.is_empty() { hashes } else { params }
+    program = Uplc.from_script(s.code) ?? Uplc.Error
+    applied = given.take_first(wanted).fold(program, |t, d| Uplc.App(t, Uplc.Const(Const.CData(d))))
+    code = Uplc.to_script(applied)
     { ..s, code, hash: Uplc.script_hash(code) }
-}
-
-replace_bytes : List(U8), List(U8), List(U8) -> List(U8)
-replace_bytes = |all, old, new| {
-    var $i = 0
-    while $i + old.len() <= all.len() {
-        if all.sublist({ start: $i, len: old.len() }) == old {
-            return all.take_first($i).concat(new).concat(replace_bytes(all.drop_first($i + old.len()), old, new))
-        }
-        $i = $i + 1
-    }
-    all
 }
 
 Cost : { line : U64, ok : Bool, fee : U64, cpu : U64, mem : U64 }
