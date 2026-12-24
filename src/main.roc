@@ -266,6 +266,7 @@ hint_meaning = |hint| match hint.split_on(":") {
     ["sign", _, "who", _] => "member of the group"
     ["sign", _, _] => "signature of the member"
     ["pay", k] => "output of payment ${k}"
+    ["paid", _] => "any output for someone that a new state names"
     ["ref", name] => "reference input that states `${name}`"
     ["arg", name, _] => "value of `${name}`"
     _ => "value of `${hint}`"

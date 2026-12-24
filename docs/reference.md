@@ -101,6 +101,8 @@ amount is `n asset`, a `Money` such as `t.premium`, or `rest` for all that a sta
   may round to nothing.
 - Each person who is paid gets an output of their own, even if two of them are the same person.
 - Payments are "at least": anyone can pay more than they owe, never less.
+- A `Party` that an action stores in a state must get something in the same transaction, if only their
+  change. This proves that they can be paid later.
 - Amounts of ada include the deposit that the ledger asks of every output.
 
 ## Fact

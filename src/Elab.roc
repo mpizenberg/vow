@@ -259,7 +259,6 @@ shapes = |v, at| match v {
     Group(fields) => fields.map_try(|(_, x)| shapes(x, at)).map_ok(|all| all.join())
     Items(list, Named(type)) => {
         shape = match type {
-            "Party" => Ok(Model.Shape.Address)
             "Owner" => Ok(Model.Shape.Credential)
             "Key" => Ok(Model.Shape.Hash)
             "Bytes" => Ok(Model.Shape.Bytes)
@@ -735,7 +734,7 @@ news = |d, own, outside, at| {
         shapes(v, at).map_err(|e| { ..e, message: "`${name}` ${e.message}" })
     })
     checks = if stored.is_empty() { [] } else { real?.join().keep_if(|f| match f {
-        Real(e, _) => stored.contains(e)
+        Real(e, _) => stored.contains(e) and !d.payments.any(|p| p.to == e)
         _ => Bool.False
     }) }
     is_new = |a| from_outside(a.policy)

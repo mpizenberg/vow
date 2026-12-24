@@ -149,10 +149,18 @@ stop holding.
 *Rejected: trusting whoever acts to give values that make sense.*
 
 A bidder who gives an address that can't be paid stops every higher bid, because the next bidder must pay
-them back. So a parameter that is stored must have the exact shape that the ledger gives to its type.
-Aiken's own casts don't check that a hash has 28 bytes, which is enough for this attack. The assets a
-state holds must differ too, since each amount is looked up by itself, and one asset with two names would
-count twice.
+them back. Aiken's own casts don't check that a hash has 28 bytes, which is enough for this attack.
+
+So a party that an action stores must get an output of the same transaction. The ledger only accepts
+real addresses, so whoever is paid now can be paid later. This is usually the actor's own change. Naming
+someone who takes no part otherwise costs the ada that their output needs. Checking the shape of the
+address instead takes about 100 bytes more, which every user of the script would pay for: 80,000 lovelace
+instead of 29,000 over the journey of `loans`. An owner may be a script that is never paid, so its shape
+is checked.
+
+The assets a
+state holds must differ too, since each amount is looked up by itself, and one asset with two
+names would count twice.
 
 A state without a claim is made without running any script, so nothing about it is certain. Promises about
 it are first proved for any numbers, even negative ones. Where that fails, the verdict says that it
@@ -251,7 +259,7 @@ something that nobody had written down, so a test for it had not been written ei
 | Fields outlive their state | `never lowers x`, when ending the state did | A state that ends has none |
 | Members of a state are all of one kind | A saver withdrew with the seal of a loan | Kinds are marked, and checked |
 | Two people have two names | One payment settled two debts | Payments have separate outputs |
-| Parameters have their type | A bid from nobody locked an auction | Shapes are checked before storing |
+| Parameters have their type | A bid from nobody locked an auction | An output for each new party, and shapes for the rest |
 | Assets with two names are two assets | A deposit counted twice | They are compared |
 | A state is what its declaration says | A promise relied on fields that nobody checks | The verdict says so |
 | An amount is never negative | `n - 5 ada` paid out when `n` was 1 | Flows that could turn around are checked |

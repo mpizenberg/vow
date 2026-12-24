@@ -66,6 +66,7 @@ Model :: [].{
         }
     }
 
+    # An address is shown to be real by an output for it, the others by what they contain.
     Shape := [Address, Credential, Hash, Bytes, All(Model.Shape)].{
         is_eq : Model.Shape, Model.Shape -> Bool
         is_eq = |a, b| match (a, b) {

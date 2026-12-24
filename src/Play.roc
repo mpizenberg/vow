@@ -255,13 +255,15 @@ Draft : {
     gains : List((Str, Ledger.Value)),
     signers : List(List(U8)),
     published : List(Ledger.Input),
+    # Those who must be paid something, because a new state names them.
+    shown : List(Ledger.Address),
     timed : { from : Bool, until : Bool },
     live : List({ label : Str, kind : Str, output : Str }),
 }
 
 # `Position` of an output of the draft, by name, or of the reference input that publishes a fact, or
-# of the redeemer for an input.
-Hint : [Exactly(Data), Position(Str), Published(Ledger.Ref), Turn(Ledger.Ref), Seed(Str), Signer(List(U8))]
+# of the redeemer for an input. `Shown` is any output for someone.
+Hint : [Exactly(Data), Position(Str), Published(Ledger.Ref), Turn(Ledger.Ref), Seed(Str), Signer(List(U8)), Shown(Ledger.Address)]
 
 gain : Draft, Str, Ledger.Value -> Draft
 gain = |d, who, value| match d.gains.find_first_index(|(w, _)| w == who) {
@@ -294,7 +296,7 @@ fund = |o| {
 
 event : World, Syntax.Event -> Try((World, Play.Played), Syntax.Error)
 event = |w, e| {
-    blank = { states: [], others: [], mints: [], gains: [], signers: [], published: [], timed: { from: Bool.False, until: Bool.False }, live: [] }
+    blank = { states: [], others: [], mints: [], gains: [], signers: [], published: [], shown: [], timed: { from: Bool.False, until: Bool.False }, live: [] }
     # Uses of the same state share its input.
     groups = e.uses.fold([], |found, u| match (u.on, found.find_first_index(|g| g.on == u.on)) {
         (Ok(_), Ok(i)) => found.update(i, |g| { ..g, uses: g.uses.append(u) }) ?? found
@@ -478,9 +480,14 @@ due = |amount, way, owes, number, e| {
     Ok(if Int.is_lt(start, end) == owes { end } else { start })
 }
 
+# Has the right people sign, and those that a new state names paid.
 approvals : Scene, Draft, List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
-approvals = |scene, d, facts| facts.map_with_index(|f, i| (f, "sign:${i.to_str()}")).fold({ draft: d, hints: [] }, |acc, (f, name)| match f {
-    Approved(a) => approve(scene, acc, a, name)
+approvals = |scene, d, facts| facts.map_with_index(|f, i| (f, i.to_str())).fold({ draft: d, hints: [] }, |acc, (f, i)| match f {
+    Approved(a) => approve(scene, acc, a, "sign:${i}")
+    Real(e, Address) => {
+        someone = address_of(data_at(scene, e) ?? Data.B([]))
+        { draft: { ..acc.draft, shown: acc.draft.shown.append(someone) }, hints: acc.hints.append(("paid:${i}", Shown(someone))) }
+    }
     _ => acc
 })
 
@@ -658,12 +665,19 @@ spend = |w, d, live, uses, e| {
             draft = gain($d, payer, made.gained)
             next = stays(made.output)
             kept = keep(draft, Ok(next.output), index, all_hints)
+            birth = creation_case(w, c.kind, "")
+            changed = { ..scene, live: Ok({ kind: c.kind, input: { ..live.input, output: made.output } }) }
+            found = if c.claim.is_ok() and c.kind != live.kind {
+                approvals(changed, kept, minted_facts(w, c.kind, birth))
+            } else {
+                { draft: kept, hints: [] }
+            }
             minted = if c.claim.is_ok() and c.kind != live.kind {
-                minting(w, c.kind, seed_id, creation_case(w, c.kind, ""), [("seed", Seed("own ${live.label}")), ("new", Position("own ${live.label}"))])
+                minting(w, c.kind, seed_id, birth, found.hints.concat([("seed", Seed("own ${live.label}")), ("new", Position("own ${live.label}"))]))
             } else {
                 []
             }
-            Ok({ ..kept, mints: kept.mints.concat(minted), live: kept.live.append({ label: next.next_label, kind: c.kind, output: "own ${live.label}" }) })
+            Ok({ ..found.draft, mints: kept.mints.concat(minted), live: kept.live.append({ label: next.next_label, kind: c.kind, output: "own ${live.label}" }) })
         }
         End(Err(_)) => Ok(gain(keep($d, Err(Gone), index, all_hints), payer, left))
         End(Ok(address)) => {
@@ -787,7 +801,7 @@ by_rule = |scene, kind, state, r, published, value, e| {
     })?.concat(rest)
     named = hints.map(|h| (h, Exactly(Data.I(value(h))))).concat(exact(scene.given)).concat(sources(published))
     placed = named.concat(paid.map(|(name, _)| (name, Position(name)))).append(("own", Position("own state"))).append(("side", Position("own other")))
-    blank = { states: [], others: paid, mints: [], gains: [], signers: [], published: published.map(|p| p.input), timed: timing({ from: Bool.False, until: Bool.False }, r.facts), live: [] }
+    blank = { states: [], others: paid, mints: [], gains: [], signers: [], published: published.map(|p| p.input), shown: [], timed: timing({ from: Bool.False, until: Bool.False }, r.facts), live: [] }
     signed = approvals(scene, blank, r.facts)
     guide = script.spends.find_first_index(|c| c.rule.name == Lower.guided) ?? 0
     beside = match scene.beside {
@@ -818,6 +832,9 @@ creation_case = |w, kind, action| {
     mints = find_script(w, kind).map_ok(|s| s.mints) ?? []
     mints.find_first_index(|c| if action == "" { c.rule.actions.is_empty() } else { c.rule.actions.contains(action) }) ?? 0
 }
+
+minted_facts : World, Str, U64 -> List(Model.Fact)
+minted_facts = |w, kind, case| find_script(w, kind).map_ok(|s| s.mints.get(case).map_ok(|m| m.rule.facts) ?? []) ?? []
 
 # What a state mints when it is created: claims, and seals if others belong to it.
 issued : Model.Kind, List(U8) -> List(List(U8))
@@ -889,8 +906,7 @@ open = |w, d, u, action, window, at| {
         made = born(scene, c, number, [], e)?
         name = u.label ?? "unnamed"
         case = creation_case(w, c.kind, action)
-        facts = find_script(w, c.kind).map_ok(|s| s.mints.get(case).map_ok(|m| m.rule.facts) ?? []) ?? []
-        signed = approvals(scene, before, facts)
+        signed = approvals(scene, before, minted_facts(w, c.kind, case))
         draft = signed.draft
         minted = if c.claim.is_ok() {
             minting(w, c.kind, scene.next_id, case, signed.hints.concat(chosen).concat([("seed", Seed(u.who)), ("new", Position(name))]))
@@ -914,7 +930,12 @@ purse = Int.of(50000000)
 # Orders inputs and outputs, and turns names into positions.
 assemble : World, Draft, Syntax.Event -> Try((Ledger.Tx, List(Str)), Syntax.Error)
 assemble = |w, d, e| {
-    wallets = d.gains.map(|(who, change)| {
+    # The price of naming someone who takes no part otherwise.
+    present = d.others.map(|(_, o)| o.address).concat(d.gains.map(|(who, _)| wallet(who)))
+    absent = d.shown.fold([], |all, a| if present.contains(a) or all.contains(a) { all } else { all.append(a) })
+    small = Ledger.ada(1000000)
+    wallets = d.gains.map_with_index(|(who, own_change), i| {
+        change = if i == 0 { absent.fold(own_change, |v, _| Ledger.add(v, Ledger.negate(small))) } else { own_change }
         given = change.map(|(p, tokens)| (p, tokens.keep_if(|(_, n)| n.is_negative()))).drop_if(|(_, tokens)| tokens.is_empty())
         value = Ledger.add(Ledger.negate(given), Ledger.set([], [], [], purse))
         {
@@ -924,7 +945,8 @@ assemble = |w, d, e| {
         }
     })
     ordered = Ledger.sorted({ ..Ledger.empty, inputs: d.states.map(|s| s.input).concat(wallets.map(|x| x.input)) }).inputs
-    spare = d.others.concat(wallets.map(|x| ("change ${x.who}", { ..x.input.output, value: x.rest })))
+    plain = |address, value| { address, value, datum: Err(NoDatum), script: Err(NoScript) }
+    spare = d.others.concat(wallets.map(|x| ("change ${x.who}", { ..x.input.output, value: x.rest }))).concat(absent.map(|a| ("shown", plain(a, small))))
     # A state's successor sits where its input does. The rest fills the gaps.
     var $spare = spare
     var $outputs = []
@@ -941,8 +963,7 @@ assemble = |w, d, e| {
                 }
                 Err(_) => {
                     if d.states.any(|s| s.next.is_ok()) {
-                        filler = { address: wallet("filler"), value: Ledger.ada(1000000), datum: Err(NoDatum), script: Err(NoScript) }
-                        $outputs = $outputs.append(("filler", filler))
+                        $outputs = $outputs.append(("filler", plain(wallet("filler"), small)))
                     }
                 }
             }
@@ -994,6 +1015,7 @@ assemble = |w, d, e| {
         # Redeemers for inputs come first, in the order of inputs.
         Turn(ref) => ordered.keep_if(|i| d.states.any(|s| s.input.ref == i.ref)).find_first_index(|i| i.ref == ref) ?? 0
         Published(ref) => read.find_first_index(|i| i.ref == ref) ?? 0
+        Shown(address) => $outputs.find_first_index(|(_, o)| o.address == address) ?? 0
         Signer(key) => signers.find_first_index(|k| k == key) ?? 0
     })
     fill = |case, hints| case.hints.map(|name| match hints.find_first(|(n, _)| n == name) {

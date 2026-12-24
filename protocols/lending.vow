@@ -1,4 +1,4 @@
-protocol Lending(asset: Asset, pledge: Asset, oracle: Asset, rate: Fraction, limit: Fraction)
+protocol Lending(asset: Asset, pledge: Asset, oracle: Asset, rate: Fraction, limit: Fraction, safe: Fraction)
 
 type Quote(price: Ratio, at: Time)
 
@@ -42,7 +42,7 @@ repay by loan.borrower
 liquidate by anyone
   given quote: Quote from oracle
   require time since quote.at <= 600_000
-  require owed > loan.pledge * quote.price * limit
+  require owed > loan.pledge * quote.price * safe
   caller -> pool : owed asset, rounding for pool
   loan -> caller : rest
   loan ends as Liquidated

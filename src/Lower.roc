@@ -490,7 +490,7 @@ fact = |q, f, i| {
         IsZero(p) => shortest(sides(p).map(|(a, b)| Expr.same_int(arranged(a), arranged(b))))
         SameData(a, b) => Expr.same_data(a, b)
         Approved(a) => approved(a, "sign:${i.to_str()}")
-        Real(e, shape) => real(e, shape)
+        Real(e, shape) => real(e, shape, "paid:${i.to_str()}")
         Different(a, b) => {
             nothing = Expr.Formula.All([])
             same_name = Expr.Call(Prim.eq_bytes, [a.name, b.name])
@@ -499,39 +499,23 @@ fact = |q, f, i| {
     }
 }
 
-# An output can have such an address, and someone can approve for such a credential. Nothing less will
-# do: a payment to anything else is impossible, and locks whatever depends on it.
-real : Expr, Model.Shape -> Expr.Formula
-real = |e, shape| {
+# Someone can approve for such a credential. Nothing else can ever approve, which locks whatever
+# depends on it.
+real : Expr, Model.Shape, Str -> Expr.Formula
+real = |e, shape, name| {
     length = Expr.Call(Prim.len_bytes, [Expr.as_bytes(e)])
     parts = Expr.fields(e)
     only = |n| Expr.empty_list(Expr.Rest(parts, n))
     match shape {
+        # The ledger only accepts outputs for real addresses, so whoever is paid here can be paid later.
+        Address => Expr.same_data(Expr.field(Expr.at(outputs, hint(name)), 0), e)
         Bytes => Expr.less(Expr.int(-1), length)
         Hash => Expr.same_int(length, Expr.int(28))
         # A key or a script.
-        Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash)])
-        Address => {
-            stake = Expr.Item(parts, 1)
-            direct = Expr.Item(Expr.fields(stake), 0)
-            Expr.Formula.All([
-                Expr.has_tag(e, 0),
-                only(2),
-                real(Expr.Item(parts, 0), Credential),
-                Expr.Formula.Switch(Expr.tag(stake), [
-                    Expr.Formula.All([
-                        Expr.empty_list(Expr.Rest(Expr.fields(stake), 1)),
-                        Expr.has_tag(direct, 0),
-                        Expr.empty_list(Expr.Rest(Expr.fields(direct), 1)),
-                        real(Expr.Item(Expr.fields(direct), 0), Credential),
-                    ]),
-                    Expr.empty_list(Expr.fields(stake)),
-                ]),
-            ])
-        }
+        Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash, name)])
         All(one) => {
             list = Expr.as_list(e)
-            Expr.Formula.Each(list, list, real(Expr.Free("item"), one))
+            Expr.Formula.Each(list, list, real(Expr.Free("item"), one, name))
         }
     }
 }
@@ -748,27 +732,12 @@ minting_all = |parts| {
     ])
 }
 
-# Only what an output can have as its address is one.
+# Only what can approve is a credential.
 expect {
-    accepts = |shape, d| Expr.holds(real(Expr.Free("x"), shape), |_| Ok(Const.CData(d)))
-    key = Data.Constr(0, [Data.B(List.repeat(1, 28))])
-    none = Data.Constr(1, [])
-    inline_key = Data.Constr(0, [Data.Constr(0, [key])])
-    good = [
-        Data.Constr(0, [key, none]),
-        Data.Constr(0, [Data.Constr(1, [Data.B(List.repeat(1, 28))]), inline_key]),
-    ]
-    bad = [
-        Data.I(Int.zero),
-        Data.Constr(1, [key, none]),
-        Data.Constr(0, [key]),
-        Data.Constr(0, [key, none, none]),
-        Data.Constr(0, [Data.Constr(0, [Data.B(List.repeat(1, 27))]), none]),
-        Data.Constr(0, [Data.Constr(2, [Data.B(List.repeat(1, 28))]), none]),
-        Data.Constr(0, [Data.Constr(0, []), none]),
-        Data.Constr(0, [key, Data.Constr(1, [key])]),
-        Data.Constr(0, [key, Data.Constr(0, [key])]),
-        Data.Constr(0, [key, Data.Constr(0, [Data.Constr(1, [Data.I(Int.one), Data.I(Int.one), Data.I(Int.one)])])]),
-    ]
-    good.all(|d| accepts(Address, d)) and !bad.any(|d| accepts(Address, d))
+    accepts = |d| Expr.holds(real(Expr.Free("x"), Credential, ""), |_| Ok(Const.CData(d)))
+    hash = Data.B(List.repeat(1, 28))
+    short = Data.B(List.repeat(1, 27))
+    good = [Data.Constr(0, [hash]), Data.Constr(1, [hash])]
+    bad = [Data.I(Int.zero), Data.Constr(2, [hash]), Data.Constr(0, []), Data.Constr(0, [short]), Data.Constr(0, [hash, hash]), Data.Constr(0, [Data.I(Int.one)])]
+    good.all(accepts) and !bad.any(accepts)
 }
