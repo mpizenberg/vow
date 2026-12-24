@@ -37,7 +37,8 @@ Lower :: [].{
     ## Compiles every kind of state. Those that belong to another one share its script. Parameters
     ## are given as the slots they would take in a datum.
     scripts : Tighten.Checked, List(Data) -> Try(List(Lower.Script), Syntax.Error)
-    scripts = |checked, params| {
+    scripts = |unknown, params| {
+        checked = with_numbers(unknown, params)
         protocol = checked.protocol
         var $done = []
         var $left = protocol.kinds.keep_if(|k| k.script == k.name).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.script == k.name and x.name != k.name)))
@@ -200,6 +201,23 @@ inline = |d| Expr.constr(2, [d])
 
 # ---- scripts ----
 
+# Numbers among the parameters take part in the arithmetic before it is compiled.
+with_numbers : Tighten.Checked, List(Data) -> Tighten.Checked
+with_numbers = |checked, params| {
+    numbers = checked.protocol.param_reads.join_map(|r| match Expr.compute(r.expr, |name| Ok(Const.CData(parameter(params, name)))) {
+        Ok(CInt(n)) => [{ name: r.name, value: Poly.constant(n) }]
+        _ => []
+    })
+    known = |r| {
+        filled = Rule.map(r, |p| Poly.replace(p, numbers))
+        { ..filled, facts: filled.facts.map(|f| Model.Fact.map(f, Poly.reduced)) }
+    }
+    { ..checked, spends: checked.spends.map(known), creates: checked.creates.map(known) }
+}
+
+parameter : List(Data), Str -> Data
+parameter = |params, name| params.get(U64.from_str(name.drop_prefix("param:")) ?? 0) ?? Data.I(Int.zero)
+
 needs : Model.Protocol, List(Model.Kind) -> List(Str)
 needs = |protocol, group| {
     own = |name| group.any(|k| k.name == name)
@@ -215,7 +233,6 @@ script = |checked, params, done, group| {
     whole = group.first() ? |_| { at: { line: 1, col: 1 }, message: "no state" }
     rules = group.join_map(|k| checked.spends.keep_if(|r| r.kind == k.name).map(|r| (k, r)))
     mints = if whole.claim.is_ok() { checked.creates.keep_if(|r| r.kind == whole.name) } else { [] }
-    param_reads = checked.protocol.param_reads
     of_kind = |formula, k, r| Expr.Formula.All([
         recognized(group, formula, k.name, k.mark, spent_datum),
         match r.side {
@@ -229,7 +246,7 @@ script = |checked, params, done, group| {
     # What ends beside its whole only checks that the script of the whole looks after it.
     guided = if joint.is_empty() { [] } else { [part(following(single.len()), guided_rule(whole.name))] }
     spend_parts = lowered(single).concat(guided).concat(lowered(joint))
-    creating_parts = mints.map(|r| part(Expr.map(creating(whole, param_reads, r), expand(params, done, group, whole, r, Bool.True)), r))
+    creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(params, done, group, whole, r, Bool.True)), r))
     mint_parts = creating_parts.concat(if whole.seal.is_ok() and !mints.is_empty() { [part(sealing, sealing_rule(whole.name))] } else { [] })
     spend = choose(spend_parts, Expr.Item(Expr.fields(Expr.Context), 1))
     formula = Expr.settled(if whole.claim.is_ok() {
@@ -265,7 +282,7 @@ expand = |params, done, group, kind, r, minting| {
     known = |name| {
         after = |prefix| name.drop_prefix(prefix)
         if name.starts_with("param:") {
-            Expr.data(params.get(U64.from_str(after("param:")) ?? 0) ?? Data.I(Int.zero))
+            Expr.data(parameter(params, name))
         } else if group.any(|k| name == "hash:${k.name}") {
             if minting { Expr.as_bytes(Expr.field(script_info, 0)) } else { Expr.as_bytes(Expr.field(Expr.field(Expr.Item(own_output, 0), 0), 0)) }
         } else if name.starts_with("hash:") {
@@ -420,8 +437,8 @@ choose = |parts, redeemer| {
 # `through_finals` states a polynomial with final amounts instead of net changes.
 Quantities : { read : Str -> Expr, through_finals : Poly -> Poly }
 
-quantities : Model.Kind, List(Model.Read), Rule.Rule -> Quantities
-quantities = |kind, param_reads, rule| {
+quantities : Model.Kind, Rule.Rule -> Quantities
+quantities = |kind, rule| {
     next_value = Expr.as_value(Expr.field(next_output, 1))
     finals = rule.changes.map(|c| {
         held = lookup(c.asset, next_value)
@@ -446,7 +463,7 @@ quantities = |kind, param_reads, rule| {
     bound = |side| Expr.as_int(Expr.field(Expr.field(Expr.field(tx(7), side), 0), 0))
     times_read = [{ name: "now.from", expr: bound(0) }, { name: "now.until", expr: bound(1) }]
     amounts = rule.hints.map(|h| { name: h, expr: hint(h) })
-    all = rule.reads.concat(param_reads).concat(finals).concat(fields).concat(paid).concat(times_read).concat(amounts)
+    all = rule.reads.concat(finals).concat(fields).concat(paid).concat(times_read).concat(amounts)
     direct = |name| match all.find_first(|r| r.name == name) {
         Ok(r) => r.expr
         Err(_) => {
@@ -493,7 +510,10 @@ fact = |q, f, i| {
         Different(a, b) => {
             nothing = Expr.Formula.All([])
             same_name = Expr.Call(Prim.eq_bytes, [a.name, b.name])
-            Expr.Formula.Switch(Expr.Call(Prim.eq_bytes, [a.policy, b.policy]), [nothing, Expr.Formula.Switch(same_name, [nothing, Expr.Formula.Reject])])
+            other_name = Expr.Formula.Switch(same_name, [nothing, Expr.Formula.Reject])
+            # Claims and seals are named by a hash that nothing else has.
+            is_token = [a, b].any(|x| Expr.free(x.name).any(|n| n.ends_with(".id")))
+            if is_token { other_name } else { Expr.Formula.Switch(Expr.Call(Prim.eq_bytes, [a.policy, b.policy]), [nothing, other_name]) }
         }
     }
 }
@@ -553,7 +573,7 @@ approved = |a, name| {
 spending : Model.Protocol, Model.Kind, Rule.Rule -> Expr.Formula
 spending = |protocol, kind, rule| {
     own = Model.variable(kind.name)
-    q = quantities(kind, protocol.param_reads, rule)
+    q = quantities(kind, rule)
     own_value = Expr.Free("${own}.value")
     # What the state holds after the changes this rule makes.
     final_value = rule.changes.fold(own_value, |v, c| {
@@ -664,10 +684,10 @@ turned = |kind, q, value, c| {
 made : Expr
 made = Expr.fields(Expr.at(outputs, hint("new")))
 
-creating : Model.Kind, List(Model.Read), Rule.Rule -> Expr.Formula
-creating = |kind, param_reads, rule| {
+creating : Model.Kind, Rule.Rule -> Expr.Formula
+creating = |kind, rule| {
     own = Model.variable(kind.name)
-    q = quantities(kind, param_reads, rule)
+    q = quantities(kind, rule)
     seed = Expr.field(Expr.at(inputs, hint("seed")), 0)
     # Consuming an output happens once, so its reference names the state uniquely.
     id = Expr.Call(Prim.blake2b_224, [Expr.Call(Prim.cons_bytes, [Expr.as_int(Expr.field(seed, 1)), Expr.as_bytes(Expr.field(seed, 0))])])

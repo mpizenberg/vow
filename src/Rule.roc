@@ -145,6 +145,23 @@ Rule :: [].{
         r.hints.concat(chosen).concat(shown(r))
     }
 
+    ## The same rule with other ways to write its numbers.
+    map : Rule.Rule, (Poly -> Poly) -> Rule.Rule
+    map = |r, f| {
+        lines = |list| list.map(|l| { ..l, amount: f(l.amount) })
+        {
+            ..r,
+            facts: r.facts.map(|x| Model.Fact.map(x, f)),
+            changes: lines(r.changes),
+            payments: r.payments.map(|p| { ..p, lines: lines(p.lines), made: p.made.map_ok(|c| in_creation(c, f)) }),
+            next: match r.next {
+                Turns(c) => Turns(in_creation(c, f))
+                Appears(Ok(c)) => Appears(Ok(in_creation(c, f)))
+                other => other
+            },
+        }
+    }
+
     ## What the state a rule leads to calls its amounts and numbers, with their values. Only for a
     ## state that takes the place of this one.
     becoming : Model.Kind, Rule.Rule, Model.Creation -> List({ name : Str, value : Poly })
@@ -477,18 +494,21 @@ made_polys = |sum| datum_numbers(sum).map(|x| x.value).concat(sum.made.map_ok(|c
 
 rewrite : Sum, (Poly -> Poly) -> Sum
 rewrite = |sum, f| {
-    slot = |s| match s {
+    ..sum,
+    facts: sum.facts.map(|x| Model.Fact.map(x, f)),
+    nets: sum.nets.map(|n| { ..n, amount: f(n.amount) }),
+    made: sum.made.map_ok(|c| in_creation(c, f)),
+    beside: sum.beside.map_ok(|c| in_creation(c, f)),
+}
+
+in_creation : Model.Creation, (Poly -> Poly) -> Model.Creation
+in_creation = |c, f| {
+    ..c,
+    slots: c.slots.map(|s| match s {
         Computed(name, value) => Computed(name, f(value))
         Stored(_) => s
-    }
-    creation = |c| { ..c, slots: c.slots.map(slot), holds: c.holds.map(|m| { ..m, amount: Ratio.of(f(m.amount.num)) }) }
-    {
-        ..sum,
-        facts: sum.facts.map(|x| Model.Fact.map(x, f)),
-        nets: sum.nets.map(|n| { ..n, amount: f(n.amount) }),
-        made: sum.made.map_ok(creation),
-        beside: sum.beside.map_ok(creation),
-    }
+    }),
+    holds: c.holds.map(|m| { ..m, amount: Ratio.of(f(m.amount.num)) }),
 }
 
 is_unit : Poly -> Bool

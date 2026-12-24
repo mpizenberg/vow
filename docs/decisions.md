@@ -232,6 +232,10 @@ Tried and dropped: functions that also receive what their caller already knows (
 and never calling a function that computes something needed later (140,000 more over all protocols,
 because scripts grew by up to 28%).
 
+Numbers among the parameters take part in the arithmetic before it is compiled. A rate of 1/10 cancels
+against other constants instead of being multiplied by 1 on chain, which made the last lines cheaper
+where Aiken still won.
+
 The search compiles the largest script about 500 times, which takes 4 seconds. Trying every candidate
 again after grouping branches took three times longer and saved 0.02% of the fees. Proving doesn't
 wait for it.
