@@ -69,10 +69,10 @@ in_branches : Graph, List(Graph.Goal) -> List(U64)
 in_branches = |g, goals| goals.join_map(|goal| match goal {
     Check(_) | Reject => []
     Each(_, _, body) => in_branches(g, body)
-    Switch(_, branches) => {
-        demands = branches.map(|b| Graph.want_goals(g, [], Graph.nothing(g), b))
+    Switch(_, _, ways) => {
+        demands = ways.map(|b| Graph.want_goals(g, [], Graph.nothing(g), b))
         here = Graph.nothing(g).map_with_index(|_, i| i).keep_if(|i| demands.count_if(|d| (d.get(i) ?? 0) > 0) > 1)
-        branches.join_map(|b| in_branches(g, b)).drop_if(|i| here.contains(i)).concat(here)
+        ways.join_map(|b| in_branches(g, b)).drop_if(|i| here.contains(i)).concat(here)
     }
 })
 

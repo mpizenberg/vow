@@ -20,14 +20,15 @@ Graph := { nodes : List(Node), index : Dict(Node, U64), constants : List(Const) 
     ## What is left to check. All goals of a list must hold.
     Goal := [
         Check(U64),
-        Switch(U64, List(List(Graph.Goal))),
+        # The way that each case takes, and the ways, so that what cases share is there once.
+        Switch(U64, List(U64), List(List(Graph.Goal))),
         Each(U64, U64, List(Graph.Goal)),
         Reject,
     ].{
         is_eq : Graph.Goal, Graph.Goal -> Bool
         is_eq = |a, b| match (a, b) {
             (Check(x), Check(y)) => x == y
-            (Switch(x, xs), Switch(y, ys)) => x == y and xs == ys
+            (Switch(x, xs, ps), Switch(y, ys, qs)) => x == y and xs == ys and ps == qs
             (Each(x, xs, p), Each(y, ys, q)) => x == y and xs == ys and p == q
             (Reject, Reject) => Bool.True
             _ => Bool.False
@@ -125,7 +126,7 @@ Graph := { nodes : List(Node), index : Dict(Node, U64), constants : List(Const) 
         Switch(e, branches) => {
             (one, on) = Graph.insert(g, e)
             (after, all) = goals_of(one, branches)
-            (after, [Switch(on, all)])
+            (after, [Switch(on, all.map_with_index(|_, i| i), all)])
         }
         Each(xs, ys, body) => {
             (one, items) = Graph.insert(g, xs)
@@ -139,7 +140,7 @@ Graph := { nodes : List(Node), index : Dict(Node, U64), constants : List(Const) 
     ordered : List(Graph.Goal) -> List(Graph.Goal)
     ordered = |all| {
         of_rank = |k| all.keep_if(|goal| k == match goal {
-            Switch(_, _) => 1
+            Switch(_, _, _) => 1
             Each(_, _, _) => 2
             _ => 0
         })
@@ -167,7 +168,7 @@ Graph := { nodes : List(Node), index : Dict(Node, U64), constants : List(Const) 
     want_goals : Graph, List(U64), Graph.Demand, List(Graph.Goal) -> Graph.Demand
     want_goals = |g, names, demand, list| list.fold(demand, |d, goal| match goal {
         Check(i) => Graph.want(g, names, d, i)
-        Switch(on, branches) => branches.fold(Graph.want(g, names, d, on), |acc, b| Graph.want_goals(g, names, acc, b))
+        Switch(on, _, ways) => ways.fold(Graph.want(g, names, d, on), |acc, b| Graph.want_goals(g, names, acc, b))
         Each(xs, ys, body) => Graph.want_goals(g, names, Graph.want(g, names, Graph.want(g, names, d, xs), ys), body)
         Reject => d
     })

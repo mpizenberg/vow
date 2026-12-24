@@ -13,6 +13,7 @@ import Group
 import Int
 import Prim
 import Share
+import Unique
 import Uplc
 
 Gen :: [].{
@@ -20,14 +21,14 @@ Gen :: [].{
     script = |formula| {
         (bare, goals) = Graph.goals(Graph.empty, formula)
         (graph, templates) = Share.templates(bare, goals)
+        plain = |begin| { goals: begin, templates: [], best: written(graph, begin, []) }
+        first = with_functions(graph, templates, plain(goals))
         # Few templates ever help, and those that don't help first rarely do before the end.
-        from = |begin| {
-            first = with_functions(graph, templates, { goals: begin, templates: [], best: written(graph, begin, []) })
-            with_functions(graph, first.templates, with_groups(graph, first))
-        }
+        again = |plan| with_functions(graph, first.templates, plan)
         # Functions and groups compete for the same savings, so either can come first.
-        one = from(goals)
-        two = from(Group.candidates(goals).keep_if(|c| c.members.len() > 2).fold(goals, Group.join))
+        joined = Group.candidates(goals).keep_if(|c| c.members.len() > 2).fold(goals, Group.join)
+        one = again(with_groups(graph, first))
+        two = again(with_groups(graph, again(plain(joined))))
         best = if one.best.fee < two.best.fee { one } else { two }
         Uplc.Lam(context, with_functions(graph, templates, with_groups(graph, best)).best.term)
     }
@@ -114,20 +115,20 @@ emit = |state, todo| match todo {
         (then, next) = emit(state, rest)
         (Uplc.Case(Uplc.Force(Uplc.Var(name)), [then]), next)
     }
-    [Switch(on, branches), .. as rest] => {
-        always = shared_checks(branches)
+    [Switch(on, which, ways), .. as rest] => {
+        always = shared_checks(ways)
         if !always.is_empty() {
-            others = branches.map(|b| b.drop_if(|goal| is_among(goal, always)))
-            return emit(state, always.append(Switch(on, others)).concat(rest))
+            others = ways.map(|b| b.drop_if(|goal| is_among(goal, always)))
+            return emit(state, always.append(Switch(on, which, others)).concat(rest))
         }
-        futures = branches.map(|b| Graph.ordered(b.concat(rest)))
-        prepared = define_blocks(define_shared(share({ ..state, binds: [] }, futures), futures), futures)
+        futures = ways.map(|b| Graph.ordered(b.concat(rest)))
+        prepared = define_blocks(define_shared(share({ ..state, binds: [] }, futures), futures), which.map(|w| futures.get(w) ?? []))
         (after, scrutinee) = need(prepared, on, demand_of(prepared, futures.join()))
         (terms, next) = futures.fold(([], after.next), |(done, free), f| {
             (one, following) = emit({ ..after, binds: [], next: free }, f)
             (done.append(one), following)
         })
-        (wrap(after.binds, Uplc.Case(scrutinee, terms)), next)
+        (wrap(after.binds, Uplc.Case(scrutinee, which.map(|w| terms.get(w) ?? Uplc.Error))), next)
     }
     [Each(xs, ys, body), .. as rest] => {
         later = demand_of(state, rest)
@@ -207,7 +208,7 @@ certainly = |state, branches| {
     each = branches.drop_if(|b| b == [Reject]).map(|goals| goals.fold(none, |d, goal| match goal {
         Check(i) => want(d, i)
         Each(xs, ys, _) => want(want(d, xs), ys)
-        Switch(on, inner) => List.map2(want(d, on), certainly(state, inner), |a, b| a + b)
+        Switch(on, _, inner) => List.map2(want(d, on), certainly(state, inner), |a, b| a + b)
         Reject => d
     }))
     none.map_with_index(|_, i| if each.all(|d| is_wanted(d, i)) { 1 } else { 0 })
@@ -325,10 +326,10 @@ define_shared = |state, futures| {
     })
 }
 
-# The same for goals that need branches of their own.
+# The same for goals that need branches of their own, given what is left to do in each case.
 define_blocks : State, List(List(Graph.Goal)) -> State
-define_blocks = |state, futures| futures.join().fold(state, |s, goal| match goal {
-    Switch(_, _) if s.blocks.all(|b| b.goal != goal) and futures.count_if(|f| f.contains(goal)) > 1 => {
+define_blocks = |state, futures| Unique.of(futures.join()).fold(state, |s, goal| match goal {
+    Switch(_, _, _) if s.blocks.all(|b| b.goal != goal) and futures.count_if(|f| f.contains(goal)) > 1 => {
         (body, next) = emit({ ..s, binds: [], next: s.next + 1, finish: unit }, [goal])
         { ..s, blocks: s.blocks.append({ goal, name: s.next }), binds: s.binds.append(Let(s.next, Uplc.Delay(body))), next }
     }
