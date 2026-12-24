@@ -20,5 +20,5 @@ renew(n, start: Time) by agent, after start
 
 promise owned: 2 of owners can control
 promise limited: only control, spend, renew lower account.budget
-promise paced: never lowers account.renews
+promise paced: only control lowers account.renews
 promise calm: never spend with renew

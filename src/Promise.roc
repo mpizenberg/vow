@@ -68,14 +68,18 @@ first_broken = |all| all.find_first(|v| match v {
 
 # ---- promises about every transaction ----
 
-# How a rule leaves the quantities of a state. A state that ends holds nothing.
+# How a rule leaves the quantities of a state. A state that ends has none, except for the claims
+# that are still out.
 ending : Model.Kind, Rule.Rule, Poly -> Poly
 ending = |kind, r, p| {
-    gone = match r.next {
-        Ends(_) => kind.holds.map(|h| { name: Rule.quantity(kind, h.asset), value: Poly.zero })
-        _ => []
+    lasts = match r.next {
+        Stays => Bool.True
+        Turns(c) => c.kind == kind.name
+        _ => Bool.False
     }
-    Poly.replace(p, gone.concat(Rule.finals(kind, r)))
+    finals = Rule.finals(kind, r)
+    gone = Poly.vars(p).keep_if(|v| v.starts_with("${Model.variable(kind.name)}.")).map(|name| { name, value: Poly.zero })
+    Poly.replace(p, if lasts { finals } else { gone.concat(finals.drop_if(|x| gone.any(|g| g.name == x.name))) })
 }
 
 ratio_of : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp -> Try(Ratio, Syntax.Error)
@@ -84,12 +88,13 @@ ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, k
     _ => error(Syntax.Exp.pos(e), "I expected an amount, and `${Syntax.Exp.show(e)}` is not one.")
 }
 
-# Every rule meets a goal about an amount, unless one of the named actions is part of it.
+# Whatever happens without the named actions meets a goal about an amount.
 steps : Syntax.Protocol, Tighten.Checked, List(Str), Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
-steps = |source, { protocol, spends, creates: _ }, excepted, e, at, goal| {
+steps = |source, checked, excepted, e, at, goal| {
+    protocol = checked.protocol
     kind = subject(source, protocol, e, at)?
     before = ratio_of(source, protocol, kind, e)?
-    rules = spends.keep_if(|r| r.kind == kind.name).drop_if(|r| r.actions.any(|a| excepted.contains(a)))
+    rules = Tighten.without(checked, excepted, kind)?
     Ok(first_broken(rules.map(|r| {
         after = Ratio.map(before, |p| ending(kind, r, p))
         allowed_by(r, Tighten.known(protocol, kind, r), [goal(before, after)])
@@ -128,8 +133,14 @@ never_both = |{ protocol, spends, creates: _ }, a, b, at| {
     }
     x = rules_with(a)?
     y = rules_with(b)?
+    # Two transactions about the same states each have their own numbers, but their intervals overlap.
+    states = protocol.kinds.map(|k| "${Model.variable(k.name)}.").concat(protocol.param_reads.map(|p| p.name)).append("total ")
+    claims = protocol.kinds.join_map(|k| k.claim.map_ok(|c| ["${c}.supply"]) ?? [])
+    others = |p| Poly.replace(p, Poly.vars(p).drop_if(|v| claims.contains(v) or states.any(|s| v.starts_with(s))).map(|v| { name: v, value: Poly.named("other ${v}") }))
+    starts_before = |from, until| Poly.minus(Poly.minus(Poly.named(until), Poly.named(from)), Poly.of(1))
+    together = [starts_before("now.from", "other now.until"), starts_before("other now.from", "now.until")]
     Ok(first_broken(x.rules.join_map(|r| y.rules.map(|s| {
-        hypotheses = Tighten.known(protocol, x.kind, r).concat(Tighten.known(protocol, y.kind, s))
+        hypotheses = Tighten.known(protocol, x.kind, r).concat(Tighten.known(protocol, y.kind, s).map(others)).concat(together)
         if r.name == s.name {
             Broken(r.name, [], Err(NoRule))
         } else {
@@ -141,7 +152,8 @@ never_both = |{ protocol, spends, creates: _ }, a, b, at| {
 # ---- promises that someone can act ----
 
 # A person who uses one action alone, with amounts rounded as the source says, meets every check
-# of the script. What is left to them is their own approval and the action's own time window.
+# of the script. What is left to them is their own approval and to act within the action's own time
+# window, which can't be empty.
 can : Syntax.Protocol, Tighten.Checked, Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp), Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
 can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at| {
     deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
@@ -175,8 +187,16 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
     supply = kind.claim.map_ok(|c| Poly.named("${c}.supply")) ?? Poly.zero
     returned = used.nets.find_first(|n| Ok(n.key) == kind.claim).map_ok(|n| n.amount) ?? Poly.zero
     rules = spends.keep_if(|r| r.actions.contains(name))
+    if rules.is_empty() {
+        return Ok(Broken("${name}, which is never possible", [], Err(NoRule)))
+    }
     # Nobody can return more claims than exist.
     left = Poly.minus(supply, returned)
+    window = Tighten.hypotheses(Rule.throughout(deal, deal.window)?)
+    (opens, shuts) = (window.keep_if(|p| Poly.mentions(p, "now.from")), window.keep_if(|p| Poly.mentions(p, "now.until")))
+    length = Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1))
+    # What is left of the window when nothing depends on the interval any more.
+    room = opens.join_map(|a| shuts.map(|b| Model.Fact.AtLeastZero(Poly.plus(Poly.plus(a, b), length))))
     allows = |r, claims| {
         concrete = |p| Poly.replace(p, used.nets.map(|n| { name: Rule.net(n.key), value: n.amount }).concat(used.paid))
         after = Rule.finals(kind, r).map(|x| {
@@ -186,20 +206,20 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
         })
         settled = |p| concrete(Poly.replace(p, after.map(|x| { ..x, name: "final ${x.name}" })))
         known = Tighten.known(protocol, kind, { ..r, facts: [] })
-        hypotheses = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
+        conditions_met = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
         checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
             Approved(_) => Bool.True
             # Seals only prove that the states are genuine.
             IsZero(p) => Poly.vars(p).any(|v| v.contains("seal of "))
-            AtLeastZero(p) => Poly.vars(p).any(|v| v.starts_with("now.") or v.contains("seal of "))
+            AtLeastZero(p) => Poly.vars(p).any(|v| v.contains("seal of "))
             _ => Bool.False
         })
         # A state can't hold less than nothing.
         holds = match r.next {
-            Stays => after.map(|x| Model.Fact.AtLeastZero(x.value))
+            Stays | Turns(_) => after.map(|x| Model.Fact.AtLeastZero(x.value))
             _ => []
         }
-        settle(r.name, hypotheses, checks.concat(holds))
+        first_broken([settle(r.name, conditions_met, room), settle(r.name, conditions_met.concat(window), checks.concat(holds))])
     }
     (closes, stays) = (rules.keep_if(is_closing), rules.drop_if(is_closing))
     if returned.is_zero() or closes.is_empty() {
@@ -238,9 +258,12 @@ Used : {
 amounts : Model.Deal -> Used
 amounts = |deal| {
     # `down * den <= num < (down + 1) * den`, and the same from above when rounding up.
-    quotient = |name, r, round| if round == Exact {
-        { amount: r.num, facts: [] }
+    # A wallet counts with the end of the interval that costs most.
+    quotient = |name, exact, round, pays| if round == Exact {
+        { amount: exact.num, facts: [] }
     } else {
+        grows = Poly.all_positive(Poly.linear_in(exact.num, "now").factor)
+        r = Ratio.map(exact, |p| Poly.replace(p, [{ name: "now", value: Poly.named(if grows == pays { "now.until" } else { "now.from" }) }]))
         q = Poly.named(name)
         surplus = Poly.minus(Poly.times(q, r.den), r.num)
         slack = Poly.minus(r.den, Poly.of(1))
@@ -251,7 +274,7 @@ amounts = |deal| {
     var $rounding = []
     var $i = 0.U64
     for m in deal.moves {
-        got = quotient("move ${$i.to_str()}", m.amount, m.round)
+        got = quotient("move ${$i.to_str()}", m.amount, m.round, m.into)
         signed = if m.into { got.amount } else { Poly.negate(got.amount) }
         $nets = match $nets.find_first_index(|n| n.key == m.asset.key) {
             Ok(k) => $nets.update(k, |n| { ..n, amount: Poly.plus(n.amount, signed) }) ?? $nets
@@ -263,7 +286,7 @@ amounts = |deal| {
     var $paid = []
     var $receivers = []
     for p in deal.payments {
-        got = quotient("payment ${$paid.len().to_str()}", p.amount, p.round)
+        got = quotient("payment ${$paid.len().to_str()}", p.amount, p.round, Bool.True)
         if !$receivers.contains(p.to) {
             $receivers = $receivers.append(p.to)
         }

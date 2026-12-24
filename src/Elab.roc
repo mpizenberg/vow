@@ -636,6 +636,7 @@ deal = |base, kinds, a| {
         choices: a.choices.map(|c| c.name),
         given: facts.map(|f| { name: f.name, type: f.type, holder: f.holder }),
         facts: approvals.map(|p| Model.Fact.Approved(p)).concat(before).concat(after).concat(given.join_map(|g| g.facts)).concat(facts.join_map(|f| f.facts)),
+        window: before.concat(after),
         moves: [],
         payments: [],
         next: Stay,

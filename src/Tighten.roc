@@ -22,6 +22,10 @@ Tighten :: [].{
         Ok({ protocol: full, spends, creates })
     }
 
+    ## Every way to spend a state when some actions don't take part.
+    without : Tighten.Checked, List(Str), Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
+    without = |{ protocol, .. }, actions, kind| spending({ ..protocol, deals: protocol.deals.drop_if(|d| actions.contains(d.action)) }, kind)
+
     ## What is known about the numbers a rule meets. The state it spends is well formed. A new state
     ## is only what the rule checks.
     known : Model.Protocol, Model.Kind, Rule.Rule -> List(Poly)
@@ -30,7 +34,15 @@ Tighten :: [].{
             Appears(_) => []
             _ => kind.invariants.concat(beside(protocol, r)).map(|f| during(f, Poly.minus(Poly.named("now.until"), Poly.of(1))))
         }
-        facts = r.facts.concat(inherited).concat(protocol.param_facts)
+        # A state only ends with all its seals, so nothing belongs to it any more.
+        left = match r.next {
+            Ends(_) | Closes(_) if kind.seal.is_ok() => {
+                totals = unique(Tighten.hypotheses(kind.invariants).join_map(Poly.vars).keep_if(is_total))
+                totals.map(|v| Model.Fact.IsZero(Poly.replace(Poly.named(v), Rule.finals(kind, r))))
+            }
+            _ => []
+        }
+        facts = r.facts.concat(inherited).concat(left).concat(protocol.param_facts)
         polys = Tighten.hypotheses(facts).map(|p| Rule.through_finals(kind, r, p))
         # A transaction is valid during some moment.
         polys.append(Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1)))
@@ -191,8 +203,8 @@ implied = |kind, d| {
 at_least_one : Str -> Poly
 at_least_one = |v| Poly.minus(Poly.named(v), Poly.of(1))
 
-unique : List(Model.Fact) -> List(Model.Fact)
-unique = |facts| facts.fold([], |all, f| if all.contains(f) { all } else { all.append(f) })
+unique : List(a) -> List(a) where [a.is_eq : a, a -> Bool]
+unique = |items| items.fold([], |all, x| if all.contains(x) { all } else { all.append(x) })
 
 # Someone who may take everything a state holds could also start over with any other state. So
 # whatever else needs their approval needs no check of its own, unless there are claims to honor.

@@ -732,7 +732,11 @@ by_rule : Scene, Model.Kind, Ledger.Input, Rule.Rule, List(Published), (Str -> I
 by_rule = |scene, kind, state, r, published, value, e| {
     w = scene.world
     script = find_script(w, kind.name) ? |_| { at: e.at, message: "There is no script for `${kind.name}`." }
-    case = script.spends.find_first_index(|c| c.rule.name == r.name and c.rule.kind == r.kind) ?? 0
+    # A promise may break in a part of what a case allows. The amounts of the other actions are zero.
+    last = |x| x.name.starts_with("last ")
+    covers = |c| c.rule.kind == r.kind and last(c.rule) == last(r) and r.actions.all(|a| c.rule.actions.contains(a))
+    case = script.spends.find_first_index(covers) ?? 0
+    hints = script.spends.get(case).map_ok(|c| c.rule.hints) ?? r.hints
     evaluate = |p| Poly.evaluate(Rule.through_finals(kind, r, p), |name| Ok(value(name))) ?? Int.zero
     number = |name| Ok(evaluate(Poly.named(name)))
     after = r.changes.fold(state.output.value, |v, c| {
@@ -746,8 +750,18 @@ by_rule = |scene, kind, state, r, published, value, e| {
             made = born(scene, { ..c, holds: [] }, number, after, e)?
             Ok(made.output)
         }
-        Ends(Err(_)) => Err(Gone)
+        Ends(_) | Closes(_) => Err(Gone)
         _ => return error(e.at, "I can't build a transaction that uses `${r.name}`.")
+    }
+    ended = if next.is_ok() { [] } else { issued(kind, own_id).map(|name| (name, Ledger.amount(after, script.hash, name))).drop_if(|(_, n)| n.is_zero()) }
+    rest = match r.next {
+        Ends(Ok(address)) => [("pay:${r.payments.len().to_str()}", {
+            address: address_of(data_at(scene, address) ?? Data.B([])),
+            value: ended.fold(after, |v, (name, _)| Ledger.set(v, script.hash, name, Int.zero)),
+            datum: Ok(Ledger.ref_data(state.ref)),
+            script: Err(NoScript),
+        })]
+        _ => []
     }
     paid = r.payments.map_with_index(|p, k| (p, k)).map_try(|(p, k)| {
         lines = p.lines.fold(Ledger.ada(3000000), |v, l| Ledger.set(v, bytes_at(scene, l.asset.policy), bytes_at(scene, l.asset.name), value(Rule.paid(k, l.asset))))
@@ -756,8 +770,8 @@ by_rule = |scene, kind, state, r, published, value, e| {
             Err(_) => Ledger.ref_data(state.ref)
         }
         Ok(("pay:${k.to_str()}", { address: address_of(data_at(scene, p.to) ?? Data.B([])), value: lines, datum: Ok(datum), script: Err(NoScript) }))
-    })?
-    named = r.hints.map(|h| (h, Exactly(Data.I(value(h))))).concat(exact(scene.given)).concat(sources(published))
+    })?.concat(rest)
+    named = hints.map(|h| (h, Exactly(Data.I(value(h))))).concat(exact(scene.given)).concat(sources(published))
     placed = named.concat(paid.map(|(name, _)| (name, Position(name)))).append(("own", Position("own state"))).append(("side", Position("own other")))
     blank = { states: [], others: paid, mints: [], gains: [], signers: [], published: published.map(|p| p.input), timed: timing({ from: Bool.False, until: Bool.False }, r.facts), live: [] }
     signed = approvals(scene, blank, r.facts)
@@ -767,8 +781,7 @@ by_rule = |scene, kind, state, r, published, value, e| {
         Err(_) => []
     }
     states = [{ kind: kind.name, input: state, next, case, hints: placed.concat(signed.hints) }].concat(beside)
-    held = if next.is_ok() { Int.zero } else { Ledger.amount(after, script.hash, own_id) }
-    mints = if held.is_zero() { [] } else { [{ kind: kind.name, name: own_id, amount: held.negate(), case: 0, hints: [] }] }
+    mints = ended.map(|(name, held)| { kind: kind.name, name, amount: held.negate(), case: 0, hints: [] })
     # One person gives and takes whatever makes the transaction balance.
     given = states.fold([], |v, s| Ledger.add(v, s.input.output.value))
     taken = paid.map(|(_, o)| o.value).concat(match next {

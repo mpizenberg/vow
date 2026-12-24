@@ -92,6 +92,28 @@ Rule :: [].{
     divisors : Model.Deal -> List(Poly)
     divisors = |d| d.moves.map(|m| m.amount.den).concat(d.payments.map(|p| p.amount.den)).join_map(Poly.factors)
 
+    ## Conditions on `now` must hold throughout the interval in which the transaction is valid, so
+    ## the uncertainty always counts against whoever submits it. What grows or falls evenly holds
+    ## throughout when it does at both ends.
+    throughout : Model.Deal, List(Model.Fact) -> Try(List(Model.Fact), Syntax.Error)
+    throughout = |d, facts| facts.map_try(|f| {
+        polys = polys_of(f)
+        if polys.any(|p| Poly.degree(p, "now") > 1) {
+            return Err({ at: d.at, message: "`${d.action}` multiplies the time by itself. A script only knows an interval, and can't tell what happens inside it." })
+        }
+        factors = polys.map(|p| Poly.linear_in(p, "now").factor)
+        at_end = |side| Model.Fact.map(f, |p| Poly.replace(p, [{ name: "now", value: Poly.named(side) }]))
+        Ok(if polys.all(|p| !Poly.mentions(p, "now")) {
+            [f]
+        } else if factors.all(Poly.all_positive) {
+            [at_end("now.from")]
+        } else if factors.all(|p| Poly.all_positive(Poly.negate(p))) {
+            [at_end("now.until")]
+        } else {
+            [at_end("now.from"), at_end("now.until")]
+        })
+    }).map_ok(|all| all.join())
+
     ## Names the net change of an asset in a state.
     net : Str -> Str
     net = |key| "net:${key}"
@@ -307,8 +329,7 @@ rule = |kind, deals| {
         change = if Ok(n.asset.key) == kind.claim { Poly.negate(n.amount) } else { n.amount }
         { name: "final ${name}", value: Poly.plus(Poly.named(name), change) }
     }))
-    ready = |p| moment(in_total(finals(p)))
-    facts = $sum.facts.map(|f| Model.Fact.map(f, ready))
+    facts = Rule.throughout(first, $sum.facts.map(|f| Model.Fact.map(f, |p| in_total(finals(p)))))?
     nets = $sum.nets.map(|n| { ..n, amount: in_total(n.amount) }).drop_if(|n| Poly.is_zero(n.amount))
     solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made, beside: $sum.beside, ends })
     # An asset that the source doesn't list as held is only read where it moves.
@@ -351,17 +372,6 @@ additive = |d| {
     } else {
         Ok({})
     }
-}
-
-# A condition on `now` must hold throughout the interval in which the transaction is valid, so
-# the uncertainty always counts against whoever submits it.
-moment : Poly -> Poly
-moment = |p| {
-    if !Poly.mentions(p, "now") {
-        return p
-    }
-    factor = Poly.linear_in(p, "now").factor
-    Poly.substitute(p, "now", Poly.named(if Poly.all_positive(factor) { "now.from" } else { "now.until" }))
 }
 
 # ---- eliminating ----
@@ -580,7 +590,7 @@ opening = |kind, d| {
         kind: kind.name,
         actions: [d.action],
         hints: solved.unknown.drop_if(|h| typed.contains(h)),
-        facts: tidy(solved.facts.map(|f| Model.Fact.map(f, |p| moment(named(p)))).concat(linked), solved.unknown, Rule.divisors(d)),
+        facts: tidy(Rule.throughout(d, solved.facts.map(|f| Model.Fact.map(f, named)))?.concat(linked), solved.unknown, Rule.divisors(d)),
         changes: [],
         payments: [],
         side: Err(NoSide),

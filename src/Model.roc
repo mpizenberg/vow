@@ -122,6 +122,8 @@ Model :: [].{
         # Statements from outside, published next to the asset `holder`.
         given : List({ name : Str, type : Syntax.Type, holder : Model.Asset }),
         facts : List(Model.Fact),
+        # Those among them that say when the action is possible.
+        window : List(Model.Fact),
         moves : List(Model.Move),
         payments : List(Model.Payment),
         next : Model.Next,
