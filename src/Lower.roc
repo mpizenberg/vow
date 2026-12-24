@@ -510,7 +510,14 @@ fact = |q, f, i| {
         })
     }
     arranged = |p| Lower.arrange(p, q.read)
+    # At most half of the claims are out when no more are out than the state holds. This needs no
+    # constant for the half.
+    halves = |p| [p, (q.through_finals)(p)].join_map(|x| Poly.vars(x).keep_if(|v| Model.minority(Poly.named(v)) == Model.Fact.AtLeastZero(x))).join_map(|v| match (q.read)(v) {
+        Call(g, [Lit(_), held]) if g == Prim.subtract => [Expr.at_most((q.read)(v), held)]
+        _ => []
+    })
     match f {
+        AtLeastZero(p) if !halves(p).is_empty() => halves(p).first() ?? Expr.Formula.Reject
         AtLeastZero(p) => shortest(sides(p).join_map(|(more, less)| {
             strict = Poly.minus(less, Poly.of(1))
             [Expr.at_most(arranged(less), arranged(more))].concat(if strict.terms.len() < less.terms.len() { [Expr.less(arranged(strict), arranged(more))] } else { [] })

@@ -80,7 +80,7 @@ An offer that becomes a loan runs its own script, which can't be named in the lo
 each script would contain the hash of the other. So the policy can't tell that an offer was there. It
 checks whatever the action asks for that the new state shows: who approves, when, and how many claims
 go out. The rest depends on what the old state said, and anyone can make an old state that says so. A
-shared script would tell, but every action on a loan would pay for the bytes of the offer's, about 10,000
+shared script would tell, but every action on a loan would pay for the bytes of the offer's, about 13,000
 lovelace.
 
 ## One script per kind of state

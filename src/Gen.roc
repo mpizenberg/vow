@@ -27,7 +27,7 @@ Gen :: [].{
         one = with_functions(graph, first.templates, with_groups(graph, start))
         two = with_functions(graph, first.templates, with_groups(graph, first))
         best = if one.best.fee < two.best.fee { one } else { two }
-        Uplc.Lam(context, with_functions(graph, templates, best).best.term)
+        Uplc.Lam(context, with_functions(graph, templates, with_groups(graph, best)).best.term)
     }
 }
 

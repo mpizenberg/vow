@@ -289,7 +289,6 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
             Approved(_) | Real(_, _) | Different(_, _) => Bool.True
             # Seals prove that the states are genuine, but a state can't end before all have returned.
             IsZero(p) => Poly.vars(p).any(|v| v.contains(".seal of ") and !v.starts_with("${Model.variable(kind.name)}."))
-            AtLeastZero(p) => Poly.vars(p).any(|v| v.contains(".seal of "))
             _ => Bool.False
         })
         # A state can't hold less than nothing, nor can a person get less than nothing as its rest.
