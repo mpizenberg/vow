@@ -181,7 +181,14 @@ Syntax :: [].{
             Number(n) => n.to_str()
             Name(x, _) => x
             Dot(x, f, _) => "${Syntax.Exp.show(x)}.${f}"
-            Binary(op, a, b, _) => "${Syntax.Exp.show(a)} ${op} ${Syntax.Exp.show(b)}"
+            Binary(op, a, b, _) => {
+                # The parser groups operators of the same strength from the left.
+                side = |x, weakest| match x {
+                    Binary(o, _, _, _) if strength(o) < weakest => "(${Syntax.Exp.show(x)})"
+                    _ => Syntax.Exp.show(x)
+                }
+                "${side(a, strength(op))} ${op} ${side(b, strength(op) + 1)}"
+            }
             Not(x) => "not ${Syntax.Exp.show(x)}"
             Total(x, _) => "total ${Syntax.Exp.show(x)}"
             Final(x, _) => "final ${Syntax.Exp.show(x)}"
@@ -191,4 +198,13 @@ Syntax :: [].{
             Quorum(n, xs, _) => "${n.to_str()} of [${xs.map(Syntax.Exp.show)->Str.join_with(", ")}]"
         }
     }
+}
+
+strength : Str -> U64
+strength = |op| match op {
+    "or" => 0
+    "and" => 1
+    "+" | "-" => 3
+    "*" | "/" => 4
+    _ => 2
 }

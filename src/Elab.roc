@@ -12,6 +12,25 @@ import Syntax
 Elab :: [].{
     protocol : Syntax.Protocol -> Try(Model.Protocol, Syntax.Error)
     protocol = |source| {
+        named = |list| list.map(|x| (x.name, x.at))
+        # Each list is a set of names that can be used in the same place.
+        spaces = [
+            named(source.types).concat(named(source.states)).concat(named(source.claims)),
+            named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)),
+            named(source.actions),
+            named(source.promises),
+        ].concat(source.states.map(|s| named(s.fields))).concat(source.actions.map(|a| named(a.params).concat(a.choices.map(|c| (c.name, a.at)))))
+        for names in spaces {
+            for (name, at) in names {
+                if names.count_if(|(n, _)| n == name) > 1 {
+                    return error(at, "`${name}` is declared twice.")
+                }
+            }
+        }
+        unknown = |name| !source.states.any(|s| s.name == name)
+        for c in source.claims.keep_if(|c| unknown(c.of)) {
+            return error(c.at, "There is no state called `${c.of}`.")
+        }
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
         base = { source, names: params.names, kind: Err(NoState), caller: "caller" }
         kinds = source.states.map_try(|s| kind(base, s))?
@@ -376,7 +395,7 @@ eval = |scope, e| match e {
         }
         x = eval(scope, a)?
         y = eval(scope, b)?
-        clash = error(at, "I can't compute `${Syntax.Exp.show(a)} ${op} ${Syntax.Exp.show(b)}`.")
+        clash = error(at, "I can't compute `${Syntax.Exp.show(e)}`: `${Syntax.Exp.show(a)}` is ${what_is(x)}, and `${Syntax.Exp.show(b)}` is ${what_is(y)}.")
         match (x, y) {
             (Num(p), Num(q)) => match op {
                 "+" => Ok(Model.Val.Num(Ratio.plus(p, q)))
@@ -406,6 +425,22 @@ eval = |scope, e| match e {
             _ => clash
         }
     }
+}
+
+what_is : Model.Val -> Str
+what_is = |v| match v {
+    Num(_) => "a number"
+    Truth(_) => "a condition"
+    AssetOf(_) => "an asset"
+    Money(_, _) => "money, whose number is its `.amount`"
+    Price(_, _) => "a price"
+    Party(_) => "a party"
+    Owner(_) => "an owner"
+    Key(_) => "a key"
+    Raw(_) => "bytes"
+    Items(_, _) => "a list"
+    Group(_) => "a record"
+    StateOf(_) => "a state"
 }
 
 at_least : Poly -> Model.Val
@@ -509,6 +544,20 @@ mentioned = |kinds, a| {
 
 deal : Scope, List(Model.Kind), Syntax.Action -> Try(Model.Deal, Syntax.Error)
 deal = |base, kinds, a| {
+    emptied = a.body.join_map(|s| match s.what {
+        Flow({ from: Party(e), amount: Rest, .. }) => [{ name: Syntax.Exp.show(e), at: s.at }]
+        _ => []
+    })
+    ended = a.body.join_map(|s| match s.what {
+        Ends(name, _) => [{ name, at: s.at }]
+        _ => []
+    })
+    for e in ended.drop_if(|x| emptied.any(|y| y.name == x.name)) {
+        return error(e.at, "`${e.name}` ends, so say who gets what it still holds, as in `${e.name} -> caller : rest`.")
+    }
+    for e in emptied.drop_if(|x| ended.any(|y| y.name == x.name)) {
+        return error(e.at, "Everything leaves `${e.name}`, so say how it ends, as in `${e.name} ends as Closed`.")
+    }
     states = mentioned(kinds, a)
     state : Try(Str, [Creates])
     state = match states {
@@ -596,7 +645,7 @@ deal = |base, kinds, a| {
     }
     (finished, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
     ends = match finished.next {
-        End(_, _) => Bool.True
+        End(_) => Bool.True
         _ => Bool.False
     }
     match (own.map_ok(|k| k.of), own.map_ok(|k| k.seal), beside) {
@@ -658,14 +707,8 @@ statement = |scope, kinds, d, s| match s.what {
         Ok(_) => error(s.at, "`${from}` is not the state this action changes.")
         Err(_) => error(s.at, "There is no state called `${to}`.")
     }
-    Ends(name, _) if d.side.map_ok(Model.variable) == Ok(name) => Ok((d, scope))
-    Ends(_, label) => {
-        next = match d.next {
-            End(_, whom) => End(label, whom)
-            _ => End(label, Err(ToCaller))
-        }
-        Ok(({ ..d, next }, scope))
-    }
+    # The rest of a state leaves it when it ends, so one line says what the other does.
+    Ends(_, _) => Ok((d, scope))
     # Read before the choices of an action, which may pick from it.
     Given(_, _, _) => Ok((d, scope))
     Flow(f) => {
@@ -707,8 +750,8 @@ flow = |scope, kinds, d, from, to, f, at| {
         }
         Rest => return match (from, to) {
             (State(k), Caller) if d.side == Ok(k) => Ok(d)
-            (State(_), Caller) => Ok({ ..d, next: End("Ended", Err(ToCaller)) })
-            (State(_), Someone(address)) => Ok({ ..d, next: End("Ended", Ok(address)) })
+            (State(_), Caller) => Ok({ ..d, next: End(Err(ToCaller)) })
+            (State(_), Someone(address)) => Ok({ ..d, next: End(Ok(address)) })
             _ => error(at, "Only a state has a `rest` to give, to the caller or to a party.")
         }
     }

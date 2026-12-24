@@ -134,8 +134,13 @@ check = |source| {
         Proved => "${v.name}: proved"
         Assumed(text) => "${v.name}: assumed, ${text}"
         Broken(place, numbers, rule) => {
-            replay = if numbers.is_empty() or rule.is_err() { "" } else { " `vow counterexample` gives a transaction that does it." }
-            "${v.name}: NOT PROVED for ${place}${if numbers.is_empty() { "" } else { ", for example with ${story(numbers)}." }}${replay}"
+            shown = match (numbers, rule) {
+                ([], Ok(_)) => ". I found no transaction that breaks it, so it may still be true."
+                ([], _) => "."
+                (_, Ok(_)) => ", for example with ${story(numbers)}. `vow counterexample` gives a transaction that does it."
+                (_, Err(_)) => ", for example with ${story(numbers)}."
+            }
+            "${v.name}: NOT PROVED for ${place}${shown}"
         }
     })->Str.join_with("\n"))
 }
@@ -143,12 +148,24 @@ check = |source| {
 # Numbers of a counterexample, in the words of the source.
 story : List((Str, Int)) -> Str
 story = |numbers| {
-    after = |name| numbers.find_first(|(n, _)| n == "final ${name}").map_ok(|(_, x)| x)
-    told = numbers.drop_if(|(n, _)| n.starts_with("final ") or n.contains("seal of ")).map(|(n, x)| match after(n) {
-        Ok(y) => "${n} going from ${x.to_str()} to ${y.to_str()}"
-        Err(_) => "${n} = ${x.to_str()}"
+    find = |name| numbers.find_first(|(n, _)| n == name).map_ok(|(_, x)| x)
+    told = numbers.join_map(|(n, x)| match n.split_on(":") {
+        # The interval in which the transaction is valid is told at the end.
+        [name] if ["final ", "now.", "move "].any(|p| name.starts_with(p)) or name.contains("seal of ") => []
+        # A rounded amount that an action moves, which the source gives no name.
+        [name] if name.contains("#") => ["`${name.split_on("#").first() ?? name}` moving ${x.to_str()}"]
+        [name] => match find("final ${name}") {
+            Ok(y) => ["${name} going from ${x.to_str()} to ${y.to_str()}"]
+            Err(_) => ["${name} = ${x.to_str()}"]
+        }
+        ["paid", _, name] => ["a payment of ${x.to_str()} ${name}"]
+        _ => []
     })
-    told->Str.join_with(", ")
+    moment = match (find("now.from"), find("now.until")) {
+        (Ok(from), Ok(until)) => ["a transaction valid from ${from.to_str()} to ${until.to_str()}"]
+        _ => []
+    }
+    told.concat(moment)->Str.join_with(", ")
 }
 
 counterexample : Str, Str -> Try(Str, Syntax.Error)

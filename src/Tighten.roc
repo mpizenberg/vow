@@ -43,18 +43,15 @@ Tighten :: [].{
     ## Whether a proof that a fact follows was found and checked. Only facts about numbers have one.
     follows : List(Poly), Model.Fact -> Bool
     follows = |hyps, f| numeric(f).is_ok() and Tighten.hypotheses([f]).all(|p| {
-        proved = |goal| match Proof.find(hyps, goal, 4) {
-            Ok(proof) => Proof.check(hyps, goal, proof)
-            Err(_) => Bool.False
-        }
-        # Most goals that are false have a counterexample that is quicker to find than a proof to
-        # rule out.
-        if !Example.find(hyps, [p], 20).is_empty() {
-            return Bool.False
-        }
         # Without its common factors a goal is easier to prove, but false where a factor is zero.
         simple = Poly.simplest(p, Poly.vars(p).map(Poly.named))
-        proved(simple) or (simple != p and proved(p))
+        proved = |depth| (if simple == p { [p] } else { [simple, p] }).any(|goal| match Proof.find(hyps, goal, depth) {
+            Ok(proof) => Proof.check(hyps, goal, proof)
+            Err(_) => Bool.False
+        })
+        # Most true goals have a short proof, and most false ones a counterexample that is quicker to
+        # find than long proofs are to rule out.
+        proved(2) or (Example.find(hyps, [p], 200).is_empty() and proved(4))
     })
 }
 

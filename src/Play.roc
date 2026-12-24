@@ -622,7 +622,7 @@ spend = |w, d, live, uses, e| {
     left = if seals.is_zero() { unclaimed } else { Ledger.set(unclaimed, script.hash, seal, Int.zero) }
     burnt_seals = if seals.is_zero() { [] } else { [{ kind: live.kind, name: seal, amount: seals.negate(), case: 0, hints: [] }] }
     match first_deal.deal.next {
-        End(_, _) if !unissued.is_zero() => {
+        End(_) if !unissued.is_zero() => {
             $d = { ..$d, mints: $d.mints.append({ kind: live.kind, name: id, amount: unissued.negate(), case: 0, hints: [] }).concat(burnt_seals) }
         }
         _ => {}
@@ -657,8 +657,8 @@ spend = |w, d, live, uses, e| {
             }
             Ok({ ..kept, mints: kept.mints.concat(minted), live: kept.live.append({ label: next.next_label, kind: c.kind, output: "own ${live.label}" }) })
         }
-        End(_, Err(_)) => Ok(gain(keep($d, Err(Gone), index, all_hints), payer, left))
-        End(_, Ok(address)) => {
+        End(Err(_)) => Ok(gain(keep($d, Err(Gone), index, all_hints), payer, left))
+        End(Ok(address)) => {
             to = data_at(scene, address) ?? Data.B([])
             name = "pay:${$k.to_str()} ${live.label}"
             output = { address: address_of(to), value: left, datum: tag, script: Err(NoScript) }

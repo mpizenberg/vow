@@ -274,7 +274,7 @@ rule = |kind, deals| {
         _ => Err(Nothing)
     }
     ends = match first.next {
-        End(_, _) => Bool.True
+        End(_) => Bool.True
         _ => Bool.False
     }
     var $sum = { unknown: [], facts: first.facts, nets: [], made, beside: made_beside(first.payments), ends }
@@ -316,7 +316,7 @@ rule = |kind, deals| {
     found = unlisted.map(|a| { name: Rule.quantity(kind, a), expr: Expr.Call(Prim.lookup_coin, [a.policy, a.name, Expr.Free("${Model.variable(kind.name)}.value")]) })
     next = match (first.next, solved.made) {
         (Stay, _) => Stays
-        (End(_, whom), _) => Ends(whom)
+        (End(whom), _) => Ends(whom)
         (_, Ok(c)) => Turns(c)
         (_, Err(_)) => Stays
     }
