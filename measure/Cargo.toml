@@ -1,0 +1,11 @@
+[package]
+name = "measure"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+amaru-kernel = "=0.6.0"
+amaru-uplc = "=0.6.0"
+hex = "0.4"
+
+[workspace]
