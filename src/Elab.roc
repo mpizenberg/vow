@@ -429,31 +429,28 @@ is_amount = |type| match type {
     _ => Bool.False
 }
 
+# The states an action finds, which are those it mentions before creating one of the same kind.
 mentioned : List(Model.Kind), Syntax.Action -> List(Str)
 mentioned = |kinds, a| {
-    from_step = |s| match s.what {
-        Flow({ from, to, .. }) => [from, to].join_map(|end| match end {
-            Party(e) => [Syntax.Exp.show(e)]
-            New(_, _) => []
-        })
-        Becomes(v, _, _) => [v]
-        Ends(v, _) => [v]
-        _ => []
-    }
-    created = a.body.join_map(|s| match s.what {
-        Flow({ to: New(v, _), .. }) => [v]
-        Becomes(_, v, _) => [v]
-        _ => []
+    found = a.body.fold({ used: [], made: [] }, |acc, s| {
+        (uses, makes) = match s.what {
+            Flow({ from, to, .. }) => {
+                parties = [from, to].join_map(|end| match end {
+                    Party(e) => [Syntax.Exp.show(e)]
+                    New(_, _) => []
+                })
+                (parties, match to {
+                    New(v, _) => [v]
+                    _ => []
+                })
+            }
+            Becomes(v, w, _) => ([v], [w])
+            Ends(v, _) => ([v], [])
+            _ => ([], [])
+        }
+        { used: acc.used.concat(uses.drop_if(|v| acc.made.contains(v))), made: acc.made.concat(makes) }
     })
-    names = a.body.join_map(from_step)
-    before = |v| match a.body.find_first(|s| match s.what {
-        Becomes(x, _, _) => x == v
-        _ => Bool.False
-    }) {
-        Ok(_) => Bool.True
-        Err(_) => !created.contains(v)
-    }
-    kinds.map(|k| k.name).keep_if(|k| names.contains(Model.variable(k)) and before(Model.variable(k)))
+    kinds.map(|k| k.name).keep_if(|k| found.used.contains(Model.variable(k)))
 }
 
 deal : Scope, List(Model.Kind), Syntax.Action -> Try(Model.Deal, Syntax.Error)
@@ -671,6 +668,16 @@ flow = |scope, kinds, d, from, to, f, at| {
         Caller => Ok(given)
         State(k) => onto(given, k, Bool.True)
         Someone(address) => Ok({ ..given, payments: given.payments.append({ to: address, asset, amount, round }) })
+        # Beside a state that is spent, a new one is paid for like a party. The payment's mark takes
+        # the place of its datum.
+        Fresh(k, args) if d.state.is_ok() => {
+            c = creation(scope, kinds, k, args, at)?
+            if !c.slots.is_empty() or c.claim.is_ok() or d.state != Ok(k) {
+                return error(at, "Only a `${Model.variable(k)}` without fields or claims can be created here.")
+            }
+            address = Expr.constr(0, [Expr.constr(1, [Expr.from_bytes(Expr.Free("hash:${k}"))]), c.stake])
+            Ok({ ..given, payments: given.payments.append({ to: address, asset, amount, round }) })
+        }
         Fresh(k, args) => {
             c = creation(scope, kinds, k, args, at)?
             onto({ ..given, creates: given.creates.append(c) }, k, Bool.True)
