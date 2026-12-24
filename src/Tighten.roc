@@ -253,9 +253,16 @@ numeric = |f| match f {
 # absent from a mix, and nothing can leave that isn't there, nor claims return that don't exist.
 implied : Model.Kind, Model.Deal, Bool -> List(Poly)
 implied = |kind, d, mixed| {
-    limits = d.moves.join_map(|m| {
-        held = Poly.named(Rule.quantity(kind, m.asset))
-        if m.into == (Ok(m.asset.key) == kind.claim) and m.amount.is_whole() { [Poly.minus(held, m.amount.num)] } else { [] }
+    # Claims that return leave circulation.
+    leaves = |m| m.into == (Ok(m.asset.key) == kind.claim)
+    limits = Unique.of(d.moves.keep_if(leaves).map(|m| m.asset.key)).join_map(|key| {
+        moves = d.moves.keep_if(|m| m.asset.key == key)
+        # What leaves after rounding is at least zero, but what comes in may be more than its whole part.
+        exact = moves.keep_if(|m| m.round == Exact)
+        if moves.any(|m| !leaves(m) and m.round != Exact) {
+            return []
+        }
+        moves.first().map_ok(|m| [exact.fold(Poly.named(Rule.quantity(kind, m.asset)), |left, x| if leaves(x) { Poly.minus(left, x.amount.num) } else { Poly.plus(left, x.amount.num) })]) ?? []
     })
     (if mixed { [] } else { d.params.map(at_least_one) }).concat(limits).concat(Tighten.hypotheses(d.facts))
 }

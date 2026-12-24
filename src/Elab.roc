@@ -21,12 +21,31 @@ Elab :: [].{
             named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)),
             named(source.actions),
             named(source.promises),
-        ].concat(source.states.map(|s| named(s.fields))).concat(source.actions.map(|a| named(a.params).concat(a.choices.map(|c| (c.name, a.at)))))
+        ].concat(source.states.map(|s| named(s.fields)))
         for names in spaces {
             for (name, at) in names {
                 if names.count_if(|(n, _)| n == name) > 1 {
                     return error(at, "`${name}` is declared twice.")
                 }
+            }
+        }
+        # A name means the same everywhere in an action.
+        taken = named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)).concat(named(source.actions)).map(|(n, _)| n)
+        for a in source.actions {
+            for (name, at) in locals(a) {
+                if taken.contains(name) or locals(a).count_if(|(n, _)| n == name) > 1 {
+                    return error(at, "`${name}` already means something else here.")
+                }
+            }
+        }
+        for a in source.actions {
+            if source.states.any(|s| Model.variable(s.name) == a.name) {
+                return error(a.at, "`${a.name}` is already a state.")
+            }
+        }
+        for c in source.claims {
+            if source.claims.count_if(|x| x.of == c.of) > 1 {
+                return error(c.at, "`${c.of}` can only have one claim.")
             }
         }
         unknown = |name| !source.states.any(|s| s.name == name)
@@ -446,12 +465,11 @@ eval = |scope, e| match e {
                 if held {
                     Ok(Model.Val.Num(Ratio.named("${Model.variable(name)}.${f}")))
                 } else {
-                    # The state an action acts on may already have new values here.
-                    own_fields = match state {
-                        Ok(s) if scope.kind != Ok(name) => state_fields(scope.source, s)?.names
-                        _ => scope.names
+                    fields = match state {
+                        Ok(s) => state_fields(scope.source, s)?.names
+                        Err(_) => []
                     }
-                    match find(own_fields, f) {
+                    match find(fields, f) {
                         Ok(x) => Ok(x)
                         Err(_) => missing
                     }
@@ -509,11 +527,11 @@ eval = |scope, e| match e {
                 "-" => Ok(Model.Val.Num(Ratio.minus(p, q)))
                 "*" => Ok(Model.Val.Num(Ratio.times(p, q)))
                 "/" => Ok(Model.Val.Num(Ratio.over(p, q)))
-                "<=" => Ok(at_least(Ratio.excess(q, p)))
-                ">=" => Ok(at_least(Ratio.excess(p, q)))
-                "<" => Ok(at_least(Poly.minus(Ratio.excess(q, p), Poly.of(1))))
-                ">" => Ok(at_least(Poly.minus(Ratio.excess(p, q), Poly.of(1))))
-                "==" => Ok(Model.Val.Truth([Model.Fact.IsZero(Ratio.excess(p, q))]))
+                "<=" => Ok(compared(p, q, AtLeastZero(Ratio.excess(q, p))))
+                ">=" => Ok(compared(p, q, AtLeastZero(Ratio.excess(p, q))))
+                "<" => Ok(compared(p, q, AtLeastZero(Poly.minus(Ratio.excess(q, p), Poly.of(1)))))
+                ">" => Ok(compared(p, q, AtLeastZero(Poly.minus(Ratio.excess(p, q), Poly.of(1)))))
+                "==" => Ok(compared(p, q, IsZero(Ratio.excess(p, q))))
                 _ => clash
             }
             (Num(n), Price(asset, p)) if op == "*" => Ok(Model.Val.Money(asset, Ratio.times(n, p)))
@@ -550,8 +568,9 @@ what_is = |v| match v {
     StateOf(_) => "a state"
 }
 
-at_least : Poly -> Model.Val
-at_least = |p| Model.Val.Truth([Model.Fact.AtLeastZero(p)])
+# A comparison only makes sense if nothing in it is divided by zero.
+compared : Ratio, Ratio, Model.Fact -> Model.Val
+compared = |p, q, fact| Model.Val.Truth([fact].concat(p.by.concat(q.by).map(|d| Model.Fact.AtLeastZero(Poly.minus(d, Poly.of(1))))))
 
 number : Scope, Syntax.Exp -> Try(Ratio, Syntax.Error)
 number = |scope, e| match eval(scope, e)? {
@@ -690,6 +709,11 @@ deal = |base, kinds, a| {
         Err(_) => []
     }
     state_names = kinds.map(|k| (Model.variable(k.name), Model.Val.StateOf(k.name)))
+    for (name, at) in locals(a) {
+        if own_fields.any(|(f, _)| f == name) {
+            return error(at, "`${name}` is already a field of `${state.map_ok(Model.variable) ?? ""}`. Choose another name.")
+        }
+    }
     param_name = |name| "${a.name}.${name}"
     # An `Int` is an amount that the script infers from what moves. Values of other types are read
     # where the transaction shows them.
@@ -868,6 +892,13 @@ not_zero = |d, kinds, known| {
 base_reads : Try(Model.Kind, err) -> List(Model.Read)
 base_reads = |own| own.map_ok(|k| k.reads) ?? []
 
+# The names that an action gives.
+locals : Syntax.Action -> List((Str, Syntax.Pos))
+locals = |a| a.params.map(|p| (p.name, p.at)).concat(a.choices.map(|c| (c.name, a.at))).concat(a.body.join_map(|s| match s.what {
+    Given(name, _, _) | Define(name, _) => [(name, s.at)]
+    _ => []
+}))
+
 creation : Scope, List(Model.Kind), Str, List(Syntax.Arg), Syntax.Pos -> Try(Model.Creation, Syntax.Error)
 creation = |scope, kinds, name, args, at| {
     fields = kinds.find_first(|k| k.name == name).map_ok(|k| k.fields) ?? []
@@ -875,16 +906,25 @@ creation = |scope, kinds, name, args, at| {
     if !named and args.len() != fields.len() {
         return error(at, "`${name}` has ${fields.len().to_str()} fields, and ${args.len().to_str()} are given.")
     }
+    for x in args.keep_if(|_| named) {
+        match x.name {
+            Err(_) => return error(at, "Name all fields of `${name}` or none.")
+            Ok(n) if !fields.any(|f| f.name == n) => return error(at, "`${name}` has no field `${n}`.")
+            Ok(n) if args.count_if(|y| y.name == Ok(n)) > 1 => return error(at, "`${n}` is given twice.")
+            _ => {}
+        }
+    }
+    s = scope.source.states.find_first(|x| x.name == name) ? |_| { at, message: "There is no state called `${name}`." }
+    old = if scope.kind == Ok(name) { state_fields(scope.source, s)?.names } else { [] }
     slots = fields.map_with_index(|f, i| (f, i)).map_try(|(f, i)| {
         given = if named { args.find_first(|x| x.name == Ok(f.name)).map_err(|_| Missing) } else { args.get(i).map_err(|_| Missing) }
         match given {
             Ok(x) => eval(scope, x.value)
             # A field that is not given keeps its value.
-            Err(_) => if scope.kind == Ok(name) { eval(scope, Syntax.Exp.Name(f.name, at)) } else { error(at, "`${f.name}` of the new `${name}` is missing.") }
+            Err(_) => find(old, f.name).map_err(|_| { at, message: "`${f.name}` of the new `${name}` is missing." })
         }
     })?
     values = List.map2(fields, slots, |f, v| (f.name, v))
-    s = scope.source.states.find_first(|x| x.name == name) ? |_| { at, message: "There is no state called `${name}`." }
     staking = stake(s, values)?
     stored = List.map2(fields, slots, |f, v| (f, v)).drop_if(|(f, _)| is_owner(s, f)).map_try(|(f, v)| {
         encode(scope.source, f.type, "${Model.variable(name)}.${f.name}", v, at)

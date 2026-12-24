@@ -17,8 +17,8 @@ buy by anyone
   sale -> caller : rest
   sale ends as Sold
 
-reprice(price: Money) by seller
-  sale becomes sale(price: price)
+reprice(to: Money) by seller
+  sale becomes sale(price: to)
 
 delist by seller
   sale -> seller : rest

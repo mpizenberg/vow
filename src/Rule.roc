@@ -10,6 +10,7 @@ import Poly
 import Prim
 import Ratio
 import Syntax
+import Unique
 
 Rule :: [].{
     Line : { asset : Model.Asset, amount : Poly }
@@ -90,9 +91,16 @@ Rule :: [].{
     label_of : Model.Kind, Model.Asset -> Str
     label_of = |kind, asset| kind.holds.find_first(|h| h.asset.key == asset.key).map_ok(|h| h.label) ?? asset.key
 
-    ## What an action divides by, which every state keeps at least one.
+    ## What the amounts of an action divide by.
     divisors : Model.Deal -> List(Poly)
-    divisors = |d| d.moves.map(|m| m.amount.den).concat(d.payments.map(|p| p.amount.den)).join_map(Poly.factors)
+    divisors = |d| {
+        issued = match d.next {
+            Become(c) => c.holds
+            _ => []
+        }
+        moves = d.moves.concat(issued).concat(d.creates.join_map(|c| c.holds))
+        Unique.of(moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| r.by))
+    }
 
     ## Conditions on `now` must hold throughout the interval in which the transaction is valid, so
     ## the uncertainty always counts against whoever submits it. What grows or falls evenly holds
@@ -118,7 +126,7 @@ Rule :: [].{
 
     ## Whether two actions can act on the same state in one transaction.
     together : Model.Deal, Model.Deal -> Bool
-    together = |a, b| a.state == b.state and combine(a) and combine(b) and a.facts == b.facts
+    together = |a, b| a.state == b.state and combine(a) and combine(b) and a.facts == b.facts and a.reads == b.reads
 
     ## Names the net change of an asset in a state.
     net : Str -> Str
@@ -406,7 +414,7 @@ rule = |kind, deals, anywhere| {
         reads: first.reads.concat(found),
     }
     # Nothing else says that numbers chosen by the builder are not negative.
-    used = solved.facts.join_map(numbers_of).concat(datum_numbers(solved).join_map(|x| Poly.vars(x.value)))
+    used = solved.facts.join_map(numbers_of).concat(datum_numbers(solved).map(|x| x.value).concat(solved.nets.map(|n| n.amount)).join_map(Poly.vars))
     checked = Rule.unsure(r).keep_if(|v| used.contains(v)).map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
     Ok({ ..r, facts: tidy(solved.facts.concat(checked), Rule.unsure(r), deals.join_map(Rule.divisors)) })
 }
@@ -592,6 +600,7 @@ closing = |kind, r| {
         _ => []
     })
     fill = |p| Poly.replace(p, everything)
+    some = Model.Fact.AtLeastZero(Poly.minus(Poly.named("${claim}.supply"), Poly.of(1)))
     # Whatever else the state holds is not theirs to take.
     changes = r.changes.map(|c| { ..c, amount: fill(c.amount) })
     left = kind.holds.map(|h| {
@@ -603,7 +612,7 @@ closing = |kind, r| {
         Ok(seal) => [Model.Fact.IsZero(Poly.minus(Poly.named(Rule.quantity(kind, seal)), Poly.of(Model.whole_supply)))]
         Err(_) => []
     }
-    facts = tidy(r.facts.map(|f| Model.Fact.map(f, fill)).concat(left).concat(alone), r.hints, [])
+    facts = tidy(r.facts.map(|f| Model.Fact.map(f, fill)).concat(left).concat(alone).append(some), r.hints, [])
     if impossible(facts) {
         return Err(CannotClose)
     }
@@ -624,7 +633,7 @@ opening = |kind, d| {
     positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(1))))
     # Typed parameters are only given where the new state doesn't show them.
     typed = d.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("arg:"))).map(|x| x.name)
-    sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive).concat(forward(created.holds, Bool.False, 1)), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
+    sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive).concat(typed.map(|n| Model.Fact.AtLeastZero(Poly.named(n)))).concat(forward(created.holds, Bool.False, 1)), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
     solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) })
     first_amounts = solved.nets.map(|n| {
         first_amount = Poly.named(created.assets.find_first(|a| a.asset.key == n.asset.key).map_ok(|a| a.name) ?? Rule.quantity(kind, n.asset))
