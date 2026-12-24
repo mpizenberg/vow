@@ -232,7 +232,8 @@ Tried and dropped: functions that also receive what their caller already knows (
 and never calling a function that computes something needed later (140,000 more over all protocols,
 because scripts grew by up to 28%).
 
-The search compiles the largest script about 1,400 times, which takes 12 seconds. Proving doesn't
+The search compiles the largest script about 500 times, which takes 4 seconds. Trying every candidate
+again after grouping branches took three times longer and saved 0.02% of the fees. Proving doesn't
 wait for it.
 
 ## The policy of a claim stays in the state's script
