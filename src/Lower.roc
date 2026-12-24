@@ -32,7 +32,7 @@ Lower :: [].{
     sealed : Str
     sealed = "seal"
 
-    Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case) }
+    Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case), test : Try(List(U8), [NoTest]) }
 
     ## Compiles every kind of state. Those that belong to another one share its script. Parameters
     ## are given as the slots they would take in a datum.
@@ -238,12 +238,12 @@ script = |checked, params, done, group| {
         },
         formula,
     ])
-    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(checked.protocol, k, r), k, r), expand(params, done, group, k, r, Bool.False)), r))
+    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(checked.protocol, k, r), k, r), expand(params, done, group, k, r, Spent)), r))
     (joint, single) = (rules.keep_if(|(_, r)| r.side.is_ok()), rules.drop_if(|(_, r)| r.side.is_ok()))
     # What ends beside its whole only checks that the script of the whole looks after it.
     guided = if joint.is_empty() { [] } else { [part(following(single.len()), guided_rule(whole.name))] }
     spend_parts = lowered(single).concat(guided).concat(lowered(joint))
-    creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(params, done, group, whole, r, Bool.True)), r))
+    creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(params, done, group, whole, r, New)), r))
     mint_parts = creating_parts.concat(if whole.seal.is_ok() and !mints.is_empty() { [part(sealing, sealing_rule(whole.name))] } else { [] })
     spend = choose(spend_parts, Expr.Item(Expr.fields(Expr.Context), 1))
     formula = Expr.settled(if whole.claim.is_ok() {
@@ -258,7 +258,39 @@ script = |checked, params, done, group| {
         return Err({ at: { line: 1, col: 1 }, message: "The script for `${whole.name}` doesn't do what the source says. This is a bug in the compiler." })
     }
     cases = |parts| parts.map(|p| { rule: p.rule, hints: p.hints })
-    Ok(group.map(|kind| { kind, code, hash: Uplc.script_hash(code), spends: cases(spend_parts), mints: if kind.name == whole.name { cases(mint_parts) } else { [] } }))
+    group.map_try(|kind| Ok({ kind, code, hash: Uplc.script_hash(code), spends: cases(spend_parts), mints: if kind.name == whole.name { cases(mint_parts) } else { [] }, test: test(checked.protocol, params, kind)? }))
+}
+
+# A program that a wallet runs on the output of a state that no script made. It accepts when proofs
+# hold for it.
+test : Model.Protocol, List(Data), Model.Kind -> Try(Try(List(U8), [NoTest]), Syntax.Error)
+test = |protocol, params, kind| match Tighten.test(protocol, kind) {
+    Err(NoTest) => Ok(Err(NoTest))
+    Ok(facts) => {
+        rule = { ..bare_rule(kind.name), reads: kind.reads.concat(protocol.param_reads) }
+        q = quantities(kind, rule)
+        output = Expr.fields(Expr.Context)
+        staking = Expr.field(Expr.Item(output, 0), 1)
+        formula = Expr.Formula.All([
+            Expr.has_tag(Expr.Item(output, 2), 2),
+            Expr.same_data(Expr.Item(output, 3), no_script),
+            if kind.owner.is_ok() { someone(staking) } else { Expr.same_data(staking, kind.stake) },
+            match kind.mark {
+                Ok(k) => Expr.has_tag(datum_of(output), k.to_i128())
+                Err(_) => Expr.Formula.All([])
+            },
+            # A state that is much larger may not fit in the transactions that use it.
+            Expr.at_most(Expr.Call(Prim.len_bytes, [Expr.Call(Prim.serialise, [Expr.Context])]), Expr.int(4000)),
+        ].concat(facts.map(|f| match f {
+            Real(e, Address) => real_address(e)
+            _ => fact(q, f, 0)
+        })))
+        settled = Expr.settled(Expr.map(formula, expand(params, [], [kind], kind, rule, Alone)))
+        code = Uplc.to_script(Gen.script(settled))
+        if Validate.same(settled, code) { Ok(Ok(code)) } else {
+            Err({ at: { line: 1, col: 1 }, message: "The test of `${kind.name}` doesn't do what the source says. This is a bug in the compiler." })
+        }
+    }
 }
 
 guided_rule : Str -> Rule.Rule
@@ -270,12 +302,18 @@ sealing_rule = |whole| { ..bare_rule(whole), name: Lower.sealed }
 bare_rule : Str -> Rule.Rule
 bare_rule = |kind| { name: "", kind, actions: [], hints: [], facts: [], changes: [], payments: [], side: Err(NoSide), next: Ends(Err(ToCaller)), reads: [] }
 
-# Replaces the names of constants and of parts of the transaction, until none is left.
-expand : List(Data), List(Lower.Script), List(Model.Kind), Model.Kind, Rule.Rule, Bool -> (Expr -> Expr)
-expand = |params, done, group, kind, r, minting| {
+# Replaces the names of constants and of parts of the transaction, until none is left. The state is
+# an input, a new output, or all that there is.
+expand : List(Data), List(Lower.Script), List(Model.Kind), Model.Kind, Rule.Rule, [Spent, New, Alone] -> (Expr -> Expr)
+expand = |params, done, group, kind, r, place| {
+    minting = place == New
     own = Model.variable(kind.name)
     beside = r.side.map_ok(Model.variable) ?? ""
-    own_part = if minting { made } else { own_output }
+    (own_part, own_datum) = match place {
+        Spent => (own_output, spent_datum)
+        New => (made, datum_of(made))
+        Alone => (Expr.fields(Expr.Context), datum_of(Expr.fields(Expr.Context)))
+    }
     known = |name| {
         after = |prefix| name.drop_prefix(prefix)
         if name.starts_with("param:") {
@@ -291,7 +329,7 @@ expand = |params, done, group, kind, r, minting| {
         } else if name.starts_with("hash:") {
             Expr.bytes(done.find_first(|s| s.kind.name == after("hash:")).map_ok(|s| s.hash) ?? [])
         } else if name == "${own}.slots" {
-            slots_in(if minting { datum_of(made) } else { spent_datum }, kind.mark)
+            slots_in(own_datum, kind.mark)
         } else if name == "${own}.value" {
             Expr.as_value(Expr.Item(own_part, 1))
         } else if name == "${own}.owner" {
@@ -396,7 +434,28 @@ staked : Rule.Rule, Expr, Expr -> Expr.Formula
 staked = |rule, output, stake| {
     staking = Expr.field(Expr.Item(output, 0), 1)
     is_shown = Expr.free(stake).any(|n| stake == Elab.staked_by(Expr.Free(n)) and shown(rule, n) == Ok(staking_credential(output)))
-    if is_shown { Expr.Formula.All([Expr.has_tag(staking, 0), Expr.has_tag(Expr.field(staking, 0), 0)]) } else { Expr.same_data(staking, stake) }
+    if is_shown { someone(staking) } else { Expr.same_data(staking, stake) }
+}
+
+# The staking part of an address that names a key or a script.
+someone : Expr -> Expr.Formula
+someone = |staking| Expr.Formula.All([Expr.has_tag(staking, 0), Expr.has_tag(Expr.field(staking, 0), 0)])
+
+# Data that is an address. Anything else would never be the address of an output.
+real_address : Expr -> Expr.Formula
+real_address = |e| {
+    parts = Expr.fields(e)
+    staking = Expr.Item(parts, 1)
+    whole = |d, n| Expr.empty_list(Expr.Rest(Expr.fields(d), n))
+    Expr.Formula.All([
+        Expr.has_tag(e, 0),
+        whole(e, 2),
+        real(Expr.Item(parts, 0), Credential, ""),
+        Expr.Formula.Switch(Expr.tag(staking), [
+            Expr.Formula.All([whole(staking, 1), Expr.has_tag(Expr.field(staking, 0), 0), whole(Expr.field(staking, 0), 1), real(Expr.field(Expr.field(staking, 0), 0), Credential, "")]),
+            whole(staking, 0),
+        ]),
+    ])
 }
 
 slot_exprs : Model.Creation, Quantities -> List(Expr)
@@ -552,6 +611,7 @@ real = |e, shape, name| {
         Hash => Expr.same_int(length, Expr.int(28))
         # A key or a script.
         Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash, name)])
+        AtLeast(n) => Expr.Formula.Switch(Expr.Call(Prim.null_list, [Expr.Rest(Expr.as_list(e), n - 1)]), [Expr.Formula.All([]), Expr.Formula.Reject])
         All(one) => {
             list = Expr.as_list(e)
             Expr.Formula.Each(list, list, real(Expr.Free("item"), one, name))

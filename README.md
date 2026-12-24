@@ -55,10 +55,16 @@ Two groups of protocols were held out, each written against a compiler that was 
 What they showed is fixed for all protocols. The first group's fees were watched when the optimizer
 later improved, so only the second still tells how it does on contracts it has never seen.
 
-## Missing, most important first
+## Limits, most important first
 
-1. Four adversaries broke the compiler, in twelve ways, then in more than twenty, twice, then in three.
-   All are fixed, and what guards each is in [decisions](docs/decisions.md#what-an-adversary-found). The
-   last one compared generated protocols with the reference, and still found a theft, so more may be left.
-2. Regulated tokens follow our own roster, not CIP-113.
-3. Compiling the largest contract takes 7 seconds. Checking its promises takes 0.3.
+`./verify` meets every target of [the goal](GOAL.md). What the targets don't cover:
+
+1. No outside audit. Four adversaries broke the compiler, in twelve ways, then in more than twenty, twice,
+   then in three. All are fixed, and what guards each is in
+   [decisions](docs/decisions.md#what-an-adversary-found). The last one compared generated protocols with the
+   reference, and still found a theft, so more may be left.
+2. 17 of the 61 promises are about states that anyone can make without a script. They hold for the states that
+   pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
+3. Regulated tokens follow our own roster, not CIP-113.
+4. Five scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending and loans.
+5. Compiling the largest contract takes 7 seconds. Checking its promises takes 0.3.

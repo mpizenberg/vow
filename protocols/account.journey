@@ -4,3 +4,5 @@ at 300 to 400: dan spend(60_000_000) on account
 at 1000 to 1100: dan renew(10_000_000, 1000) on account
 rejected at 1000 to 1100: dan renew(10_000_000, 1000) on account
 alice control() on account
+
+rejected: mallory creates account([alice], bot, 100_000_000 ada, 0, 1000, 1000) holding 500_000_000 ada as alone

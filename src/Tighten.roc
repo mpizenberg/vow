@@ -5,6 +5,7 @@ import Example
 import Expr
 import Model
 import Poly
+import Prim
 import Proof
 import Rule
 import Syntax
@@ -58,6 +59,19 @@ Tighten :: [].{
     ## Whether every state of a kind is known to be well formed. Anyone can make one without claims.
     is_checked : Model.Kind -> Bool
     is_checked = |kind| kind.claim.is_ok() or kind.of.is_ok()
+
+    ## All that proofs take for granted about a state that no script makes, if a test can tell it from
+    ## the state alone.
+    test : Model.Protocol, Model.Kind -> Try(List(Model.Fact), [NoTest])
+    test = |protocol, kind| {
+        values = kind.test?
+        groups = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| d.facts).join_map(|f| match f {
+            Approved(OutOf(n, list, _)) => [Model.Fact.Real(Expr.Call(Prim.list_data, [list]), AtLeast(n))]
+            _ => []
+        })
+        facts = Unique.of(values.concat(kind.shape).concat(natural(kind)).concat(kind.invariants).concat(groups))
+        if Tighten.hypotheses(facts).join_map(Poly.vars).any(|v| v == "now" or is_total(v)) { Err(NoTest) } else { Ok(facts) }
+    }
 
     ## What is known without trusting the maker of a state that nothing checks. Its numbers may be
     ## negative, so each becomes the difference of two quantities, which `seen` does to a goal.

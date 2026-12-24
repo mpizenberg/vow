@@ -22,7 +22,10 @@ Play :: [].{
     # One script execution, with its verdict.
     Run : { kind : Str, purpose : Ledger.Purpose, code : List(U8), context : Data, outcome : Cek.Outcome }
 
-    Played : { at : Syntax.Pos, rejected : Bool, tx : Ledger.Tx, runs : List(Play.Run), fee : U64, size : U64 }
+    # What a wallet finds out about a new state that no script vouches for, without a transaction.
+    Test : { kind : Str, code : List(U8), context : Data, outcome : Cek.Outcome }
+
+    Played : { at : Syntax.Pos, rejected : Bool, tx : Ledger.Tx, runs : List(Play.Run), tests : List(Play.Test), fee : U64, size : U64 }
 
     ## The slots of the parameters a journey gives.
     params : Syntax.Protocol, Syntax.Journey -> Try(List(Data), Syntax.Error)
@@ -83,9 +86,12 @@ Play :: [].{
         { ..r, code, context, outcome: Cek.run_script(Uplc.from_script(code) ?? Uplc.Error, context) }
     })
 
-    ## Whether every script accepts.
+    ## Whether every script accepts, and new states are worth using.
     accepted : Play.Played -> Bool
-    accepted = |p| p.runs.all(|r| r.outcome.result.is_ok())
+    accepted = |p| p.runs.all(|r| r.outcome.result.is_ok()) and p.tests.all(|t| t.outcome.result.is_ok())
+
+    test : Str, List(U8), Data -> Play.Test
+    test = |kind, code, context| { kind, code, context, outcome: Cek.run_script(Uplc.from_script(code) ?? Uplc.Error, context) }
 }
 
 World : {
@@ -319,13 +325,19 @@ event = |w, e| {
     })?
     $w = { ..w, count: w.count + 1 }
     (tx, outputs) = assemble(w, draft, e)?
-    played = run(w, draft, tx, e)
+    index_of = |l| outputs.find_first_index(|n| n == l.output) ?? 0
+    bare = run(w, draft, tx, e)
+    tests = draft.live.join_map(|l| match (find_script(w, l.kind).map_ok(|s| s.test), bare.tx.outputs.get(index_of(l))) {
+        (Ok(Ok(code)), Ok(output)) => [Play.test(l.kind, code, Ledger.output_data(output))]
+        _ => []
+    })
+    played = { ..bare, tests }
     if e.rejected or !Play.accepted(played) {
         return Ok((w, played))
     }
     id = Ledger.id(played.tx)
     born = draft.live.map(|l| {
-        index = outputs.find_first_index(|n| n == l.output) ?? 0
+        index = index_of(l)
         blank_output = { address: wallet(""), value: [], datum: Err(NoDatum), script: Err(NoScript) }
         { label: l.label, kind: l.kind, input: { ref: { id, index }, output: played.tx.outputs.get(index) ?? blank_output } }
     })
@@ -1086,5 +1098,5 @@ run = |w, d, tx, e| {
     index = tx.outputs.find_last_index(|o| o.address == payer and o.datum.is_err()) ?? 0
     paid = { ..tx, fee, outputs: tx.outputs.update(index, |o| { ..o, value: Ledger.add(o.value, Ledger.ada(0 - fee.to_i128())) }) ?? tx.outputs }
     final = runs(paid)
-    { at: e.at, rejected: e.rejected, tx: paid, runs: final, fee, size: Ledger.size(paid, units(final)) }
+    { at: e.at, rejected: e.rejected, tx: paid, runs: final, tests: [], fee, size: Ledger.size(paid, units(final)) }
 }

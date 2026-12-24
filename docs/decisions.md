@@ -188,10 +188,30 @@ The assets a
 state holds must differ too, since each amount is looked up by itself, and one asset with two
 names would count twice.
 
-A state without a claim is made without running any script, so nothing about it is certain. Promises about
-it are first proved for any numbers, even negative ones. Where that fails, the verdict says that it
-depends on the fields making sense. A script could check them each time it runs, but whoever deals with
-such a state has to read its fields anyway.
+## A test for states that no script makes
+
+*Rejected: promises that hold if the fields make sense, and scripts that check the fields at each use.*
+
+Some promises can't be true of every state at an address. The smallest example:
+
+```
+state Box(owner: Party) holds ada
+open by anyone
+  box -> owner : rest
+  box ends as Opened
+promise free: anyone can open
+```
+
+Anyone can lock ada in a `Box` whose owner is not an address. No script runs when they do, and nobody can open
+it afterwards, whatever the script says. Checking the fields at each use would only refuse in another place.
+Asking for a token that a script mints would prevent it, for the price of a script run for every order.
+
+So promises about such a state are first proved for any fields, even negative numbers. Where that fails, they
+are proved for the states that pass a test. The test is made from the very facts that the proof takes for
+granted, compiled like a script and compared with its formula in the same way. A wallet runs it on the
+output, off chain. Until there was one, 17 of our 61 promises rested on a condition that the verdict
+mentioned and nobody could check. Journeys run the test on every state that they make, and on altered ones with
+people who don't exist and numbers below zero.
 
 ## Every state runs its own script
 
@@ -294,7 +314,7 @@ something that nobody had written down, so a test for it had not been written ei
 | Two people have two names | One payment settled two debts | Payments have separate outputs |
 | Parameters have their type | A bid from nobody locked an auction | An output for each new party, and shapes for the rest |
 | Assets with two names are two assets | A deposit counted twice | They are compared |
-| A state is what its declaration says | A promise relied on fields that nobody checks | The verdict says so |
+| A state is what its declaration says | A promise relied on fields that nobody checks | A test tells which states it holds for |
 | An amount is never negative | `n - 5 ada` paid out when `n` was 1 | Flows that could turn around are checked |
 | In a mix, every action takes part | A division by a supply of zero gave everything away | What divides is kept above zero |
 
@@ -323,7 +343,7 @@ are errors now. `List<T, max 8>` said something that nobody checked, so `max` is
 | The winner of an auction in ada had to get an output without ada, which no ledger accepts | Everyone may get more than their `rest` |
 | `never lowers x / y` held when both became zero | A quotient has to exist, except that nobody loses once no claims are out |
 | Promises about a loan ignored what its pool does | They cover both |
-| `2 of keys can act` held for a list with one key | The verdict says that nobody checks the list |
+| `2 of keys can act` held for a list with one key | The test of the state counts them |
 
 Sources now also mean what they look like: a `let` for the whole protocol doesn't see the parameters of
 an action.

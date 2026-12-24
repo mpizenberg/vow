@@ -16,7 +16,7 @@ import Tighten
 Promise :: [].{
     Verdict : [
         Proved,
-        # True of the states of this kind whose fields make sense, which nothing checks.
+        # True of every state of this kind that passes its test. No script makes them.
         ProvedFor(Str),
         # Stated by the source, for readers.
         Assumed(Str),
@@ -78,15 +78,18 @@ sure = |protocol, kind, r, goals| {
     alone = settle(r.name, doubted.known, goals.map(|g| Model.Fact.map(g, doubted.seen)))
     match alone {
         Proved if Tighten.is_checked(kind) or !may_repeat(kind) => Proved
-        _ => conditional(kind, allowed_by(r, Tighten.known(protocol, kind, r), goals))
+        _ => conditional(protocol, kind, allowed_by(r, Tighten.known(protocol, kind, r), goals))
     }
 }
 
-conditional : Model.Kind, Promise.Verdict -> Promise.Verdict
-conditional = |kind, verdict| match verdict {
-    Proved if !Tighten.is_checked(kind) => ProvedFor(kind.name)
+conditional : Model.Protocol, Model.Kind, Promise.Verdict -> Promise.Verdict
+conditional = |protocol, kind, verdict| match verdict {
+    Proved if !Tighten.is_checked(kind) => tested(protocol, kind)
     _ => verdict
 }
+
+tested : Model.Protocol, Model.Kind -> Promise.Verdict
+tested = |protocol, kind| if Tighten.test(protocol, kind).is_ok() { ProvedFor(kind.name) } else { Broken("a `${kind.name}` whose fields make no sense, which nothing can tell", [], Err(NoRule)) }
 
 # Whether the fields of a state may name the same asset twice.
 may_repeat : Model.Kind -> Bool
@@ -211,7 +214,7 @@ never_both = |{ protocol, spends, creates: _ }, a, b, at| {
             place = "${r.name}, ${s.name}"
             match settle(place, doubted, goal) {
                 Proved => Proved
-                _ => conditional(if Tighten.is_checked(x.kind) { y.kind } else { x.kind }, settle(place, hypotheses, goal))
+                _ => conditional(protocol, if Tighten.is_checked(x.kind) { y.kind } else { x.kind }, settle(place, hypotheses, goal))
             }
         }
     }))))
@@ -249,8 +252,8 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
         _ => Bool.False
     })
     judged = |verdict| match verdict {
-        Proved if is_open => ProvedFor(kind.name)
-        _ => conditional(kind, verdict)
+        Proved if is_open => tested(protocol, kind)
+        _ => conditional(protocol, kind, verdict)
     }
     if asked.any(|x| !allowed.contains(x)) {
         return Ok(Broken("${name} also needs someone else's approval", [], Err(NoRule)))

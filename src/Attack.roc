@@ -100,6 +100,17 @@ Attack :: [].{
         }
     }
 
+    ## The output of a state with someone who can't be paid or approve, or with less than nothing.
+    impostors : Data -> List({ what : Str, data : Data })
+    impostors = |output| match output {
+        Constr(tag, [address, value, datum, script]) => {
+            altered = people(datum).join_map(|person| broken(person).map(|nobody| { what: "someone who is ${nobody.what}", data: replaced(datum, person, nobody.data) }))
+                .concat(numbers(datum).map(|n| { what: "${n.to_str()} below zero", data: replaced(datum, Data.I(n), Data.I(Int.minus(Int.of(-1), n))) }))
+            altered.map(|x| { ..x, data: Data.Constr(tag, [address, value, x.data, script]) })
+        }
+        _ => []
+    }
+
     ## Attacks on which two versions of the scripts disagree.
     disagreements : Play.Played, (Str, List(U8) -> List(U8)) -> { tried : U64, accepted : List(Str), different : List(Str) }
     disagreements = |p, other| {
@@ -140,6 +151,13 @@ people = |d| match d {
     Constr(_, [B(hash)]) if hash.len() == 28 => [d]
     Constr(0, [Constr(_, [B(hash)]), Constr(_, _)]) if hash.len() == 28 => [d]
     Constr(_, items) | Array(items) => items.join_map(people)
+    _ => []
+}
+
+numbers : Data -> List(Int)
+numbers = |d| match d {
+    I(n) => [n]
+    Constr(_, items) | Array(items) => Unique.of(items.join_map(numbers))
     _ => []
 }
 

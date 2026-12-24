@@ -66,12 +66,14 @@ Model :: [].{
         }
     }
 
-    # An address is shown to be real by an output for it, the others by what they contain.
-    Shape := [Address, Credential, Hash, Bytes, All(Model.Shape)].{
+    # A script knows that an address is real by an output for it, and the others by what they contain.
+    # `AtLeast` is a list with that many elements.
+    Shape := [Address, Credential, Hash, Bytes, All(Model.Shape), AtLeast(U64)].{
         is_eq : Model.Shape, Model.Shape -> Bool
         is_eq = |a, b| match (a, b) {
             (Address, Address) | (Credential, Credential) | (Hash, Hash) | (Bytes, Bytes) => Bool.True
             (All(x), All(y)) => x == y
+            (AtLeast(n), AtLeast(m)) => n == m
             _ => Bool.False
         }
     }
@@ -177,6 +179,8 @@ Model :: [].{
         genuine : List(Model.Fact),
         # What must also be found out about a new state whose fields nobody computed.
         shape : List(Model.Fact),
+        # Whether its values are real, if no script makes it and a test can tell.
+        test : Try(List(Model.Fact), [NoTest]),
         reads : List(Model.Read),
     }
 

@@ -1,10 +1,10 @@
-account owned: proved, if the fields of the `Account` make sense. Nothing checks them
+account owned: proved for every `Account` that passes its test
 account limited: proved
-account paced: proved, if the fields of the `Account` make sense. Nothing checks them
+account paced: proved for every `Account` that passes its test
 account calm: proved
-aftermarket honored: proved, if the fields of the `Reserved` make sense. Nothing checks them
-aftermarket returned: proved, if the fields of the `Reserved` make sense. Nothing checks them
-auction rising: proved, if the fields of the `Lot` make sense. Nothing checks them
+aftermarket honored: proved for every `Reserved` that passes its test
+aftermarket returned: proved for every `Reserved` that passes its test
+auction rising: proved for every `Lot` that passes its test
 auction exclusive: proved
 bond fixed: proved
 bond refundable: proved
@@ -12,14 +12,14 @@ bond reclaimable: proved
 bond closable: proved
 bond exclusive: proved
 bounty growing: proved
-bounty recovered: proved, if the fields of the `Prize` make sense. Nothing checks them
+bounty recovered: proved for every `Prize` that passes its test
 crowdfunding backed: proved
 crowdfunding refundable: proved
 crowdfunding delivered: proved
 crowdfunding exclusive: proved
-dutch floor: proved, if the fields of the `Lot` make sense. Nothing checks them
-dutch recovered: proved, if the fields of the `Lot` make sense. Nothing checks them
-escrow protected: proved, if the fields of the `Deal` make sense. Nothing checks them
+dutch floor: proved for every `Lot` that passes its test
+dutch recovered: proved for every `Lot` that passes its test
+escrow protected: proved for every `Deal` that passes its test
 escrow exclusive: proved
 exchange solvent: proved
 exchange exit: proved
@@ -48,14 +48,14 @@ option backed: proved
 option exclusive: proved
 option recovered: proved
 regulated mine: proved
-rental lasting: proved, if the fields of the `Rented` make sense. Nothing checks them
-rental returned: proved, if the fields of the `Rented` make sense. Nothing checks them
-rental recovered: proved, if the fields of the `Listed` make sense. Nothing checks them
+rental lasting: proved for every `Rented` that passes its test
+rental returned: proved for every `Rented` that passes its test
+rental recovered: proved for every `Listed` that passes its test
 subscription limited: proved
-subscription free: proved, if the fields of the `Plan` make sense. Nothing checks them
-subscription served: proved, if the fields of the `Plan` make sense. Nothing checks them
-swaps fair: proved, if the fields of the `Order` make sense. Nothing checks them
-swaps exit: proved, if the fields of the `Order` make sense. Nothing checks them
+subscription free: proved for every `Plan` that passes its test
+subscription served: proved for every `Plan` that passes its test
+swaps fair: proved for every `Order` that passes its test
+swaps exit: proved for every `Order` that passes its test
 vault fair: proved
 vault exit: proved
-vesting recovered: proved, if the fields of the `Grant` make sense. Nothing checks them
+vesting recovered: proved for every `Grant` that passes its test

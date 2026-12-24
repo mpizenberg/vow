@@ -68,7 +68,12 @@ fake a state. When the last claims return and nothing that the state
 `holds` is left, the state ends, and the ada deposited for it goes with them.
 
 A state without a claim proves nothing about who made it: anyone can lock assets in it, as with an
-order or an escrow. Read its fields before using one. A promise that depends on them says so.
+order or an escrow, and no script runs when they do. So the compiler also makes a **test**, which a wallet
+runs on such a state before using it, for free. It accepts a state at the right address when its numbers are
+not negative, its `where` holds, everyone it names can be paid or approve, its assets differ, its groups are
+large enough, and it is smaller than 4,000 bytes. A promise that depends on this is
+`proved for every Order that passes its test`. A state with a list of anything but keys, owners or bytes has
+no test, and such a promise about it is not proved.
 
 When such a state `becomes` one with a claim, the new one is only known to meet the conditions of that
 action that its own fields show. What else matters about it belongs in its `where`, and that action can
@@ -171,6 +176,7 @@ given asset = Coin
 alice open(1_000) as pool
 at 100 to 200: bob deposit(500) on pool, carol redeem(10) on pool
 rejected: dan redeem(5_000) on pool
+rejected: mallory creates order(mallory, Gold, 3/0 Usd, 9000) holding 100 Gold as odd
 alice creates order(alice, Gold, 3/2 Usd, 9000) holding 100 Gold as order
 carol repay() on pool with loan given Quote(300, 50_000)
 ```
@@ -183,6 +189,6 @@ carol repay() on pool with loan given Quote(300, 50_000)
 | `vow rules F` | shows what each script checks, for any mix of actions |
 | `vow play F J` | runs a journey and shows what each transaction costs |
 | `vow counterexample F P` | gives a transaction that breaks promise `P` |
-| `vow build F J` | gives the scripts, what their redeemers hold, and the status of every promise |
+| `vow build F J` | gives the scripts, what their redeemers hold, the tests, and the status of every promise |
 | `vow versus F J B` | compares with an Aiken blueprint |
 | `vow attack F J B` | alters every transaction of a journey, and compares the verdicts |

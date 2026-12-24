@@ -44,3 +44,4 @@ lending	lent: lent + d	lent: lent + time since start	`pool.lent` can't store the
 crowdfunding	where campaign.money == Pledge.supply, Pledge.supply >= 1	where campaign.money >= 1	refundable: NOT PROVED
 bond	promise closable: issue.issuer can close when Note.supply == 0	promise closable: issue.issuer can close	closable: NOT PROVED
 option	buy(t in menu) by anyone, before t.until\n  caller -> writer	buy(t in menu, friend: Party) by anyone, before t.until\n  caller -> friend	`buy` issues claims, but the script that issues them can't tell whether this payment was made.
+option	promise covered:	promise free: writer can cancel\npromise covered:	free: NOT PROVED for a `Listed` whose fields make no sense, which nothing can tell

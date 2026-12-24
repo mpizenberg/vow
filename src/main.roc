@@ -5,6 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import Attack
+import Cek
 import Const
 import Data
 import Elab
@@ -133,7 +134,7 @@ check = |source| {
     judged = Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?)?
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
-        ProvedFor(kind) => "${v.name}: proved, if the fields of the `${kind}` make sense. Nothing checks them"
+        ProvedFor(kind) => "${v.name}: proved for every `${kind}` that passes its test"
         Assumed(text) => "${v.name}: assumed, ${text}"
         Broken(place, numbers, rule) => {
             shown = match (numbers, rule) {
@@ -214,9 +215,11 @@ manifest = |syntax, checked, scripts| {
         ("spend", cases(s.spends)),
         ("mint", cases(s.mints)),
     ])
+    # Programs to run on an output, as a script sees it, before using it.
+    tests = scripts.join_map(|s| s.test.map_ok(|code| [object([("state", text(s.kind.name)), ("code", text(Hex.encode(code)))])]) ?? [])
     promise = |v| object(match v.verdict {
         Proved => [("name", text(v.name)), ("status", text("proved"))]
-        ProvedFor(kind) => [("name", text(v.name)), ("status", text("proved")), ("if", text("the fields of the `${kind}` make sense"))]
+        ProvedFor(kind) => [("name", text(v.name)), ("status", text("proved")), ("for", text("every `${kind}` that passes its test"))]
         Assumed(why) => [("name", text(v.name)), ("status", text("assumed")), ("because", text(why))]
         Broken(place, _, _) => [("name", text(v.name)), ("status", text("not proved")), ("breaks", text(place))]
     })
@@ -225,6 +228,7 @@ manifest = |syntax, checked, scripts| {
         \\  "protocol": ${text(syntax.name)},
         \\  "plutus": "V3, protocol version 11",
         \\  "scripts": ${list_of(distinct(scripts).map(script), 4)},
+        \\  "tests": ${list_of(tests, 4)},
         \\  "promises": ${list_of(judged.map(promise), 4)},
         \\  "assumptions": ${list_of(assumptions(syntax, checked).map(text), 4)}
         \\}
@@ -251,7 +255,11 @@ assumptions = |syntax, checked| {
     }))
     shared = if pays { ["Another contract in the same transaction may count a payment of this protocol as its own"] } else { [] }
     # No script runs when these are created.
-    unchecked = checked.protocol.kinds.drop_if(Tighten.is_checked).map(|k| "Whoever locks assets in a new `${k.name}` chooses fields that make sense, because nothing checks them")
+    unchecked = checked.protocol.kinds.drop_if(Tighten.is_checked).map(|k| if Tighten.test(checked.protocol, k).is_ok() {
+        "Anyone can lock assets in a new `${k.name}` with any fields, so whoever uses one runs its test first"
+    } else {
+        "Whoever locks assets in a new `${k.name}` chooses fields that make sense, because nothing checks them"
+    })
     shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(unchecked).concat(facts)
 }
 
@@ -296,11 +304,13 @@ report = |scripts, done| {
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
         mem = p.runs.fold(0, |n, r| n + r.outcome.cost.mem)
-        verdict = if Play.accepted(p) == !p.rejected { "" } else { "  UNEXPECTED: ${p.runs.map(|r| "${r.kind} ${Str.inspect(r.outcome.result)}")->Str.join_with(", ")}" }
+        verdict = if Play.accepted(p) == !p.rejected { "" } else { "  UNEXPECTED: ${p.runs.map(|r| "${r.kind} ${Str.inspect(r.outcome.result)}").concat(p.tests.map(|t| "the test of ${t.kind} ${Str.inspect(t.outcome.result)}"))->Str.join_with(", ")}" }
+        unfit = if !p.runs.is_empty() and p.runs.all(|r| r.outcome.result.is_ok()) and !Play.accepted(p) { "  UNEXPECTED: leaves a state that fails its test" } else { "" }
+        fooled = p.tests.join_map(|t| Attack.impostors(t.context).keep_if(|x| Play.test(t.kind, t.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: the test of ${t.kind} accepts ${x.what}"))->Str.join_with("")
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
         forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
-        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${disturbed}${forged}"
+        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${unfit}${fooled}${disturbed}${forged}"
     })
     # A case that no transaction takes may never have worked.
     unused = distinct(scripts).join_map(|s| {
@@ -321,14 +331,17 @@ report = |scripts, done| {
 # Each transaction, followed by its altered versions.
 attacked : List(Play.Played) -> List(Play.Played)
 attacked = |done| done.join_map(|p| [p].concat(Attack.variants(p.tx).map(|v| {
-    { ..p, tx: v.tx, runs: Play.judge(p, v.tx, |_, code| code) }
+    { ..p, tx: v.tx, tests: [], runs: Play.judge(p, v.tx, |_, code| code) }
 })))
 
+executions : Play.Played -> List({ code : List(U8), context : Data, outcome : Cek.Outcome })
+executions = |p| p.runs.map(|{ code, context, outcome, .. }| { code, context, outcome }).concat(p.tests.map(|{ code, context, outcome, .. }| { code, context, outcome }))
+
 runs : List(Play.Played) -> Str
-runs = |done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
+runs = |done| done.join_map(|p| executions(p).map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
 
 verdicts : List(Play.Played) -> Str
-verdicts = |done| done.join_map(|p| p.runs.map(|r| match r.outcome.result {
+verdicts = |done| done.join_map(|p| executions(p).map(|r| match r.outcome.result {
     Ok(_) => "ok ${r.outcome.cost.cpu.to_str()} ${r.outcome.cost.mem.to_str()}"
     Err(_) => "fail"
 }))->Str.join_with("\n")

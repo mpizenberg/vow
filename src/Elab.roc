@@ -286,6 +286,7 @@ kind = |base, s| {
             _ => []
         },
         shape: [],
+        test: Err(NoTest),
         reads: d.reads.concat(amounts).concat(supply).concat(sealed),
     }
     names = base.source.states.map(|x| (Model.variable(x.name), Model.Val.StateOf(x.name))).concat(scope.names)
@@ -305,8 +306,9 @@ kind = |base, s| {
     shape = d.names.map_try(|(name, v)| shapes(v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
     # Whoever locks assets in a state without claims is the only one who knows what is in it.
     checked = if claim.is_ok() { shape?.join() } else { [] }
+    test = if claim.is_ok() or s.of.is_ok() { Err(NoTest) } else { shape.map_ok(List.join).map_err(|_| NoTest) }
     assets = holds.map(|h| h.asset).concat(tokens(known))
-    Ok({ ..known, invariants: d.facts.concat(invariants), shape: checked.concat(pairs(assets, assets)) })
+    Ok({ ..known, invariants: d.facts.concat(invariants), shape: checked.concat(pairs(assets, assets)), test })
 }
 
 # The claims and seals that a state holds.
