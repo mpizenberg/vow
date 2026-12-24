@@ -3,6 +3,7 @@
 # The rules bound net changes, so a proof covers any number of actions in one transaction.
 
 import Elab
+import Example
 import Int
 import Model
 import Poly
@@ -49,7 +50,7 @@ subject = |source, protocol, e, at| match Elab.subject(source, protocol, e) {
 settle : Str, List(Poly), List(Model.Fact) -> Promise.Verdict
 settle = |place, hypotheses, goals| match goals.find_first(|g| !Tighten.follows(hypotheses, g)) {
     Err(_) => Proved
-    Ok(g) => Broken(place, example(hypotheses, Tighten.hypotheses([g])))
+    Ok(g) => Broken(place, Example.find(hypotheses, Tighten.hypotheses([g]), 3000))
 }
 
 first_broken : List(Promise.Verdict) -> Promise.Verdict
@@ -57,30 +58,6 @@ first_broken = |all| all.find_first(|v| match v {
     Broken(_, _) => Bool.True
     _ => Bool.False
 }) ?? Proved
-
-# Small numbers that satisfy every hypothesis and break a goal.
-example : List(Poly), List(Poly) -> List((Str, Int))
-example = |hypotheses, goals| {
-    names = hypotheses.concat(goals).join_map(Poly.vars).fold([], |all, v| if all.contains(v) { all } else { all.append(v) })
-    choices = [0, 1, 2, 3, 5, 10, 100]
-    var $seed = 1.U64
-    var $tries = 0.U64
-    while $tries < 20000 {
-        var $values = []
-        for v in names {
-            # A linear congruential generator is random enough to vary the numbers.
-            $seed = ($seed * 1103515245 + 12345) % 2147483648
-            $values = $values.append((v, Int.of(choices.get(($seed // 65536) % choices.len()) ?? 0)))
-        }
-        found = $values
-        value = |p| Poly.evaluate(p, |v| found.find_first(|(n, _)| n == v).map_ok(|(_, n)| n)) ?? Int.zero
-        if hypotheses.all(|h| !value(h).is_negative()) and goals.any(|g| value(g).is_negative()) {
-            return found
-        }
-        $tries = $tries + 1
-    }
-    []
-}
 
 # ---- promises about every transaction ----
 

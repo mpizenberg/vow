@@ -1,6 +1,7 @@
 # Makes each script check exactly what is needed: what keeps its states well formed and cannot be
 # proved is added, and what the other checks already imply is removed.
 
+import Example
 import Expr
 import Model
 import Poly
@@ -45,6 +46,11 @@ Tighten :: [].{
         proved = |goal| match Proof.find(hyps, goal, 4) {
             Ok(proof) => Proof.check(hyps, goal, proof)
             Err(_) => Bool.False
+        }
+        # Most goals that are false have a counterexample that is quicker to find than a proof to
+        # rule out.
+        if !Example.find(hyps, [p], 20).is_empty() {
+            return Bool.False
         }
         # Without its common factors a goal is easier to prove, but false where a factor is zero.
         simple = Poly.simplest(p, Poly.vars(p).map(Poly.named))
