@@ -57,10 +57,23 @@ later improved, so only the second still tells how it does on contracts it has n
 
 ## Missing, most important first
 
-1. Regulated tokens follow our own roster, not CIP-113.
-2. Two states that turn into each other can't be compiled, because each script would contain the hash
+**Do not trust the word `proved` yet.** An adversarial review found scripts that accept thefts, and
+false promises that are reported as proved. `verify` misses all of these. Being fixed, in this order:
+
+1. A price that falls with time is checked at the end of the transaction's validity only. The buyer in
+   `dutch.vow` can choose a far end, and pays the lowest price at once.
+2. `only a lowers x`, `never a with b` and `who can act` can be reported as proved when they are false.
+3. Two kinds of states `of` the same one can pass for each other, and the whole for its member.
+4. One payment can count for two parties who are the same person.
+5. A new state can name an address that can't be paid. In `auction.vow` and `crowdfunding.vow` this
+   locks funds.
+6. Numbers in a stored list, and in states that nobody checks when they are made, are taken to be right.
+7. Two assets of a state can be the same one, whose amount then counts once.
+
+After that:
+
+8. Regulated tokens follow our own roster, not CIP-113.
+9. Two states that turn into each other can't be compiled, because each script would contain the hash
    of the other. The smallest example is a subscription that can be paused and resumed. A field that
    says whether it is paused does the same.
-3. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.
-4. Elements of a list are not checked against their type: a menu can offer a price with a denominator
-   of zero. No proof relies on them, and only whoever wrote the menu is harmed.
+10. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.
