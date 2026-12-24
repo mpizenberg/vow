@@ -63,8 +63,25 @@ accepts exactly the transactions the net check accepts, however many people take
 
 A state is created with the whole supply of its claim, 2^63 - 1 units, and hands out some of them.
 The supply in circulation is what the state no longer holds. Issuing and returning claims then moves
-tokens instead of minting them, which saves one script run and about 70 bytes per action. The
-tokens also identify the state, so it needs no other authentication token.
+tokens instead of minting them, which saves one script run and about 70 bytes per action.
+
+The tokens also identify the state, so it needs no other authentication token. This only works while
+nobody else has most of them. Whoever could take all claims out, for instance by opening a pool of a
+worthless asset of their own, could put them back at the script's address beside any fields they like.
+So at most half of the supply is ever out, and every action checks that the state it uses holds the
+rest. The prover drops this check where another one implies it, but never because of what is only true
+of genuine states. A member proves itself by its seal in the same way.
+
+## A state that turns into one with claims
+
+*Rejected: one script for both, or a policy that looks for the old state's redeemer.*
+
+An offer that becomes a loan runs its own script, which can't be named in the loan's policy, because
+each script would contain the hash of the other. So the policy can't tell that an offer was there. It
+checks whatever the action asks for that the new state shows: who approves, when, and how many claims
+go out. The rest depends on what the old state said, and anyone can make an old state that says so. A
+shared script would tell, but every action on a loan would pay for the bytes of the offer's, about 10,000
+lovelace.
 
 ## One script per kind of state
 
@@ -309,5 +326,31 @@ are errors now. `List<T, max 8>` said something that nobody checked, so `max` is
 Sources now also mean what they look like: a `let` for the whole protocol doesn't see the parameters of
 an action.
 
-`tests/broken.tsv` holds false promises, `tests/verdicts.txt` every verdict, and each journey is attacked
+A third one wrote sixty small protocols that look right, and found theft in five of them.
+
+*Two things had one name.*
+
+| What followed | What guards it now |
+| --- | --- |
+| In `fill(price)`, `require price >= order.price` compared the buyer's number with itself | A name means one thing in an action. A parameter can't be called like a field, a state or an action |
+| Selling silver at the price of gold, because both feeds were called `quote` | Actions only add up if they read the same things |
+| `becomes account(spend: ...)` for a field called `spent` changed nothing | Each name has to be a field, once |
+| A promise about two states was judged by what happens to the first | A promise is about one state |
+| A state holding shares of an unnamed pool could never release them | A claim is only known by the state that issues it |
+
+*Something was known only of numbers, amounts or states that nobody had checked.*
+
+| What followed | What guards it now |
+| --- | --- |
+| Adding `-142` days took money out of a pool | A typed number is at least zero wherever it is used |
+| `n / (gold - fee) >= least` held when the divisor was zero | A quotient remembers all that it divides by, and conditions check it |
+| A pool could be emptied, because the same action also put something in | What an action takes out is counted after what it puts in |
+| Someone with all claims of a pool made another one with any fields | Most claims never leave their state |
+| `becomes rated by auditor` without the auditor | The policy repeats the conditions that it can see |
+
+*`can` overlooked a reason to be refused:* a rest that is less than nothing, or other members that still
+exist. And two of our own protocols let a customer choose a `start` centuries away, which locked the
+owner's item for the price of one period. No compiler can know that this is wrong.
+
+`tests/broken.tsv` holds broken sources with what the compiler must say about each, `tests/verdicts.txt` every verdict, and each journey is attacked
 with people who don't exist.

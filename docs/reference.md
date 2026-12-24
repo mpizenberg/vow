@@ -60,11 +60,15 @@ on `loan`, `debt` is enough.
 
 A token that the state issues and takes back, in any quantity. It is created when it flows out of the
 state and destroyed when it flows back. `Share.supply` is how much is out. Whoever returns a claim
-owned it, so `by anyone` is often enough. When the last claims return and nothing that the state
+owned it, so `by anyone` is often enough. At most 2^62 can be out, so that nobody ever has enough to
+fake a state. When the last claims return and nothing that the state
 `holds` is left, the state ends, and the ada deposited for it goes with them.
 
 A state without a claim proves nothing about who made it: anyone can lock assets in it, as with an
 order or an escrow. Read its fields before using one. A promise that depends on them says so.
+
+When such a state `becomes` one with a claim, the new one is only known to meet the conditions of that
+action that its own fields show. What else matters about it belongs in its `where`.
 
 ## Action
 
@@ -77,6 +81,9 @@ order or an escrow. Read its fields before using one. A promise that depends on 
 - **Parameters:** `n` is a whole number above zero. Others have a type: `until: Time`. `t in menu` picks an
   element of a list.
 - `alone`: nobody else uses the state in this transaction.
+
+A name means one thing in an action, so a parameter can't be called like a field of the state, another
+state or an action.
 
 The lines below an action are flows, changes and requirements:
 
@@ -123,7 +130,7 @@ that changes with time is the worst one in the transaction's validity.
 
 ## Promise
 
-A promise is proved for every mix of simultaneous actions, or the compiler shows where it fails.
+A promise is about one state and what belongs to it. It is proved for every mix of simultaneous actions, or the compiler shows where it fails.
 
 | Form | Meaning |
 | --- | --- |
@@ -142,8 +149,9 @@ of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Byte
 `List<T>`, and your own: `type Terms(premium: Money, until: Time)`.
 
 `ada` is an asset. `n * price` is a `Money`. Numbers have no size limit, but nothing below zero can be
-stored or moved. A list that an action stores can only have simple elements, such as `Key`. Nothing limits
-its length.
+stored or moved. A `Bytes` that an action stores has at most 64 bytes. A list that an action stores can
+only have simple elements, such as `Key`. Nothing limits the length of a list or the size of a number,
+and a state that is too large can't be used any more.
 
 ## Journeys
 

@@ -57,9 +57,10 @@ later improved, so only the second still tells how it does on contracts it has n
 
 ## Missing, most important first
 
-1. Two adversaries broke the compiler, in twelve ways and then in more than twenty. All are fixed, and
-   what guards each is in [decisions](docs/decisions.md#what-an-adversary-found). The second one found
-   more than the first, so there is no sign yet that this list is complete.
+1. Three adversaries broke the compiler, in twelve ways, then in more than twenty, then in more than
+   twenty again. All are fixed, and what guards each is in
+   [decisions](docs/decisions.md#what-an-adversary-found). There is no sign yet that this list is
+   complete.
 2. The Aiken versions have some of the same holes until they follow, and `verify` says where.
 3. Regulated tokens follow our own roster, not CIP-113.
 4. Compiling the largest contract takes 6 seconds. Checking its promises takes 0.3.
