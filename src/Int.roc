@@ -63,9 +63,6 @@ Int := [Small(I128), Big({ neg : Bool, mag : List(U32) })].{
     is_lte : Int, Int -> Bool
     is_lte = |a, b| Int.compare(a, b) != GT
 
-    is_gt : Int, Int -> Bool
-    is_gt = |a, b| Int.compare(a, b) == GT
-
     is_gte : Int, Int -> Bool
     is_gte = |a, b| Int.compare(a, b) != LT
 

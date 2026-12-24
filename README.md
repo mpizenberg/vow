@@ -45,15 +45,22 @@ roc build src/main.roc --specialize=no --output=vow
   tokens. Loans have no compounding, no penalty and one kind of collateral. Aftermarket sells one item
   at a time.
 
-- Crowdfunding, dutch, gifts and subscription were held out: written once the compiler was finished,
-  and never used to tune it. Three compiled at once. Gifts showed that an amount could have two names
-  in a new state, which made a script check it twice. This is fixed for all protocols.
+Two groups of protocols were held out, each written against a compiler that was finished at the time:
+
+- Crowdfunding, dutch, gifts and subscription. Three compiled at once. Gifts showed that an amount could
+  have two names in a new state, so that a script checked it twice.
+- Bond, bounty and fund. Bond worked at once. Fund had two true promises that weren't proved, because
+  amounts were eliminated in a poor order, and a mistake in it was ignored instead of reported.
+
+What they showed is fixed for all protocols. The first group's fees were watched when the optimizer
+later improved, so only the second still tells how it does on contracts it has never seen.
 
 ## Missing, most important first
 
-1. Eight protocols have no Aiken version to compare with: account, insurance, lending, regulated, and
-   the four held-out ones.
-2. Elements of a list are not checked against their type: a menu can offer a price with a denominator
-   of zero. Only whoever wrote the menu is harmed.
-3. Regulated tokens follow our own roster, not CIP-113.
-4. Two states that turn into each other can't be compiled.
+1. Regulated tokens follow our own roster, not CIP-113.
+2. Two states that turn into each other can't be compiled, because each script would contain the hash
+   of the other. The smallest example is a subscription that can be paused and resumed. A field that
+   says whether it is paused does the same.
+3. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.
+4. Elements of a list are not checked against their type: a menu can offer a price with a denominator
+   of zero. No proof relies on them, and only whoever wrote the menu is harmed.

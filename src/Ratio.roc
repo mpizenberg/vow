@@ -11,9 +11,6 @@ Ratio := { num : Poly, den : Poly }.{
     of : Poly -> Ratio
     of = |p| { num: p, den: Poly.of(1) }
 
-    zero : Ratio
-    zero = Ratio.of(Poly.zero)
-
     named : Str -> Ratio
     named = |name| Ratio.of(Poly.named(name))
 
