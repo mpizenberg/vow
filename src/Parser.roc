@@ -192,7 +192,7 @@ state : Cursor, Syntax.Pos -> Try(Syntax.State, Syntax.Error)
 state = |c, at| {
     (name, c1) = name_token(c, "the state's name")?
     (parts, c2) = if peek(c1) == "(" { fields(c1)? } else { ([], c1) }
-    var $s = { name, fields: parts, holds: [], staked: Err(Nobody), invariants: [], at }
+    var $s = { name, fields: parts, holds: [], staked: Err(Nobody), of: Err(Free), invariants: [], at }
     var $c = c2
     while token($c).kind != End {
         clause = if peek($c) == "," { skip($c) } else { $c }
@@ -200,6 +200,11 @@ state = |c, at| {
             "holds" => {
                 (items, end) = clause_list(skip(clause))?
                 $s = { ..$s, holds: items }
+                $c = end
+            }
+            "of" => {
+                (whole, end) = name_token(skip(clause), "a state")?
+                $s = { ..$s, of: Ok(whole) }
                 $c = end
             }
             "staked" => {
@@ -213,7 +218,7 @@ state = |c, at| {
                 $s = { ..$s, invariants: items }
                 $c = end
             }
-            _ => return fail(clause, "I expected `holds`, `staked by` or `where` here.")
+            _ => return fail(clause, "I expected `of`, `holds`, `staked by` or `where` here.")
         }
     }
     Ok($s)
@@ -552,10 +557,11 @@ use = |c| {
     (what, c3) = if verb == "creates" { name_token(c2, "a state")? } else { (verb, c2) }
     (args, c4) = if peek(c3) == "(" { parenthesized(c3, literal)? } else { ([], c3) }
     (holding, c5) = if peek(c4) == "holding" { separated_by(skip(c4), "and", literal)? } else { ([], c4) }
-    (on, c6) = label(c5, "on")?
+    (on, c9) = label(c5, "on")?
+    (beside, c6) = label(c9, "with")?
     (facts, c8) = if peek(c6) == "given" { separated_by(skip(c6), "and", literal)? } else { ([], c6) }
     (new, c7) = label(c8, "as")?
-    Ok(({ who, what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, facts, on, label: new }, c7))
+    Ok(({ who, what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, facts, on, beside, label: new }, c7))
 }
 
 label : Cursor, Str -> Got(Try(Str, [NoLabel]))
@@ -577,7 +583,7 @@ literal = |c| if peek(c) == "[" {
 } else if token(c).kind == Number {
     (n, c1) = number_token(c)?
     (d, c2) = if peek(c1) == "/" { number_token(skip(c1))? } else { (Int.one, c1) }
-    if token(c2).kind == Word and !["on", "as", "and", "given"].contains(peek(c2)) {
+    if token(c2).kind == Word and !["on", "as", "and", "given", "with"].contains(peek(c2)) {
         Ok((Syntax.Literal.Worth(n, d, peek(c2)), skip(c2)))
     } else {
         Ok((if d == Int.one { Syntax.Literal.Count(n) } else { Syntax.Literal.Part(n, d) }, c2))
@@ -608,6 +614,6 @@ expect {
 }
 
 expect match Parser.parse("protocol P\nstate S holds a b") {
-    Err(e) => e == { at: { line: 2, col: 17 }, message: "I expected `holds`, `staked by` or `where` here." }
+    Err(e) => e == { at: { line: 2, col: 17 }, message: "I expected `of`, `holds`, `staked by` or `where` here." }
     Ok(_) => Bool.False
 }

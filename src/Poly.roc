@@ -165,16 +165,26 @@ Poly := { terms : List({ vars : List(Str), factor : Int }) }.{
         }
     }
 
-    ## Divides by the numbers and the natural quantities that all terms share. If the result is
-    ## not negative, neither is the original.
-    simplest : Poly, (Str -> Bool) -> Poly
-    simplest = |p, natural| {
+    ## Divides by the number that all terms share, and by those of the given factors that divide
+    ## it. If these are positive, the result is negative exactly when the original is.
+    simplest : Poly, List(Poly) -> Poly
+    simplest = |p, dividers| {
         small = Poly.reduced(p)
-        shared = Poly.vars(small).find_first(|v| natural(v) and small.terms.all(|t| t.vars.contains(v)))
-        match shared {
-            Err(_) => small
-            Ok(v) => Poly.simplest(Poly.divide(small, Poly.named(v)) ?? small, natural)
+        if small.terms.is_empty() {
+            return small
         }
+        smaller = dividers.fold(Err(Inexact), |found, f| if found.is_ok() { found } else { Poly.divide(small, f) })
+        match smaller {
+            Err(_) => small
+            Ok(q) => Poly.simplest(q, dividers)
+        }
+    }
+
+    ## The variables that all terms share, and what is left without them if that is not a number.
+    factors : Poly -> List(Poly)
+    factors = |p| match Poly.vars(p).find_first(|v| p.terms.all(|t| t.vars.contains(v))) {
+        Ok(v) => [Poly.named(v)].concat(Poly.factors(Poly.divide(p, Poly.named(v)) ?? Poly.of(1)))
+        Err(_) => if Poly.vars(p).is_empty() { [] } else { [Poly.reduced(p)] }
     }
 
     evaluate : Poly, (Str -> Try(Int, err)) -> Try(Int, err)

@@ -50,6 +50,8 @@ Syntax :: [].{
         fields : List(Syntax.Param),
         holds : List(Syntax.Exp),
         staked : Try(Str, [Nobody]),
+        # The state whose actions create and end states of this kind.
+        of : Try(Str, [Free]),
         invariants : List(Syntax.Exp),
         at : Syntax.Pos,
     }
@@ -128,6 +130,7 @@ Syntax :: [].{
         # What outside sources publish, for each `given` of the action.
         facts : List(Syntax.Literal),
         on : Try(Str, [NoLabel]),
+        beside : Try(Str, [NoLabel]),
         label : Try(Str, [NoLabel]),
     }
 

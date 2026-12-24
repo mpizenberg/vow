@@ -83,7 +83,8 @@ Model :: [].{
 
     Move : { asset : Model.Asset, into : Bool, amount : Ratio, round : Model.Rounding }
 
-    Payment : { to : Expr, asset : Model.Asset, amount : Ratio, round : Model.Rounding }
+    # `made` is the state that the payment creates, if any.
+    Payment : { to : Expr, asset : Model.Asset, amount : Ratio, round : Model.Rounding, made : Try(Model.Creation, [Nothing]) }
 
     # One piece of the datum of a new state. Numbers go by the name the new state gives them.
     Slot : [Stored(Expr), Computed(Str, Poly)]
@@ -98,6 +99,7 @@ Model :: [].{
         holds : List(Model.Move),
         stake : Expr,
         claim : Try(Str, [NoClaim]),
+        of : Try(Str, [Free]),
     }
 
     Next : [
@@ -124,6 +126,8 @@ Model :: [].{
         payments : List(Model.Payment),
         next : Model.Next,
         creates : List(Model.Creation),
+        # The kind of the state that ends here beside the one the action is about.
+        side : Try(Str, [NoSide]),
         reads : List(Model.Read),
     }
 
@@ -133,6 +137,11 @@ Model :: [].{
         # Assets whose amounts matter, by label.
         holds : List({ label : Str, asset : Model.Asset }),
         claim : Try(Str, [NoClaim]),
+        # The kind whose actions create and end this one. Both share a script.
+        of : Try(Str, [Free]),
+        # The token that proves which states belong to one of this kind. It holds those it has not
+        # given out.
+        seal : Try(Model.Asset, [NoSeal]),
         # The staking part of the state's address, as read from its fields.
         stake : Expr,
         # The field that the address stores instead of the datum.
@@ -145,6 +154,7 @@ Model :: [].{
         name : Str,
         params : List(Syntax.Param),
         param_reads : List(Model.Read),
+        param_facts : List(Model.Fact),
         kinds : List(Model.Kind),
         deals : List(Model.Deal),
     }

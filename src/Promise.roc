@@ -38,8 +38,8 @@ Promise :: [].{
 error : Syntax.Pos, Str -> Try(_, Syntax.Error)
 error = |at, message| Err({ at, message })
 
-subject : Model.Protocol, Syntax.Exp, Syntax.Pos -> Try(Model.Kind, Syntax.Error)
-subject = |protocol, e, at| match Elab.subject(protocol, e) {
+subject : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos -> Try(Model.Kind, Syntax.Error)
+subject = |source, protocol, e, at| match Elab.subject(source, protocol, e) {
     Ok(k) => Ok(k)
     Err(_) => error(at, "This promise should name a state or a claim, as in `pool.asset`.")
 }
@@ -103,7 +103,7 @@ ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, k
 # Every rule meets a goal about an amount, unless one of the named actions is part of it.
 steps : Syntax.Protocol, Model.Protocol, List(Str), Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
 steps = |source, protocol, excepted, e, at, goal| {
-    kind = subject(protocol, e, at)?
+    kind = subject(source, protocol, e, at)?
     before = ratio_of(source, protocol, kind, e)?
     rules = Tighten.spending(protocol, kind)?.drop_if(|r| r.actions.any(|a| excepted.contains(a)))
     Ok(first_broken(rules.map(|r| {
@@ -115,7 +115,7 @@ steps = |source, protocol, excepted, e, at, goal| {
 # True of every new state, and still true after every step that keeps the state.
 keeps : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
 keeps = |source, protocol, e, at| {
-    kind = subject(protocol, e, at)?
+    kind = subject(source, protocol, e, at)?
     facts = match Elab.in_promise(source, protocol, kind.name, [], e)? {
         Truth(fs) => fs
         _ => return error(at, "`keeps` needs a condition, such as `pool.asset >= Share.supply`.")
@@ -199,14 +199,16 @@ can = |source, protocol, who, name, args, conditions, at| {
         after = Rule.finals(kind, r).map(|x| {
             whole = used.nets.find_first(|n| kind.holds.any(|h| h.asset.key == n.key and Rule.quantity(kind, h.asset) == x.name))
             change = whole.map_ok(|n| n.amount) ?? (if Ok(x.name) == kind.claim.map_ok(|c| "${c}.supply") { Poly.negate(returned) } else { Poly.zero })
-            { name: x.name, value: Poly.plus(Poly.named(x.name), change) }
+            { name: x.name, value: stored(deal, x.name) ?? Poly.plus(Poly.named(x.name), change) }
         })
         settled = |p| concrete(Poly.replace(p, after.map(|x| { ..x, name: "final ${x.name}" })))
         known = Tighten.known(protocol, kind, { ..r, facts: [] })
         hypotheses = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
         checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
             Approved(_) => Bool.True
-            AtLeastZero(p) => Poly.vars(p).any(|v| v.starts_with("now."))
+            # Seals only prove that the states are genuine.
+            IsZero(p) => Poly.vars(p).any(|v| v.contains("seal of "))
+            AtLeastZero(p) => Poly.vars(p).any(|v| v.starts_with("now.") or v.contains("seal of "))
             _ => Bool.False
         })
         # A state can't hold less than nothing.
@@ -225,6 +227,16 @@ can = |source, protocol, who, name, args, conditions, at| {
         Proved => Ok(Proved)
         _ => Ok(first_broken(stays.map(|r| allows(r, [Poly.minus(left, Poly.of(1))])).concat(closes.map(|r| allows(r, [left, Poly.negate(left)])))))
     }
+}
+
+# The value that an action gives to a number in the datum of its state.
+stored : Model.Deal, Str -> Try(Poly, [Kept])
+stored = |deal, name| match deal.next {
+    Become(c) => c.slots.fold(Err(Kept), |found, s| match s {
+        Computed(n, value) if n == name => Ok(value)
+        _ => found
+    })
+    _ => Err(Kept)
 }
 
 is_closing : Rule.Rule -> Bool
