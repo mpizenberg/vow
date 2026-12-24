@@ -5,6 +5,7 @@
 # negative, then the goal is not negative either. Checking a proof only expands polynomials, so
 # trusting a proof means trusting `Proof.check` and not the search that found it.
 
+import Int
 import Poly
 
 Proof := [
@@ -20,7 +21,7 @@ Proof := [
     ## Whether `proof` shows that `goal` is at least zero when all hypotheses are.
     check : List(Poly), Poly, Proof -> Bool
     check = |hypotheses, goal, proof| match proof {
-        Evident => Poly.all_positive(shifted(hypotheses, goal))
+        Evident => Poly.all_positive(shifted(ones(hypotheses), goal))
         Absurd(p) => Proof.check(hypotheses.append(opposite(goal)), Poly.of(-1), p)
         Replace(r) => match (hypotheses.get(r.hypothesis), hypotheses.get(r.opposite)) {
             (Ok(h), Ok(o)) if Poly.is_zero(Poly.plus(h, o)) => match value_of(h, r.name) {
@@ -35,7 +36,7 @@ Proof := [
         Step(s) => match hypotheses.get(s.hypothesis) {
             Ok(h) => {
                 rest = Poly.minus(Poly.times(s.scale, goal), Poly.times(s.factor, h))
-                is_positive(hypotheses, s.scale)
+                is_positive(ones(hypotheses), s.scale)
                     and Proof.check(hypotheses, s.factor, s.factor_proof)
                     and Proof.check(hypotheses, rest, s.rest_proof)
             }
@@ -56,11 +57,12 @@ Proof := [
         }
         var $limit = 0
         while $limit <= depth {
-            match search(hypotheses, goal, $limit) {
+            match search(hypotheses, ones(hypotheses), goal, $limit) {
                 Ok(proof) => return Ok(proof)
                 Err(_) => {}
             }
-            match search(hypotheses.append(opposite(goal)), Poly.of(-1), $limit) {
+            absurd = hypotheses.append(opposite(goal))
+            match search(absurd, ones(absurd), Poly.of(-1), $limit) {
                 Ok(proof) => return Ok(Proof.Absurd(proof))
                 Err(_) => {}
             }
@@ -117,69 +119,97 @@ equality = |hypotheses| {
 opposite : Poly -> Poly
 opposite = |goal| Poly.minus(Poly.negate(goal), Poly.of(1))
 
-shifted : List(Poly), Poly -> Poly
-shifted = |hypotheses, p| {
-    at_least_one = |v| hypotheses.contains(Poly.minus(Poly.named(v), Poly.of(1)))
-    Poly.vars(p).keep_if(at_least_one).fold(p, |acc, v| Poly.substitute(acc, v, Poly.plus(Poly.named(v), Poly.of(1))))
-}
+# The quantities known to be at least one.
+ones : List(Poly) -> List(Str)
+ones = |hypotheses| hypotheses.join_map(|h| match h.terms {
+    [{ vars: [name], factor: a }, { vars: [], factor: b }] | [{ vars: [], factor: b }, { vars: [name], factor: a }] if a == Int.one and b == Int.of(-1) => [name]
+    _ => []
+})
 
-is_positive : List(Poly), Poly -> Bool
-is_positive = |hypotheses, p| {
-    q = shifted(hypotheses, p)
+shifted : List(Str), Poly -> Poly
+shifted = |large, p| Poly.vars(p).keep_if(|v| large.contains(v)).fold(p, |acc, v| Poly.substitute(acc, v, Poly.plus(Poly.named(v), Poly.of(1))))
+
+is_positive : List(Str), Poly -> Bool
+is_positive = |large, p| {
+    q = shifted(large, p)
     Poly.all_positive(q) and q.terms.any(|t| t.vars.is_empty())
 }
 
-search : List(Poly), Poly, U64 -> Try(Proof, [NotFound])
-search = |hypotheses, goal, depth| {
-    if Poly.all_positive(shifted(hypotheses, goal)) {
+search : List(Poly), List(Str), Poly, U64 -> Try(Proof, [NotFound])
+search = |hypotheses, large, goal, depth| {
+    if Poly.all_positive(shifted(large, goal)) {
         return Ok(Proof.Evident)
     }
     if depth == 0 or hopeless(goal) {
         return Err(NotFound)
     }
-    var $i = 0
-    for h in hypotheses {
-        for move in moves(goal, h) {
-            if is_positive(hypotheses, move.scale) {
-                rest = Poly.minus(Poly.times(move.scale, goal), Poly.times(move.factor, h))
-                found = match search(hypotheses, move.factor, depth - 1) {
-                    Ok(factor_proof) => match search(hypotheses, rest, depth - 1) {
-                        Ok(rest_proof) => Ok(Proof.Step({ scale: move.scale, factor: move.factor, hypothesis: $i, factor_proof, rest_proof }))
-                        Err(_) => Err(NotFound)
-                    }
-                    Err(_) => Err(NotFound)
-                }
-                match found {
-                    Ok(proof) => return Ok(proof)
-                    Err(_) => {}
-                }
+    for { move, hypothesis } in best_moves(hypotheses, large, goal) {
+        rest = Poly.minus(Poly.times(move.scale, goal), Poly.times(move.factor, hypotheses.get(hypothesis) ?? Poly.zero))
+        found = match search(hypotheses, large, move.factor, depth - 1) {
+            Ok(factor_proof) => match search(hypotheses, large, rest, depth - 1) {
+                Ok(rest_proof) => Ok(Proof.Step({ scale: move.scale, factor: move.factor, hypothesis, factor_proof, rest_proof }))
+                Err(_) => Err(NotFound)
             }
+            Err(_) => Err(NotFound)
         }
-        $i = $i + 1
+        match found {
+            Ok(proof) => return Ok(proof)
+            Err(_) => {}
+        }
     }
     Err(NotFound)
+}
+
+Move : { move : { scale : Poly, factor : Poly }, hypothesis : U64 }
+
+# A proof has to get rid of every negative term, in any order. So it is enough to try the ways to
+# get rid of one of them, and best to choose the one with the fewest.
+best_moves : List(Poly), List(Str), Poly -> List(Move)
+best_moves = |hypotheses, large, goal| {
+    if goal.terms.all(|t| t.vars.is_empty()) {
+        return hypotheses.map_with_index(|_, i| { move: { scale: Poly.of(1), factor: Poly.of(1) }, hypothesis: i })
+    }
+    ways = Poly.vars(goal).keep_if(|name| Poly.degree(goal, name) == 1).join_map(|name| {
+        in_goal = Poly.linear_in(goal, name).factor
+        hypotheses.map_with_index(|h, i| match cancel(in_goal, h, name) {
+            Ok(move) if is_positive(large, move.scale) => {
+                # What the goal gains when the hypothesis is used.
+                gains = h.terms.keep_if(|t| t.factor.is_negative()).join_map(|t| move.factor.terms.map(|f| f.vars.concat(t.vars)))
+                [{ name, gains, move, hypothesis: i }]
+            }
+            _ => []
+        }).join()
+    })
+    # A negative term goes with one of its quantities, or is outweighed by something larger.
+    choices = goal.terms.keep_if(|t| t.factor.is_negative()).map(|t| {
+        ways.keep_if(|w| t.vars.contains(w.name) or w.gains.any(|g| within(t.vars, g))).map(|w| { move: w.move, hypothesis: w.hypothesis })
+    })
+    choices.fold(Err(None), |best, c| match best {
+        Ok(b) if b.len() <= c.len() => best
+        _ => Ok(c)
+    }) ?? []
 }
 
 # Goals not worth the time: larger than any contract needs, or with nothing on the positive side.
 hopeless : Poly -> Bool
 hopeless = |p| p.terms.len() > 60 or (p.terms.len() > 0 and p != Poly.of(-1) and Poly.all_positive(Poly.negate(p)))
 
-# The ways to use a hypothesis that cancel one quantity from the goal.
-moves : Poly, Poly -> List({ scale : Poly, factor : Poly })
-moves = |goal, h| {
-    if goal.terms.all(|t| t.vars.is_empty()) {
-        return [{ scale: Poly.of(1), factor: Poly.of(1) }]
+within : List(Str), List(Str) -> Bool
+within = |some, all| some.all(|x| some.count_if(|y| y == x) <= all.count_if(|y| y == x))
+
+# The way to use a hypothesis that cancels a quantity from the goal, where it has a factor.
+cancel : Poly, Poly, Str -> Try({ scale : Poly, factor : Poly }, [Useless])
+cancel = |in_goal, h, name| {
+    if Poly.degree(h, name) != 1 {
+        return Err(Useless)
     }
-    Poly.vars(h).keep_if(|v| Poly.degree(h, v) == 1 and Poly.degree(goal, v) == 1).join_map(|v| {
-        in_goal = Poly.linear_in(goal, v).factor
-        in_h = Poly.linear_in(h, v).factor
-        (scale, factor) = if Poly.all_positive(in_h) { (in_h, in_goal) } else { (Poly.negate(in_h), Poly.negate(in_goal)) }
-        # A common factor of both would only make the proof larger.
-        match Poly.divide(factor, scale) {
-            Ok(q) => [{ scale: Poly.of(1), factor: q }]
-            Err(_) => if Poly.all_positive(scale) { [{ scale, factor }] } else { [] }
-        }
-    })
+    in_h = Poly.linear_in(h, name).factor
+    (scale, factor) = if Poly.all_positive(in_h) { (in_h, in_goal) } else { (Poly.negate(in_h), Poly.negate(in_goal)) }
+    # A common factor of both would only make the proof larger.
+    match Poly.divide(factor, scale) {
+        Ok(q) => Ok({ scale: Poly.of(1), factor: q })
+        Err(_) => if Poly.all_positive(scale) { Ok({ scale, factor }) } else { Err(Useless) }
+    }
 }
 
 v : Str -> Poly

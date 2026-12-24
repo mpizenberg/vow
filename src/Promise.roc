@@ -21,15 +21,15 @@ Promise :: [].{
         Broken(Str, List((Str, Int))),
     ]
 
-    judge : Syntax.Protocol, Model.Protocol -> Try(List({ name : Str, verdict : Promise.Verdict }), Syntax.Error)
-    judge = |source, protocol| source.promises.map_try(|p| {
+    judge : Syntax.Protocol, Tighten.Checked -> Try(List({ name : Str, verdict : Promise.Verdict }), Syntax.Error)
+    judge = |source, checked| source.promises.map_try(|p| {
         verdict = match p.claim {
             Assumes(text) => Assumed(text)
-            OnlyLower(names, e) => steps(source, protocol, names, e, p.at, |before, after| Model.Fact.AtLeastZero(Ratio.excess(after, before)))?
-            OnlyMove(names, e) => steps(source, protocol, names, e, p.at, |before, after| Model.Fact.IsZero(Ratio.excess(after, before)))?
-            Keeps(e) => keeps(source, protocol, e, p.at)?
-            NeverBoth(a, b) => never_both(protocol, a, b, p.at)?
-            Can(who, name, args, conditions) => can(source, protocol, who, name, args, conditions, p.at)?
+            OnlyLower(names, e) => steps(source, checked, names, e, p.at, |before, after| Model.Fact.AtLeastZero(Ratio.excess(after, before)))?
+            OnlyMove(names, e) => steps(source, checked, names, e, p.at, |before, after| Model.Fact.IsZero(Ratio.excess(after, before)))?
+            Keeps(e) => keeps(source, checked, e, p.at)?
+            NeverBoth(a, b) => never_both(checked, a, b, p.at)?
+            Can(who, name, args, conditions) => can(source, checked, who, name, args, conditions, p.at)?
         }
         Ok({ name: p.name, verdict })
     })
@@ -101,11 +101,11 @@ ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, k
 }
 
 # Every rule meets a goal about an amount, unless one of the named actions is part of it.
-steps : Syntax.Protocol, Model.Protocol, List(Str), Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
-steps = |source, protocol, excepted, e, at, goal| {
+steps : Syntax.Protocol, Tighten.Checked, List(Str), Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
+steps = |source, { protocol, spends, creates: _ }, excepted, e, at, goal| {
     kind = subject(source, protocol, e, at)?
     before = ratio_of(source, protocol, kind, e)?
-    rules = Tighten.spending(protocol, kind)?.drop_if(|r| r.actions.any(|a| excepted.contains(a)))
+    rules = spends.keep_if(|r| r.kind == kind.name).drop_if(|r| r.actions.any(|a| excepted.contains(a)))
     Ok(first_broken(rules.map(|r| {
         after = Ratio.map(before, |p| ending(kind, r, p))
         settle(r.name, Tighten.known(protocol, kind, r), [goal(before, after)])
@@ -113,8 +113,8 @@ steps = |source, protocol, excepted, e, at, goal| {
 }
 
 # True of every new state, and still true after every step that keeps the state.
-keeps : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
-keeps = |source, protocol, e, at| {
+keeps : Syntax.Protocol, Tighten.Checked, Syntax.Exp, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+keeps = |source, { protocol, spends, creates }, e, at| {
     kind = subject(source, protocol, e, at)?
     facts = match Elab.in_promise(source, protocol, kind.name, [], e)? {
         Truth(fs) => fs
@@ -123,8 +123,8 @@ keeps = |source, protocol, e, at| {
     if kind.claim.is_err() {
         return error(at, "Nothing checks a new `${kind.name}`, because it has no claim. A promise about it can't start being true.")
     }
-    new = Tighten.creating(protocol, kind)?.map(|r| settle(r.name, Tighten.known(protocol, kind, r), facts))
-    old = Tighten.spending(protocol, kind)?.keep_if(|r| match r.next {
+    new = creates.keep_if(|r| r.kind == kind.name).map(|r| settle(r.name, Tighten.known(protocol, kind, r), facts))
+    old = spends.keep_if(|r| r.kind == kind.name and match r.next {
         Stays => Bool.True
         Turns(c) => c.kind == kind.name
         _ => Bool.False
@@ -135,13 +135,12 @@ keeps = |source, protocol, e, at| {
     Ok(first_broken(new.concat(old)))
 }
 
-never_both : Model.Protocol, Str, Str, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
-never_both = |protocol, a, b, at| {
+never_both : Tighten.Checked, Str, Str, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+never_both = |{ protocol, spends, creates: _ }, a, b, at| {
     rules_with = |name| {
         deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
         kind = protocol.kinds.find_first(|k| Ok(k.name) == deal.state) ? |_| { at, message: "`${name}` doesn't act on a state." }
-        rules = Tighten.spending(protocol, kind)?
-        Ok({ kind, rules: rules.keep_if(|r| r.actions.contains(name)) })
+        Ok({ kind, rules: spends.keep_if(|r| r.actions.contains(name)) })
     }
     x = rules_with(a)?
     y = rules_with(b)?
@@ -159,8 +158,8 @@ never_both = |protocol, a, b, at| {
 
 # A person who uses one action alone, with amounts rounded as the source says, meets every check
 # of the script. What is left to them is their own approval and the action's own time window.
-can : Syntax.Protocol, Model.Protocol, Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp), Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
-can = |source, protocol, who, name, args, conditions, at| {
+can : Syntax.Protocol, Tighten.Checked, Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp), Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at| {
     deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
     kind = protocol.kinds.find_first(|k| Ok(k.name) == deal.state) ? |_| { at, message: "`${name}` doesn't act on a state." }
     if args.len() != deal.params.len() {
@@ -191,7 +190,7 @@ can = |source, protocol, who, name, args, conditions, at| {
     positive = deal.params.map(|p| Poly.minus(Poly.named(p), Poly.of(1)))
     supply = kind.claim.map_ok(|c| Poly.named("${c}.supply")) ?? Poly.zero
     returned = used.nets.find_first(|n| Ok(n.key) == kind.claim).map_ok(|n| n.amount) ?? Poly.zero
-    rules = Tighten.spending(protocol, kind)?.keep_if(|r| r.actions.contains(name))
+    rules = spends.keep_if(|r| r.actions.contains(name))
     # Nobody can return more claims than exist.
     left = Poly.minus(supply, returned)
     allows = |r, claims| {

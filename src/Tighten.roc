@@ -9,17 +9,16 @@ import Rule
 import Syntax
 
 Tighten :: [].{
-    ## Facts that hold in every state of a kind: those the source states, amounts that something is
-    ## divided by, and what the types of its fields promise.
-    invariants : Model.Protocol, Model.Kind -> List(Model.Fact)
-    invariants = |protocol, kind| {
-        stored = kind.holds.map(|h| Rule.quantity(kind, h.asset)).concat(kind.reads.map(|x| x.name))
-        divisors = protocol.deals.keep_if(|d| d.state == Ok(kind.name) or d.side == Ok(kind.name)).join_map(|d| {
-            Rule.divisors(d).map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).keep_if(|f| {
-                Tighten.hypotheses([f]).join_map(Poly.vars).all(|v| stored.contains(v)) and !Tighten.follows(implied(kind, d), f)
-            })
-        })
-        unique(kind.invariants.concat(divisors))
+    # A protocol whose kinds list everything that holds in their states, with every way to spend
+    # and to create one.
+    Checked : { protocol : Model.Protocol, spends : List(Rule.Rule), creates : List(Rule.Rule) }
+
+    checked : Model.Protocol -> Try(Tighten.Checked, Syntax.Error)
+    checked = |declared| {
+        full = { ..declared, kinds: declared.kinds.map(|k| { ..k, invariants: invariants(declared, k) }) }
+        spends = full.kinds.map_try(|k| spending(full, k))?.join()
+        creates = full.kinds.map_try(|k| creating(full, k))?.join()
+        Ok({ protocol: full, spends, creates })
     }
 
     ## What is known about the numbers a rule meets. The state it spends is well formed. A new state
@@ -28,7 +27,7 @@ Tighten :: [].{
     known = |protocol, kind, r| {
         inherited = match r.next {
             Appears(_) => []
-            _ => Tighten.invariants(protocol, kind).concat(beside(protocol, r)).map(|f| during(f, Poly.minus(Poly.named("now.until"), Poly.of(1))))
+            _ => kind.invariants.concat(beside(protocol, r)).map(|f| during(f, Poly.minus(Poly.named("now.until"), Poly.of(1))))
         }
         facts = r.facts.concat(inherited).concat(protocol.param_facts)
         polys = Tighten.hypotheses(facts).map(|p| Rule.through_finals(kind, r, p))
@@ -51,29 +50,45 @@ Tighten :: [].{
         simple = Poly.simplest(p, Poly.vars(p).map(Poly.named))
         proved(simple) or (simple != p and proved(p))
     })
+}
 
-    spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
-    spending = |protocol, kind| {
-        rules = Rule.spending(protocol, kind)?.map_try(|r| {
-            kept = after(protocol, kind, r)
-            missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
-            match missing.find_first(|f| Tighten.hypotheses([f]).any(|p| Poly.vars(p).any(is_total))) {
-                # No transaction shows all states, so no script can check their sum.
-                Ok(f) => {
-                    at = protocol.deals.find_first(|d| r.actions.contains(d.action)).map_ok(|d| d.at) ?? { line: 1, col: 1 }
-                    Err({ at, message: "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f)}." })
-                }
-                Err(_) => Ok(lean(protocol, kind, { ..r, facts: r.facts.concat(missing) }))
+# Facts that hold in every state of a kind: those the source and its types state, and that nothing
+# is divided by zero.
+invariants : Model.Protocol, Model.Kind -> List(Model.Fact)
+invariants = |protocol, kind| {
+    stored = kind.holds.map(|h| Rule.quantity(kind, h.asset)).concat(kind.reads.map(|x| x.name))
+    # An action that is absent has amounts of zero.
+    none = protocol.deals.join_map(|x| x.params).join_map(|n| [n, "total ${n}"]).map(|name| { name, value: Poly.zero })
+    divisors = protocol.deals.keep_if(|d| d.state == Ok(kind.name) or d.side == Ok(kind.name)).join_map(|d| {
+        parts = Rule.divisors(d).map(|p| Poly.replace(p, none)).join_map(Poly.factors)
+        parts.map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).keep_if(|f| {
+            Tighten.hypotheses([f]).join_map(Poly.vars).all(|v| stored.contains(v)) and !Tighten.follows(implied(kind, d), f)
+        })
+    })
+    unique(kind.invariants.concat(divisors))
+}
+
+spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
+spending = |protocol, kind| {
+    rules = Rule.spending(protocol, kind)?.map_try(|r| {
+        kept = after(protocol, kind, r)
+        missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
+        match missing.find_first(|f| Tighten.hypotheses([f]).any(|p| Poly.vars(p).any(is_total))) {
+            # No transaction shows all states, so no script can check their sum.
+            Ok(f) => {
+                at = protocol.deals.find_first(|d| r.actions.contains(d.action)).map_ok(|d| d.at) ?? { line: 1, col: 1 }
+                Err({ at, message: "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f)}." })
             }
-        })?
-        Ok(merged(kind, rules))
-    }
+            Err(_) => Ok(lean(protocol, kind, { ..r, facts: r.facts.concat(missing) }))
+        }
+    })?
+    Ok(merged(kind, rules))
+}
 
-    creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
-    creating = |protocol, kind| {
-        rules = Rule.creating(protocol, kind)?
-        Ok(rules.map(|r| lean(protocol, kind, { ..r, facts: unique(r.facts.concat(Tighten.invariants(protocol, kind)).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) })))
-    }
+creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
+creating = |protocol, kind| {
+    rules = Rule.creating(protocol, kind)?
+    Ok(rules.map(|r| lean(protocol, kind, { ..r, facts: unique(r.facts.concat(kind.invariants).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) })))
 }
 
 # Proofs take the numbers in a datum to be at least zero.
@@ -101,7 +116,7 @@ beside = |protocol, r| {
     match protocol.kinds.find_first(|k| Ok(k.name) == member) {
         Ok(k) => {
             parts = natural(k).join_map(|f| Tighten.hypotheses([f])).map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.replace(p, Poly.vars(p).map(|v| { name: v, value: Poly.named("total ${v}") })), p)))
-            Tighten.invariants(protocol, k).concat(parts)
+            k.invariants.concat(parts)
         }
         Err(_) => []
     }
@@ -117,7 +132,7 @@ new_beside = |protocol, kind, r| r.payments.map_with_index(|p, i| (p, i)).join_m
                 Computed(name, value) => [{ name, value: Rule.through_finals(kind, r, value) }]
                 Stored(_) => []
             })
-            unique(Tighten.invariants(protocol, k).concat(natural(k))).map(|f| Model.Fact.map(f, |q| Poly.replace(q, amounts.concat(numbers))))
+            unique(k.invariants.concat(natural(k))).map(|f| Model.Fact.map(f, |q| Poly.replace(q, amounts.concat(numbers))))
         }
         Err(_) => []
     }
@@ -139,10 +154,10 @@ after : Model.Protocol, Model.Kind, Rule.Rule -> List(Model.Fact)
 after = |protocol, kind, r| {
     stated = |facts, values| facts.map(|f| Model.Fact.map(f, |p| Poly.replace(p, values)))
     next = match r.next {
-        Stays => stated(Tighten.invariants(protocol, kind), Rule.finals(kind, r))
-        Turns(c) if c.kind == kind.name => stated(unique(Tighten.invariants(protocol, kind).concat(natural(kind))), Rule.finals(kind, r))
+        Stays => stated(kind.invariants, Rule.finals(kind, r))
+        Turns(c) if c.kind == kind.name => stated(unique(kind.invariants.concat(natural(kind))), Rule.finals(kind, r))
         Turns(c) if c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
-            Ok(k) => stated(unique(Tighten.invariants(protocol, k).concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, none_yet))
+            Ok(k) => stated(unique(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, none_yet))
             Err(_) => []
         }
         _ => []

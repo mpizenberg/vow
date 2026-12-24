@@ -35,14 +35,15 @@ Lower :: [].{
 
     ## Compiles every kind of state. Those that belong to another one share its script. Parameters
     ## are given as the slots they would take in a datum.
-    scripts : Model.Protocol, List(Data) -> Try(List(Lower.Script), Syntax.Error)
-    scripts = |protocol, params| {
+    scripts : Tighten.Checked, List(Data) -> Try(List(Lower.Script), Syntax.Error)
+    scripts = |checked, params| {
+        protocol = checked.protocol
         var $done = []
         var $left = protocol.kinds.keep_if(|k| k.of.is_err()).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.of == Ok(k.name))))
         while !$left.is_empty() {
             match $left.find_first_index(|group| needs(protocol, group).all(|n| $done.any(|s| s.kind.name == n))) {
                 Ok(i) => {
-                    built = script(protocol, params, $done, $left.get(i) ?? [])?
+                    built = script(checked, params, $done, $left.get(i) ?? [])?
                     $done = $done.concat(built)
                     $left = $left.drop_at(i)
                 }
@@ -201,12 +202,12 @@ needs = |protocol, group| {
 }
 
 # A script for a kind of state and those that belong to it.
-script : Model.Protocol, List(Data), List(Lower.Script), List(Model.Kind) -> Try(List(Lower.Script), Syntax.Error)
-script = |protocol, params, done, group| {
+script : Tighten.Checked, List(Data), List(Lower.Script), List(Model.Kind) -> Try(List(Lower.Script), Syntax.Error)
+script = |checked, params, done, group| {
     whole = group.first() ? |_| { at: { line: 1, col: 1 }, message: "no state" }
-    rules = group.map_try(|k| Tighten.spending(protocol, k).map_ok(|rs| rs.map(|r| (k, r))))?.join()
-    mints = if whole.claim.is_ok() { Tighten.creating(protocol, whole)? } else { [] }
-    param_reads = protocol.param_reads
+    rules = group.join_map(|k| checked.spends.keep_if(|r| r.kind == k.name).map(|r| (k, r)))
+    mints = if whole.claim.is_ok() { checked.creates.keep_if(|r| r.kind == whole.name) } else { [] }
+    param_reads = checked.protocol.param_reads
     lowered = |list| list.map(|(k, r)| part(Expr.map(spending(k, param_reads, r), expand(params, done, group, k, r, Bool.False)), r))
     (joint, single) = (rules.keep_if(|(_, r)| r.side.is_ok()), rules.drop_if(|(_, r)| r.side.is_ok()))
     # What ends beside its whole only checks that the script of the whole looks after it.

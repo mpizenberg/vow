@@ -91,7 +91,7 @@ played! = |file, story, blueprint, show| {
         protocol = in_source(Elab.protocol(syntax))?
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
-        compiled = in_source(Lower.scripts(protocol, params))?
+        compiled = in_source(Lower.scripts(in_source(Tighten.checked(protocol))?, params))?
         scripts = blueprint.fold(compiled, |all, text| all.fold([], |before, s| before.append(replaced(s, stem(file), text, params, before))))
         done = in_story(Play.play(syntax, protocol, params, scripts, journey))?
         Ok(show(params, scripts, done))
@@ -102,7 +102,7 @@ played! = |file, story, blueprint, show| {
 check : Str -> Try(Str, Syntax.Error)
 check = |source| {
     syntax = Parser.parse(source)?
-    verdicts = Promise.judge(syntax, Elab.protocol(syntax)?)?
+    verdicts = Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?)?
     Ok(verdicts.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
         Assumed(text) => "${v.name}: assumed, ${text}"
@@ -115,13 +115,8 @@ check = |source| {
 
 rules : Str -> Try(Str, Syntax.Error)
 rules = |source| {
-    protocol = Elab.protocol(Parser.parse(source)?)?
-    all = protocol.kinds.map_try(|k| {
-        spent = Tighten.spending(protocol, k)?
-        made = Tighten.creating(protocol, k)?
-        Ok(spent.concat(made))
-    })?
-    Ok(all.join().map(show_rule)->Str.join_with("\n\n"))
+    checked = Tighten.checked(Elab.protocol(Parser.parse(source)?)?)?
+    Ok(checked.spends.concat(checked.creates).map(show_rule)->Str.join_with("\n\n"))
 }
 
 # Scripts with the redeemers they take.
