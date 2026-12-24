@@ -91,7 +91,7 @@ ending = |kind, r, p| {
         Ends(_) => kind.holds.map(|h| { name: Rule.quantity(kind, h.asset), value: Poly.zero })
         _ => []
     }
-    Rule.finals(kind, r).drop_if(|x| gone.any(|g| g.name == x.name)).concat(gone).fold(p, |acc, x| Poly.substitute(acc, x.name, x.value))
+    Poly.replace(p, gone.concat(Rule.finals(kind, r)))
 }
 
 ratio_of : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp -> Try(Ratio, Syntax.Error)
@@ -194,23 +194,16 @@ can = |source, protocol, who, name, args, conditions, at| {
     supply = kind.claim.map_ok(|c| Poly.named("${c}.supply")) ?? Poly.zero
     returned = used.nets.find_first(|n| Ok(n.key) == kind.claim).map_ok(|n| n.amount) ?? Poly.zero
     rules = Tighten.spending(protocol, kind)?.keep_if(|r| r.actions.contains(name))
-    verdicts = rules.map(|r| {
-        # Nobody can return more claims than exist. Returning all of them is a rule of its own.
-        left = Poly.minus(supply, returned)
-        claims = match r.next {
-            _ if returned.is_zero() => []
-            Closes(_) => [left, Poly.negate(left)]
-            _ => [Poly.minus(left, Poly.of(1))]
-        }
-        concrete = |p| used.paid.fold(used.nets.fold(p, |acc, n| {
-            Poly.substitute(acc, Rule.net(n.key), n.amount)
-        }), |acc, q| Poly.substitute(acc, q.name, q.amount))
+    # Nobody can return more claims than exist.
+    left = Poly.minus(supply, returned)
+    allows = |r, claims| {
+        concrete = |p| Poly.replace(p, used.nets.map(|n| { name: Rule.net(n.key), value: n.amount }).concat(used.paid))
         after = Rule.finals(kind, r).map(|x| {
             whole = used.nets.find_first(|n| kind.holds.any(|h| h.asset.key == n.key and Rule.quantity(kind, h.asset) == x.name))
             change = whole.map_ok(|n| n.amount) ?? (if Ok(x.name) == kind.claim.map_ok(|c| "${c}.supply") { Poly.negate(returned) } else { Poly.zero })
             { name: x.name, value: Poly.plus(Poly.named(x.name), change) }
         })
-        settled = |p| concrete(after.fold(p, |acc, x| Poly.substitute(acc, "final ${x.name}", x.value)))
+        settled = |p| concrete(Poly.replace(p, after.map(|x| { ..x, name: "final ${x.name}" })))
         known = Tighten.known(protocol, kind, { ..r, facts: [] })
         hypotheses = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
         checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
@@ -224,13 +217,27 @@ can = |source, protocol, who, name, args, conditions, at| {
             _ => []
         }
         settle(r.name, hypotheses, checks.concat(holds))
-    })
-    Ok(first_broken(verdicts))
+    }
+    (closes, stays) = (rules.keep_if(is_closing), rules.drop_if(is_closing))
+    if returned.is_zero() or closes.is_empty() {
+        return Ok(first_broken(stays.map(|r| allows(r, []))))
+    }
+    # Where returning the last claims needs a rule of its own, both together must cover everyone.
+    match first_broken(stays.map(|r| allows(r, [left]))) {
+        Proved => Ok(Proved)
+        _ => Ok(first_broken(stays.map(|r| allows(r, [Poly.minus(left, Poly.of(1))])).concat(closes.map(|r| allows(r, [left, Poly.negate(left)])))))
+    }
+}
+
+is_closing : Rule.Rule -> Bool
+is_closing = |r| match r.next {
+    Closes(_) => Bool.True
+    _ => Bool.False
 }
 
 Used : {
     nets : List({ key : Str, amount : Poly }),
-    paid : List({ name : Str, amount : Poly }),
+    paid : List({ name : Str, value : Poly }),
     # What rounding says about each quotient.
     rounding : List(Poly),
 }
@@ -270,8 +277,8 @@ amounts = |deal| {
         k = $receivers.find_first_index(|t| t == p.to) ?? 0
         name = Rule.paid(k, p.asset)
         $paid = match $paid.find_first_index(|q| q.name == name) {
-            Ok(j) => $paid.update(j, |q| { ..q, amount: Poly.plus(q.amount, got.amount) }) ?? $paid
-            Err(_) => $paid.append({ name, amount: got.amount })
+            Ok(j) => $paid.update(j, |q| { ..q, value: Poly.plus(q.value, got.amount) }) ?? $paid
+            Err(_) => $paid.append({ name, value: got.amount })
         }
         $rounding = $rounding.concat(got.facts)
     }

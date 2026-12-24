@@ -121,6 +121,17 @@ Poly := { terms : List({ vars : List(Str), factor : Int }) }.{
         _ => Err(Inexact)
     }
 
+    ## Substitutes several variables at once: values may mention the variables they replace.
+    replace : Poly, List({ name : Str, value : Poly }) -> Poly
+    replace = |a, all| {
+        if !all.any(|x| Poly.mentions(a, x.name)) {
+            return a
+        }
+        a.terms.fold(Poly.zero, |sum, t| Poly.plus(sum, t.vars.fold({ terms: [{ vars: [], factor: t.factor }] }, |product, v| {
+            Poly.times(product, all.find_first(|x| x.name == v).map_ok(|x| x.value) ?? Poly.named(v))
+        })))
+    }
+
     substitute : Poly, Str, Poly -> Poly
     substitute = |a, name, value| {
         if !Poly.mentions(a, name) {
@@ -231,6 +242,7 @@ py : Poly
 py = Poly.named("y")
 
 expect Poly.times(Poly.plus(px, py), Poly.minus(px, py)) == Poly.minus(Poly.times(px, px), Poly.times(py, py))
+expect Poly.replace(px, [{ name: "x", value: py }, { name: "y", value: px }]) == py
 expect Poly.substitute(Poly.times(px, px), "x", Poly.plus(py, Poly.of(1))).to_str() == "1 + 2 * y + y * y"
 expect Poly.linear_in(Poly.plus(Poly.times(px, py), Poly.of(3)), "x") == { factor: py, rest: Poly.of(3) }
 expect Poly.reduced(Poly.plus(Poly.scale(px, Int.of(6)), Poly.of(-9))).to_str() == "-3 + 2 * x"

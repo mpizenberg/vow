@@ -13,11 +13,11 @@ Tighten :: [].{
     ## divided by, and what the types of its fields promise.
     invariants : Model.Protocol, Model.Kind -> List(Model.Fact)
     invariants = |protocol, kind| {
-        amounts = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| {
-            d.moves.map(|m| m.amount.den).concat(d.payments.map(|p| p.amount.den))
-        })
         stored = kind.holds.map(|h| Rule.quantity(kind, h.asset)).concat(kind.reads.map(|x| x.name))
-        divisors = amounts.join_map(Poly.vars).keep_if(|v| stored.contains(v))
+        divisors = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| {
+            amounts = d.moves.map(|m| m.amount.den).concat(d.payments.map(|p| p.amount.den)).join_map(Poly.vars)
+            amounts.keep_if(|v| stored.contains(v) and !Tighten.follows(implied(kind, d), Model.Fact.AtLeastZero(at_least_one(v))))
+        })
         unique(kind.invariants.concat(divisors.map(|v| Model.Fact.AtLeastZero(at_least_one(v)))).concat(typed(kind.fields, "${Model.variable(kind.name)}.")))
     }
 
@@ -42,11 +42,13 @@ Tighten :: [].{
     ## Whether a proof that a fact follows was found and checked. Only facts about numbers have one.
     follows : List(Poly), Model.Fact -> Bool
     follows = |hyps, f| numeric(f).is_ok() and Tighten.hypotheses([f]).all(|p| {
-        goal = Poly.simplest(p, |_| Bool.True)
-        match Proof.find(hyps, goal, 4) {
+        proved = |goal| match Proof.find(hyps, goal, 4) {
             Ok(proof) => Proof.check(hyps, goal, proof)
             Err(_) => Bool.False
         }
+        # Without its common factors a goal is easier to prove, but false where a factor is zero.
+        simple = Poly.simplest(p, |_| Bool.True)
+        proved(simple) or (simple != p and proved(p))
     })
 
     spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
@@ -75,11 +77,12 @@ natural = |kind| kind.reads.map(|x| x.name)
 # What must hold for the state that a rule leads to, unless its own policy checks it.
 after : Model.Protocol, Model.Kind, Rule.Rule -> List(Model.Fact)
 after = |protocol, kind, r| {
-    stated = |facts, values| facts.map(|f| Model.Fact.map(f, |p| values.fold(p, |acc, x| Poly.substitute(acc, x.name, x.value))))
+    stated = |facts, values| facts.map(|f| Model.Fact.map(f, |p| Poly.replace(p, values)))
     match r.next {
         Stays => stated(Tighten.invariants(protocol, kind), Rule.finals(kind, r))
-        Turns(c) if c.kind == kind.name or c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
-            Ok(k) => stated(unique(Tighten.invariants(protocol, k).concat(natural(k))), Rule.becoming(kind, r, c).concat(Rule.finals(kind, r)))
+        Turns(c) if c.kind == kind.name => stated(unique(Tighten.invariants(protocol, kind).concat(natural(kind))), Rule.finals(kind, r))
+        Turns(c) if c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
+            Ok(k) => stated(unique(Tighten.invariants(protocol, k).concat(natural(k))), Rule.becoming(kind, r, c))
             Err(_) => []
         }
         _ => []
@@ -91,6 +94,17 @@ numeric = |f| match f {
     AtLeastZero(p) => Ok([p])
     IsZero(p) => Ok([p, Poly.negate(p)])
     SameData(_, _) | Approved(_) => Err(NotNumeric)
+}
+
+# What using an action says about the state it uses: amounts are positive, and nothing can leave
+# that isn't there, nor claims return that don't exist.
+implied : Model.Kind, Model.Deal -> List(Poly)
+implied = |kind, d| {
+    limits = d.moves.join_map(|m| {
+        held = Poly.named(Rule.quantity(kind, m.asset))
+        if m.into == (Ok(m.asset.key) == kind.claim) and m.amount.is_whole() { [Poly.minus(held, m.amount.num)] } else { [] }
+    })
+    d.params.map(at_least_one).concat(limits).concat(Tighten.hypotheses(d.facts))
 }
 
 at_least_one : Str -> Poly

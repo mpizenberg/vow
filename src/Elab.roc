@@ -299,7 +299,7 @@ eval = |scope, e| match e {
     Total(_, at) => error(at, "`total` sums a parameter of an action, as in `total sell.n`.")
     Final(inner, at) => match eval(scope, inner)? {
         Num(r) => Ok(Model.Val.Num(Ratio.map(r, |p| {
-            Poly.vars(p).fold(p, |acc, v| Poly.substitute(acc, v, Poly.named("final ${v}")))
+            Poly.replace(p, Poly.vars(p).map(|v| { name: v, value: Poly.named("final ${v}") }))
         })))
         _ => error(at, "`final` applies to amounts.")
     }

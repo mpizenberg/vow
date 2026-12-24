@@ -57,7 +57,7 @@ Rule :: [].{
     creating = |protocol, kind| {
         opened = protocol.deals.keep_if(|d| d.state.is_err() and d.creates.any(|c| c.kind == kind.name)).map_try(|d| opening(kind, d))?
         derived = protocol.deals.any(|d| match d.next {
-            Become(c) => c.kind == kind.name
+            Become(c) => c.kind == kind.name and d.state != Ok(kind.name)
             _ => Bool.False
         })
         from_others = if derived {
@@ -141,11 +141,11 @@ Rule :: [].{
 
     ## States a polynomial with final amounts instead of net changes.
     through_finals : Model.Kind, Rule.Rule, Poly -> Poly
-    through_finals = |kind, r, p| r.changes.fold(p, |acc, c| {
+    through_finals = |kind, r, p| Poly.replace(p, r.changes.map(|c| {
         name = Rule.quantity(kind, c.asset)
         change = Poly.minus(Poly.named("final ${name}"), Poly.named(name))
-        Poly.substitute(acc, Rule.net(c.asset.key), if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change })
-    })
+        { name: Rule.net(c.asset.key), value: if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change } }
+    }))
 }
 
 # The numbers in the datum of the state that a rule leads to.
@@ -186,6 +186,8 @@ Sum : {
     nets : List({ asset : Model.Asset, amount : Poly }),
     # The state that this one becomes, if any.
     made : Try(Model.Creation, [Nothing]),
+    # A state that ends has no output to show its net changes.
+    ends : Bool,
 }
 
 add_net : List({ asset : Model.Asset, amount : Poly }), Model.Asset, Poly -> List({ asset : Model.Asset, amount : Poly })
@@ -239,7 +241,11 @@ rule = |kind, deals| {
         Become(c) => Ok(c)
         _ => Err(Nothing)
     }
-    var $sum = { unknown: [], facts: first.facts, nets: [], made }
+    ends = match first.next {
+        End(_, _) => Bool.True
+        _ => Bool.False
+    }
+    var $sum = { unknown: [], facts: first.facts, nets: [], made, ends }
     for d in deals {
         additive(d)?
         positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(least))))
@@ -263,16 +269,16 @@ rule = |kind, deals| {
     # In a transaction, the sum of a parameter over all uses of an action is the net check's own
     # parameter.
     totals = deals.join_map(|d| d.params)
-    in_total = |p| totals.fold(p, |acc, x| Poly.substitute(acc, "total ${x}", Poly.named(x)))
-    finals = |p| $sum.nets.fold(p, |acc, n| {
+    in_total = |p| Poly.replace(p, totals.map(|x| { name: "total ${x}", value: Poly.named(x) }))
+    finals = |p| Poly.replace(p, $sum.nets.map(|n| {
         name = Rule.quantity(kind, n.asset)
         change = if Ok(n.asset.key) == kind.claim { Poly.negate(n.amount) } else { n.amount }
-        Poly.substitute(acc, "final ${name}", Poly.plus(Poly.named(name), change))
-    })
+        { name: "final ${name}", value: Poly.plus(Poly.named(name), change) }
+    }))
     ready = |p| moment(in_total(finals(p)))
     facts = $sum.facts.map(|f| Model.Fact.map(f, ready))
     nets = $sum.nets.map(|n| { ..n, amount: in_total(n.amount) }).drop_if(|n| Poly.is_zero(n.amount))
-    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made })
+    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made, ends })
     # An asset that the source doesn't list as held is only read where it moves.
     unlisted = nets.map(|n| n.asset).drop_if(|a| Ok(a.key) == kind.claim or kind.holds.any(|h| h.asset.key == a.key))
     found = unlisted.map(|a| { name: Rule.quantity(kind, a), expr: Expr.Call(Prim.lookup_coin, [a.policy, a.name, Expr.Free("${Model.variable(kind.name)}.value")]) })
@@ -299,7 +305,7 @@ rule = |kind, deals| {
         Err(_) => []
     })
     checked = Rule.unsure(r).keep_if(|v| used.contains(v)).map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
-    Ok({ ..r, facts: tidy(solved.facts.concat(checked), Rule.unsure(r)) })
+    Ok({ ..r, facts: tidy(solved.facts.concat(checked), Rule.unsure(r), divisors(deals)) })
 }
 
 # Contributions add up only if each is proportional to the amounts its own action chooses.
@@ -383,7 +389,7 @@ made_numbers = |sum| sum.made.map_ok(numbers) ?? []
 
 # What the next output shows: net changes, then numbers in its datum.
 visible : Sum -> List({ name : Str, value : Poly })
-visible = |sum| sum.nets.map(|n| { name: Rule.net(n.asset.key), value: n.amount }).concat(made_numbers(sum).map(|x| { ..x, name: "final ${x.name}" }))
+visible = |sum| (if sum.ends { [] } else { sum.nets }).map(|n| { name: Rule.net(n.asset.key), value: n.amount }).concat(made_numbers(sum).map(|x| { ..x, name: "final ${x.name}" }))
 
 # Every number that a new state depends on.
 made_polys : Sum -> List(Poly)
@@ -437,13 +443,17 @@ eliminate = |facts, name| {
     Ok($free.concat(pairs))
 }
 
-# Removes facts that hold by themselves, repeated facts and common factors. `loose` amounts come
-# from the redeemer, so nothing is known about them.
-tidy : List(Model.Fact), List(Str) -> List(Model.Fact)
-tidy = |facts, loose| {
+# What amounts are divided by, which every state keeps at least one.
+divisors : List(Model.Deal) -> List(Str)
+divisors = |deals| deals.join_map(|d| d.moves.map(|m| m.amount.den).concat(d.payments.map(|p| p.amount.den))).join_map(Poly.vars)
+
+# Removes facts that hold by themselves, repeated facts and common factors that are not zero.
+# `loose` amounts come from the redeemer, so nothing is known about them.
+tidy : List(Model.Fact), List(Str), List(Str) -> List(Model.Fact)
+tidy = |facts, loose, not_zero| {
     natural = |v| !loose.contains(v) and !v.starts_with(Rule.net(""))
     var $kept = []
-    for f in facts.map(|x| Model.Fact.map(x, |p| Poly.simplest(p, natural))) {
+    for f in facts.map(|x| Model.Fact.map(x, |p| Poly.simplest(p, |v| not_zero.contains(v)))) {
         obvious = match f {
             AtLeastZero(p) => Poly.all_positive(p) and Poly.vars(p).all(natural)
             IsZero(p) => Poly.is_zero(p)
@@ -482,8 +492,14 @@ closing = |kind, r| {
         [{ vars: [name], .. }] if name != Rule.net(claim) => [{ name, value: Poly.negate(Poly.named(Rule.quantity(kind, c.asset))) }]
         _ => []
     })
-    fill = |p| everything.fold(p, |acc, e| Poly.substitute(acc, e.name, e.value))
-    facts = tidy(r.facts.map(|f| Model.Fact.map(f, fill)), r.hints)
+    fill = |p| Poly.replace(p, everything)
+    # Whatever else the state holds is not theirs to take.
+    changes = r.changes.map(|c| { ..c, amount: fill(c.amount) })
+    left = kind.holds.map(|h| {
+        change = changes.find_first(|c| c.asset.key == h.asset.key).map_ok(|c| c.amount) ?? Poly.zero
+        Model.Fact.IsZero(Poly.plus(Poly.named(Rule.quantity(kind, h.asset)), change))
+    })
+    facts = tidy(r.facts.map(|f| Model.Fact.map(f, fill)).concat(left), r.hints, [])
     if impossible(facts) {
         return Err(CannotClose)
     }
@@ -493,7 +509,7 @@ closing = |kind, r| {
         hints: r.hints.drop_if(|h| everything.any(|e| e.name == h)),
         # Claims are outstanding as long as the state lives.
         facts: facts.drop_if(|f| f == Model.Fact.AtLeastZero(Poly.minus(Poly.named("${claim}.supply"), Poly.of(1)))),
-        changes: r.changes.map(|c| { ..c, amount: fill(c.amount) }),
+        changes,
         next: Closes(Err(ToCaller)),
     })
 }
@@ -503,22 +519,29 @@ opening : Model.Kind, Model.Deal -> Try(Rule.Rule, Syntax.Error)
 opening = |kind, d| {
     created = d.creates.find_first(|c| c.kind == kind.name) ? |_| { at: d.at, message: "`${d.action}` creates no `${kind.name}`." }
     positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(1))))
-    sum = add_moves({ unknown: d.params, facts: d.facts.concat(positive), nets: [], made: Ok(created) }, d.action, created.holds)
+    # Typed parameters are only given where the new state doesn't show them.
+    typed = d.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("arg:"))).map(|x| x.name)
+    sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive), nets: [], made: Ok(created), ends: Bool.False }, d.action, created.holds)
     solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) })
     first_amounts = solved.nets.map(|n| {
         first_amount = Poly.named(Rule.quantity(kind, n.asset))
         amount = if Ok(n.asset.key) == kind.claim { Poly.negate(first_amount) } else { first_amount }
         { name: Rule.net(n.asset.key), change: n.amount, amount }
     }).concat(made_numbers(solved).map(|x| { name: "final ${x.name}", change: x.value, amount: Poly.named(x.name) }))
-    named = |p| first_amounts.fold(p, |acc, x| Poly.substitute(acc, x.name, x.amount))
+    named = |p| Poly.replace(p, first_amounts.map(|x| { name: x.name, value: x.amount }))
     # What the new state shows must be what the action says, unless it only shows a parameter.
-    linked = first_amounts.drop_if(|x| x.change == Poly.named(x.name)).map(|x| Model.Fact.IsZero(Poly.minus(named(x.change), x.amount)))
+    stated = first_amounts.drop_if(|x| x.change == Poly.named(x.name)).map(|x| Model.Fact.IsZero(Poly.minus(named(x.change), x.amount)))
+    # Claims that the action doesn't mention don't circulate.
+    linked = match kind.claim {
+        Ok(c) if !solved.nets.any(|n| n.asset.key == c) => stated.append(Model.Fact.IsZero(Poly.named("${c}.supply")))
+        _ => stated
+    }
     Ok({
         name: d.action,
         kind: kind.name,
         actions: [d.action],
-        hints: solved.unknown,
-        facts: tidy(solved.facts.map(|f| Model.Fact.map(f, |p| moment(named(p)))).concat(linked), solved.unknown),
+        hints: solved.unknown.drop_if(|h| typed.contains(h)),
+        facts: tidy(solved.facts.map(|f| Model.Fact.map(f, |p| moment(named(p)))).concat(linked), solved.unknown, divisors([d])),
         changes: [],
         payments: [],
         next: Appears(Ok(created)),

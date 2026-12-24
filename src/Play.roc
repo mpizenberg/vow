@@ -492,7 +492,8 @@ spend = |w, d, live, uses, e| {
     }
     match first_deal.deal.next {
         Stay => {
-            all_back = unissued == Int.of(Model.whole_supply)
+            nothing_left = script.kind.holds.all(|h| Ledger.amount(left, bytes_at(scene, h.asset.policy), bytes_at(scene, h.asset.name)).is_zero())
+            all_back = nothing_left and unissued == Int.of(Model.whole_supply)
             closing = script.spends.find_first_index(|c| fits(c) and c.rule.name.starts_with("last "))
             match closing {
                 Ok(last) if all_back => {
@@ -585,7 +586,7 @@ open = |w, d, u, action, at| {
     e = { at, window: Err(Anytime), rejected: Bool.False, uses: [u] }
     ref = wallet_ref(w, u.who)
     scene = { world: w, live: Err(Nothing), given: args.given, next_id: state_id(ref) }
-    number = |name| number_at(scene, w.protocol.param_reads, args.numbers, name)
+    number = |name| number_at(scene, deal.reads.concat(w.protocol.param_reads), args.numbers, name)
     chosen = args.numbers.map(|(name, n)| (name, Exactly(Data.I(n)))).concat(exact(args.given))
     deal.creates.fold_try(d, |before, c| {
         made = born(scene, c, number, [], e)?

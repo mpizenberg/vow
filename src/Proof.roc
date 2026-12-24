@@ -13,6 +13,8 @@ Proof := [
     Evident,
     # Were the goal negative, it would be at most -1, and zero would be at most -1.
     Absurd(Proof),
+    # Two opposite hypotheses say what a quantity equals, so it can be replaced everywhere.
+    Replace({ name : Str, hypothesis : U64, opposite : U64, proof : Proof }),
     Step({ scale : Poly, factor : Poly, hypothesis : U64, factor_proof : Proof, rest_proof : Proof }),
 ].{
     ## Whether `proof` shows that `goal` is at least zero when all hypotheses are.
@@ -20,6 +22,16 @@ Proof := [
     check = |hypotheses, goal, proof| match proof {
         Evident => Poly.all_positive(shifted(hypotheses, goal))
         Absurd(p) => Proof.check(hypotheses.append(opposite(goal)), Poly.of(-1), p)
+        Replace(r) => match (hypotheses.get(r.hypothesis), hypotheses.get(r.opposite)) {
+            (Ok(h), Ok(o)) if Poly.is_zero(Poly.plus(h, o)) => match value_of(h, r.name) {
+                Ok(value) => {
+                    (known, wanted) = replaced(hypotheses, goal, r.name, value)
+                    Proof.check(known, wanted, r.proof)
+                }
+                Err(_) => Bool.False
+            }
+            _ => Bool.False
+        }
         Step(s) => match hypotheses.get(s.hypothesis) {
             Ok(h) => {
                 rest = Poly.minus(Poly.times(s.scale, goal), Poly.times(s.factor, h))
@@ -34,6 +46,14 @@ Proof := [
     ## Looks for a proof with at most `depth` steps on any path.
     find : List(Poly), Poly, U64 -> Try(Proof, [NotFound])
     find = |hypotheses, goal, depth| {
+        match equality(hypotheses) {
+            Ok(e) => {
+                (known, wanted) = replaced(hypotheses, goal, e.name, e.value)
+                proof = Proof.find(known, wanted, depth)?
+                return Ok(Proof.Replace({ name: e.name, hypothesis: e.hypothesis, opposite: e.opposite, proof }))
+            }
+            Err(_) => {}
+        }
         var $limit = 0
         while $limit <= depth {
             match search(hypotheses, goal, $limit) {
@@ -53,8 +73,45 @@ Proof := [
     size = |proof| match proof {
         Evident => 0
         Absurd(p) => Proof.size(p)
+        Replace(r) => Proof.size(r.proof)
         Step(s) => 1 + Proof.size(s.factor_proof) + Proof.size(s.rest_proof)
     }
+}
+
+# What a quantity equals when `p` is zero.
+value_of : Poly, Str -> Try(Poly, [Unclear])
+value_of = |p, name| {
+    part = Poly.linear_in(p, name)
+    if Poly.mentions(part.rest, name) {
+        Err(Unclear)
+    } else if part.factor == Poly.of(1) {
+        Ok(Poly.negate(part.rest))
+    } else if part.factor == Poly.of(-1) {
+        Ok(part.rest)
+    } else {
+        Err(Unclear)
+    }
+}
+
+# What replaces a quantity is not negative either.
+replaced : List(Poly), Poly, Str, Poly -> (List(Poly), Poly)
+replaced = |hypotheses, goal, name, value| {
+    put = |p| Poly.substitute(p, name, value)
+    (hypotheses.map(put).append(value), put(goal))
+}
+
+equality : List(Poly) -> Try({ name : Str, value : Poly, hypothesis : U64, opposite : U64 }, [NotFound])
+equality = |hypotheses| {
+    var $i = 0
+    for h in hypotheses {
+        names = Poly.vars(h).keep_if(|name| value_of(h, name).is_ok())
+        match (names.first(), hypotheses.find_first_index(|o| Poly.is_zero(Poly.plus(h, o)))) {
+            (Ok(name), Ok(j)) => return Ok({ name, value: value_of(h, name) ?? Poly.zero, hypothesis: $i, opposite: j })
+            _ => {}
+        }
+        $i = $i + 1
+    }
+    Err(NotFound)
 }
 
 opposite : Poly -> Poly
@@ -152,7 +209,10 @@ expect {
     one = |name| Poly.minus(v(name), Poly.of(1))
     proved([Poly.minus(Poly.times(v("b"), v("d")), Poly.times(v("c"), v("a"))), one("a"), one("c")], one("d"))
 }
+# A quantity that is zero disappears: x == 0 and y <= x * z give y <= 0.
+expect proved([v("x"), Poly.negate(v("x")), Poly.minus(Poly.times(v("x"), v("z")), v("y"))], Poly.negate(v("y")))
 # A forged proof is refused.
+expect !Proof.check([v("x"), v("x")], Poly.negate(v("x")), Proof.Replace({ name: "x", hypothesis: 0, opposite: 1, proof: Proof.Evident }))
 expect !Proof.check([v("x")], Poly.negate(v("x")), Proof.Evident)
 # Any mix of trades in both directions, with fees and rounding, never lowers a * b.
 expect {
