@@ -75,8 +75,20 @@ Model :: [].{
 
     Payment : { to : Expr, asset : Model.Asset, amount : Ratio, round : Model.Rounding }
 
-    # `stake` is the staking part of the address, `claim` the claim on the state.
-    Creation : { kind : Str, slots : List(Model.Val), holds : List(Model.Move), stake : Expr, claim : Try(Str, [NoClaim]) }
+    # One piece of the datum of a new state. Numbers go by the name the new state gives them.
+    Slot : [Stored(Expr), Computed(Str, Poly)]
+
+    # `stake` is the staking part of the address, `claim` the claim on the state. `assets` are what
+    # the new state calls the assets it holds. When another state becomes this one, `holds` only
+    # has the claims, and other assets move into or out of the state it was.
+    Creation : {
+        kind : Str,
+        slots : List(Model.Slot),
+        assets : List({ name : Str, asset : Model.Asset }),
+        holds : List(Model.Move),
+        stake : Expr,
+        claim : Try(Str, [NoClaim]),
+    }
 
     Next : [
         Stay,

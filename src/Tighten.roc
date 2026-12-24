@@ -26,7 +26,7 @@ Tighten :: [].{
     known : Model.Protocol, Model.Kind, Rule.Rule -> List(Poly)
     known = |protocol, kind, r| {
         inherited = match r.next {
-            Appears => []
+            Appears(_) => []
             _ => Tighten.invariants(protocol, kind)
         }
         facts = r.facts.concat(inherited).concat(typed(protocol.params, ""))
@@ -53,11 +53,7 @@ Tighten :: [].{
     spending = |protocol, kind| {
         rules = Rule.spending(protocol, kind)?
         Ok(merged(kind, rules.map(|r| {
-            after = Rule.finals(kind, r)
-            kept = match r.next {
-                Stays => Tighten.invariants(protocol, kind).map(|f| Model.Fact.map(f, |p| after.fold(p, |acc, x| Poly.substitute(acc, x.name, x.value))))
-                _ => []
-            }
+            kept = after(protocol, kind, r)
             missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
             lean(protocol, kind, { ..r, facts: r.facts.concat(missing) })
         })))
@@ -66,9 +62,27 @@ Tighten :: [].{
     creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
     creating = |protocol, kind| {
         rules = Rule.creating(protocol, kind)?
-        numbers = kind.reads.map(|x| x.name).keep_if(|v| kind.fields.any(|f| v.starts_with("${Model.variable(kind.name)}.${f.name}")))
-        whole = numbers.map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
-        Ok(rules.map(|r| lean(protocol, kind, { ..r, facts: unique(r.facts.concat(Tighten.invariants(protocol, kind)).concat(whole)) })))
+        Ok(rules.map(|r| lean(protocol, kind, { ..r, facts: unique(r.facts.concat(Tighten.invariants(protocol, kind)).concat(natural(kind))) })))
+    }
+}
+
+# Proofs take the numbers in a datum to be at least zero.
+natural : Model.Kind -> List(Model.Fact)
+natural = |kind| kind.reads.map(|x| x.name)
+    .keep_if(|v| kind.fields.any(|f| v == "${Model.variable(kind.name)}.${f.name}" or v.starts_with("${Model.variable(kind.name)}.${f.name}.")))
+    .map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
+
+# What must hold for the state that a rule leads to, unless its own policy checks it.
+after : Model.Protocol, Model.Kind, Rule.Rule -> List(Model.Fact)
+after = |protocol, kind, r| {
+    stated = |facts, values| facts.map(|f| Model.Fact.map(f, |p| values.fold(p, |acc, x| Poly.substitute(acc, x.name, x.value))))
+    match r.next {
+        Stays => stated(Tighten.invariants(protocol, kind), Rule.finals(kind, r))
+        Turns(c) if c.kind == kind.name or c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
+            Ok(k) => stated(unique(Tighten.invariants(protocol, k).concat(natural(k))), Rule.becoming(kind, r, c).concat(Rule.finals(kind, r)))
+            Err(_) => []
+        }
+        _ => []
     }
 }
 
@@ -124,7 +138,7 @@ lean : Model.Protocol, Model.Kind, Rule.Rule -> Rule.Rule
 lean = |protocol, kind, r| {
     var $r = r
     bound = |f| match f {
-        AtLeastZero(p) => r.hints.any(|h| p == Poly.named(h) or p == at_least_one(h))
+        AtLeastZero(p) => Rule.unsure(r).any(|h| p == Poly.named(h) or p == at_least_one(h))
         _ => Bool.False
     }
     for f in r.facts.drop_if(bound) {

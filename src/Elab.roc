@@ -44,13 +44,7 @@ Elab :: [].{
     ## A party approves through the credential of its address.
     approval_by_party : Expr -> Model.Approval
     approval_by_party = |address| Model.Approval.Credential(Expr.field(address, 0))
-
-    ## The slots that store a value.
-    slots_of : Model.Val -> List(Slot)
-    slots_of = |v| encode(v)
 }
-
-Slot : [Stored(Expr), Computed(Ratio)]
 
 Scope : {
     source : Syntax.Protocol,
@@ -118,16 +112,28 @@ decode = |source, type, slot, path, at| {
     }
 }
 
-encode : Model.Val -> List(Slot)
-encode = |v| match v {
-    Num(r) => [Computed(r)]
-    Party(e) | Owner(e) | Key(e) | Raw(e) => [Stored(e)]
-    Items(e, _) => [Stored(Expr.Call(Prim.list_data, [e]))]
-    AssetOf(a) => [Stored(Expr.from_bytes(a.policy)), Stored(Expr.from_bytes(a.name))]
-    Money(a, amount) => encode(Model.Val.AssetOf(a)).append(Computed(amount))
-    Price(a, r) => encode(Model.Val.AssetOf(a)).append(Computed(Ratio.of(r.num))).append(Computed(Ratio.of(r.den)))
-    Group(fields) => fields.join_map(|(_, x)| encode(x))
-    Truth(_) | StateOf(_) => []
+# The slots that store a value of a type. `path` names it the way `decode` does.
+encode : Syntax.Protocol, Syntax.Type, Str, Model.Val, Syntax.Pos -> Try(List(Model.Slot), Syntax.Error)
+encode = |source, type, path, v, at| {
+    of_asset = |a| [Stored(Expr.from_bytes(a.policy)), Stored(Expr.from_bytes(a.name))]
+    match (type, v) {
+        (Named("Int"), Num(r)) | (Named("Time"), Num(r)) | (Named("Duration"), Num(r)) => {
+            if r.is_whole() { Ok([Computed(path, r.num)]) } else { error(at, "`${path}` may not be a whole number. Take it as a parameter, and `require` how it is rounded.") }
+        }
+        (Named("Fraction"), Num(r)) => Ok([Computed("${path}.num", r.num), Computed("${path}.den", r.den)])
+        (Named("Party"), Party(e)) | (Named("Owner"), Owner(e)) | (Named("Key"), Key(e)) | (Named("Bytes"), Raw(e)) => Ok([Stored(e)])
+        (ListOf(_, _), Items(e, _)) => Ok([Stored(Expr.Call(Prim.list_data, [e]))])
+        (Named("Asset"), AssetOf(a)) => Ok(of_asset(a))
+        (Named("Money"), Money(a, amount)) if amount.is_whole() => Ok(of_asset(a).append(Computed("${path}.amount", amount.num)))
+        (Named("Price"), Price(a, r)) => Ok(of_asset(a).concat([Computed("${path}.num", r.num), Computed("${path}.den", r.den)]))
+        (Named(name), Group(values)) => match source.types.find_first(|t| t.name == name) {
+            Ok(record) if record.fields.map(|f| f.name) == values.map(|(n, _)| n) => {
+                List.map2(record.fields, values, |f, (_, x)| (f, x)).map_try(|(f, x)| encode(source, f.type, "${path}.${f.name}", x, at)).map_ok(List.join)
+            }
+            _ => error(at, "`${path}` should be a `${name}`.")
+        }
+        _ => error(at, "`${path}` should be a `${Syntax.Type.to_str(type)}`.")
+    }
 }
 
 # The fields of a state being read. With a claim, the first slot of its datum is the identity that
@@ -156,18 +162,7 @@ kind = |base, s| {
     claim = base.source.claims.find_first(|c| c.of == s.name).map_ok(|c| c.name).map_err(|_| NoClaim)
     d = state_fields(base.source, s)?
     scope = { ..base, names: d.names.concat(base.names) }
-    holds = s.holds.map_try(|e| {
-        label = match e {
-            Name(x, _) => x
-            Dot(_, f, _) => f
-            _ => ""
-        }
-        match eval(scope, e)? {
-            AssetOf(a) => Ok({ label, asset: a })
-            Money(a, _) => Ok({ label, asset: a })
-            _ => error(Syntax.Exp.pos(e), "A state can only hold assets, and `${Syntax.Exp.show(e)}` is not one.")
-        }
-    })?
+    holds = held_assets(scope, s)?
     value = Expr.Free("${own}.value")
     amounts = holds.map(|h| {
         name: "${own}.${h.label}",
@@ -194,6 +189,21 @@ kind = |base, s| {
     invariants = s.invariants.map_try(|e| condition(inside, e))?.join()
     Ok({ ..known, invariants })
 }
+
+# The assets whose amounts matter in a state, given the values of its fields.
+held_assets : Scope, Syntax.State -> Try(List({ label : Str, asset : Model.Asset }), Syntax.Error)
+held_assets = |scope, s| s.holds.map_try(|e| {
+    label = match e {
+        Name(x, _) => x
+        Dot(_, f, _) => f
+        _ => ""
+    }
+    match eval(scope, e)? {
+        AssetOf(a) => Ok({ label, asset: a })
+        Money(a, _) => Ok({ label, asset: a })
+        _ => error(Syntax.Exp.pos(e), "A state can only hold assets, and `${Syntax.Exp.show(e)}` is not one.")
+    }
+})
 
 # The staking part of the address of a state, given the values of its fields.
 stake : Syntax.State, List((Str, Model.Val)) -> Try(Expr, Syntax.Error)
@@ -518,9 +528,12 @@ creation = |scope, kinds, name, args, at| {
     values = List.map2(fields, slots, |f, v| (f.name, v))
     s = scope.source.states.find_first(|x| x.name == name) ? |_| { at, message: "There is no state called `${name}`." }
     staking = stake(s, values)?
-    stored = List.map2(fields, slots, |f, v| (f, v)).drop_if(|(f, _)| is_owner(s, f)).map(|(_, v)| v)
+    stored = List.map2(fields, slots, |f, v| (f, v)).drop_if(|(f, _)| is_owner(s, f)).map_try(|(f, v)| {
+        encode(scope.source, f.type, "${Model.variable(name)}.${f.name}", v, at)
+    })?.join()
+    assets = held_assets({ ..scope, names: values.concat(scope.names) }, s)?.map(|h| { name: "${Model.variable(name)}.${h.label}", asset: h.asset })
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
-    Ok({ kind: name, slots: stored, holds: [], stake: staking, claim })
+    Ok({ kind: name, slots: stored, assets, holds: [], stake: staking, claim })
 }
 
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)
@@ -594,9 +607,17 @@ flow = |scope, kinds, d, from, to, f, at| {
     }
     round = receiver?
     move = |into| { asset, into, amount, round }
-    # Moves of a state that has just been created or changed belong to its new form.
+    # A state that has just changed still moves its own assets, but hands out its new claims.
     onto = |deal_so_far, kind_name, into| match deal_so_far.next {
-        Become(c) if c.kind == kind_name => Ok({ ..deal_so_far, next: Become({ ..c, holds: c.holds.append(move(into)) }) })
+        Become(c) if c.kind == kind_name and deal_so_far.state != Ok(kind_name) => {
+            if c.claim != Ok(asset.key) {
+                Ok({ ..deal_so_far, moves: deal_so_far.moves.append(move(into)) })
+            } else if round == Exact {
+                Ok({ ..deal_so_far, next: Become({ ..c, holds: c.holds.append(move(into)) }) })
+            } else {
+                error(at, "A new state can only issue a whole number of claims.")
+            }
+        }
         _ => match deal_so_far.creates.find_first_index(|c| c.kind == kind_name) {
             Ok(i) => Ok({ ..deal_so_far, creates: deal_so_far.creates.update(i, |c| { ..c, holds: c.holds.append(move(into)) }) ?? [] })
             Err(_) => if deal_so_far.state == Ok(kind_name) {

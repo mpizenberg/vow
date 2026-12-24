@@ -128,6 +128,7 @@ keeps = |source, protocol, e, at| {
     new = Tighten.creating(protocol, kind)?.map(|r| settle(r.name, Tighten.known(protocol, kind, r), facts))
     old = Tighten.spending(protocol, kind)?.keep_if(|r| match r.next {
         Stays => Bool.True
+        Turns(c) => c.kind == kind.name
         _ => Bool.False
     }).map(|r| {
         hypotheses = Tighten.known(protocol, kind, r).concat(Tighten.hypotheses(facts))

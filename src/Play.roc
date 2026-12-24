@@ -352,6 +352,17 @@ arguments = |w, deal, u, at| {
     Ok({ ..inputs, given: inputs.given.concat(choices) })
 }
 
+# What was given to an action, as the redeemer writes it.
+exact : List((Str, Const)) -> List((Str, Hint))
+exact = |given| given.map(|(name, part)| {
+    plain = name.drop_prefix("hint:")
+    match part {
+        CInt(n) => (plain, Exactly(Data.I(n)))
+        CData(x) => (plain, Exactly(x))
+        _ => (plain, Exactly(Data.B([])))
+    }
+})
+
 add_number : List((Str, Int)), Str, Int -> List((Str, Int))
 add_number = |all, name, n| match all.find_first_index(|(x, _)| x == name) {
     Ok(i) => all.update(i, |(x, m)| (x, Int.plus(m, n))) ?? all
@@ -383,13 +394,13 @@ timely = |number, e, owes| |name| match e.window {
 }
 
 approvals : Scene, Draft, List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
-approvals = |scene, d, facts| facts.fold({ draft: d, hints: [] }, |acc, f| match f {
+approvals = |scene, d, facts| facts.map_with_index(|f, i| (f, "sign:${i.to_str()}")).fold({ draft: d, hints: [] }, |acc, (f, name)| match f {
     Approved(Signature(key)) => match data_at(scene, key) {
-        Ok(B(h)) => { draft: sign(acc.draft, h), hints: acc.hints.append(("sign", Signer(h))) }
+        Ok(B(h)) => { draft: sign(acc.draft, h), hints: acc.hints.append((name, Signer(h))) }
         _ => acc
     }
     Approved(Credential(cred)) => match data_at(scene, cred) {
-        Ok(Constr(0, [B(h)])) => { draft: sign(acc.draft, h), hints: acc.hints.append(("sign", Signer(h))) }
+        Ok(Constr(0, [B(h)])) => { draft: sign(acc.draft, h), hints: acc.hints.append((name, Signer(h))) }
         _ => acc
     }
     _ => acc
@@ -441,14 +452,7 @@ spend = |w, d, live, uses, e| {
     }
     payer = uses.first().map_ok(|u| u.who) ?? ""
     tag = Ok(Ledger.ref_data(live.input.ref))
-    var $hints = $amounts.map(|(name, n)| (name, Exactly(Data.I(n)))).concat(scene.given.map(|(name, part)| {
-        plain = name.drop_prefix("hint:")
-        match part {
-            CInt(n) => (plain, Exactly(Data.I(n)))
-            CData(x) => (plain, Exactly(x))
-            _ => (plain, Exactly(Data.B([])))
-        }
-    }))
+    var $hints = $amounts.map(|(name, n)| (name, Exactly(Data.I(n)))).concat(exact(scene.given))
     var $k = 0.U64
     pay = |draft, k, to, value| {
         (output, _) = fund({ address: address_of(to), value, datum: tag, script: Err(NoScript) })
@@ -544,9 +548,9 @@ born : Scene, Model.Creation, (Str -> Try(Int, [Absent])), Ledger.Value, Syntax.
 born = |scene, c, number, value, e| {
     broken = { at: e.at, message: "I can't build the new `${c.kind}`." }
     script = find_script(scene.world, c.kind) ? |_| broken
-    fields = c.slots.join_map(Elab.slots_of).map_try(|s| match s {
+    fields = c.slots.map_try(|s| match s {
         Stored(x) => data_at(scene, x)
-        Computed(r) => Poly.evaluate(r.num, timely(number, e, Bool.True)).map_ok(|n| Data.I(n))
+        Computed(_, p) => Poly.evaluate(p, timely(number, e, Bool.True)).map_ok(|n| Data.I(n))
     }) ? |_| broken
     holds = moved(scene, c.kind, c.holds, number, e)?
     identity = if c.claim.is_ok() { [Data.B(scene.next_id)] } else { [] }
@@ -577,12 +581,16 @@ open = |w, d, u, action, at| {
     ref = wallet_ref(w, u.who)
     scene = { world: w, live: Err(Nothing), given: args.given, next_id: state_id(ref) }
     number = |name| number_at(scene, w.protocol.param_reads, args.numbers, name)
-    signed = approvals(scene, d, deal.facts)
-    deal.creates.fold_try(signed.draft, |draft, c| {
+    chosen = args.numbers.map(|(name, n)| (name, Exactly(Data.I(n)))).concat(exact(args.given))
+    deal.creates.fold_try(d, |before, c| {
         made = born(scene, c, number, [], e)?
         name = u.label ?? "unnamed"
+        case = creation_case(w, c.kind, action)
+        facts = find_script(w, c.kind).map_ok(|s| s.mints.get(case).map_ok(|m| m.rule.facts) ?? []) ?? []
+        signed = approvals(scene, before, facts)
+        draft = signed.draft
         minted = if c.claim.is_ok() {
-            [{ kind: c.kind, name: scene.next_id, amount: Int.of(Model.whole_supply), case: creation_case(w, c.kind, action), hints: signed.hints.concat([("seed", Seed(u.who)), ("new", Position(name))]) }]
+            [{ kind: c.kind, name: scene.next_id, amount: Int.of(Model.whole_supply), case, hints: signed.hints.concat(chosen).concat([("seed", Seed(u.who)), ("new", Position(name))]) }]
         } else {
             []
         }
