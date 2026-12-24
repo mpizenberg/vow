@@ -62,7 +62,7 @@ state and destroyed when it flows back. `Share.supply` is how much is out. Whoev
 owned it, so `by anyone` is often enough.
 
 A state without a claim proves nothing about who made it: anyone can lock assets in it, as with an
-order or an escrow. The compiler refuses promises that would rely on its origin.
+order or an escrow. Read its fields before using one. A promise that depends on them says so.
 
 ## Action
 
@@ -97,7 +97,9 @@ amount is `n asset`, a `Money` such as `t.premium`, or `rest` for all that a sta
 
 - Payments to a person go to their address, marked with the state that pays, so the same payment never
   counts twice for Vow. Another contract could still count it as its own.
-- Every flow is at least 1, and a division must say who gains the remainder: `rounding for pool`.
+- Every flow is at least 1. A division must say who gains the remainder, as in `rounding for pool`, and
+  may round to nothing.
+- Each person who is paid gets an output of their own, even if two of them are the same person.
 - Payments are "at least": anyone can pay more than they owe, never less.
 - Amounts of ada include the deposit that the ledger asks of every output.
 
@@ -110,7 +112,8 @@ What the holder of a token publishes, read without spending it. `oracle` is the 
 something, not that it is true.
 
 There is no current time. `time since quote.at` is counted against whoever submits the transaction:
-it is the longest possible where a long time is a burden, and the shortest where it is a right.
+it is the longest possible where a long time is a burden, and the shortest where it is a right. A price
+that changes with time is the worst one in the transaction's validity.
 
 ## Promise
 
@@ -133,7 +136,7 @@ of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Byte
 `List<T, max 8>`, and your own: `type Terms(premium: Money, until: Time)`.
 
 `ada` is an asset. `n * price` is a `Money`. Numbers have no size limit, but nothing below zero can be
-stored or moved.
+stored or moved. A list that an action stores can only have simple elements, such as `Key`.
 
 ## Journeys
 

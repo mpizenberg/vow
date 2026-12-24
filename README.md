@@ -10,7 +10,7 @@ exercise(n) by anyone, before until
   caller -> writer : n * strike, rounding for writer
   written -> caller : n give
 
-promise covered: anyone can exercise(n) when n <= written.give
+promise covered: anyone can exercise(n)
 ```
 
 - [The language](docs/reference.md), in one page
@@ -57,23 +57,13 @@ later improved, so only the second still tells how it does on contracts it has n
 
 ## Missing, most important first
 
-**Do not trust the word `proved` yet.** An adversarial review found scripts that accept thefts, and
-false promises that are reported as proved. `verify` misses all of these. Being fixed, in this order:
-
-1. A price that falls with time is checked at the end of the transaction's validity only. The buyer in
-   `dutch.vow` can choose a far end, and pays the lowest price at once.
-2. `only a lowers x`, `never a with b` and `who can act` can be reported as proved when they are false.
-3. Two kinds of states `of` the same one can pass for each other, and the whole for its member.
-4. One payment can count for two parties who are the same person.
-5. A new state can name an address that can't be paid. In `auction.vow` and `crowdfunding.vow` this
-   locks funds.
-6. Numbers in a stored list, and in states that nobody checks when they are made, are taken to be right.
-7. Two assets of a state can be the same one, whose amount then counts once.
-
-After that:
-
-8. Regulated tokens follow our own roster, not CIP-113.
-9. Two states that turn into each other can't be compiled, because each script would contain the hash
+1. The safety of the compiler was reviewed once by an adversary, who broke it in twelve ways. All are
+   fixed, and what guards each is in [decisions](docs/decisions.md#what-an-adversary-found). Nobody has
+   attacked the repaired version yet.
+2. The Aiken versions had some of the same holes. Until theirs are closed too, the comparison is not
+   fair, and `verify` says which attacks they accept. Loans currently cost more than in Aiken.
+3. Regulated tokens follow our own roster, not CIP-113.
+4. Two states that turn into each other can't be compiled, because each script would contain the hash
    of the other. The smallest example is a subscription that can be paused and resumed. A field that
    says whether it is paused does the same.
-10. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.
+5. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.

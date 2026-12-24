@@ -125,11 +125,39 @@ independently, found it. Every journey now also tries such chains.
 `total loan.debt` can appear in invariants because of this. No script can add up all loans, so an
 action that could break the total is an error when compiling, not a check at run time.
 
+Several kinds of states can belong to the same one. Their datums are constructors with different
+numbers, and the whole's is a list. Every way through the script makes sure of the kind it is about.
+Reading a field often does this already, so most scripts pay nothing for it.
+
+## Conditions about time hold at both ends
+
+*Rejected: guessing which end of the interval matters.*
+
+A script knows an interval, not a moment. A condition where time has a clear direction needs one check,
+at the end that is worse for whoever submits. When the direction depends on other numbers, both ends are
+checked, and the prover drops one if it can: `where high >= low` is enough for a falling price. Time
+multiplied by itself is refused, since the worst moment could be inside the interval.
+
 ## Conditions about time are kept only if they stay true
 
 `where time since since >= 0` can be known later without checking it again, because time only
 increases. The compiler refuses conditions such as `time since since <= 100`, which would silently
 stop holding.
+
+## What a script makes is well formed
+
+*Rejected: trusting whoever acts to give values that make sense.*
+
+A bidder who gives an address that can't be paid stops every higher bid, because the next bidder must pay
+them back. So a parameter that is stored must have the exact shape that the ledger gives to its type.
+Aiken's own casts don't check that a hash has 28 bytes, which is enough for this attack. The assets a
+state holds must differ too, since each amount is looked up by itself, and one asset with two names would
+count twice.
+
+A state without a claim is made without running any script, so nothing about it is certain. Promises about
+it are first proved for any numbers, even negative ones. Where that fails, the verdict says that it
+depends on the fields making sense. A script could check them each time it runs, but whoever deals with
+such a state has to read its fields anyway.
 
 ## Every state runs its own script
 
@@ -207,3 +235,27 @@ protocol, and an Aiken version could do the same.
   parameters. Rejected: Aiken 1.1.21, which predates protocol version 11 and prices some builtins
   wrongly; and the official Plutus evaluator, whose built-in prices differ from mainnet for four
   value builtins.
+
+## What an adversary found
+
+An agent that had not seen the compiler was asked to steal from its contracts and to have it prove
+something false. It did both, though every test passed. Each finding came from the compiler assuming
+something that nobody had written down, so a test for it had not been written either.
+
+| Assumed | What followed | What guards it now |
+| --- | --- | --- |
+| A price moves in the direction its formula suggests | The buyer in `dutch` paid the lowest price at any time | Both ends of the interval, or a proof that one is enough |
+| Without the named action, nothing of a mix is left | `only a lowers x`, when another action also did | The rule is rebuilt without the action |
+| Two transactions have the same amounts and hours | `never a with b`, when both were possible | Each has its own, and their intervals overlap |
+| Someone who can act picks a convenient moment | `who can act`, when they had to wait | Only the action's own window is theirs to choose, and it can't be empty |
+| Fields outlive their state | `never lowers x`, when ending the state did | A state that ends has none |
+| Members of a state are all of one kind | A saver withdrew with the seal of a loan | Kinds are marked, and checked |
+| Two people have two names | One payment settled two debts | Payments have separate outputs |
+| Parameters have their type | A bid from nobody locked an auction | Shapes are checked before storing |
+| Assets with two names are two assets | A deposit counted twice | They are compared |
+| A state is what its declaration says | A promise relied on fields that nobody checks | The verdict says so |
+| An amount is never negative | `n - 5 ada` paid out when `n` was 1 | Flows that could turn around are checked |
+| In a mix, every action takes part | A division by a supply of zero gave everything away | What divides is kept above zero |
+
+`tests/broken.tsv` holds false promises, `tests/verdicts.txt` every verdict, and each journey is attacked
+with people who don't exist.
