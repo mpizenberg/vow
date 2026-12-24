@@ -57,9 +57,9 @@ later improved, so only the second still tells how it does on contracts it has n
 
 ## Missing, most important first
 
-1. The safety of the compiler was reviewed once by an adversary, who broke it in twelve ways. All are
-   fixed, and what guards each is in [decisions](docs/decisions.md#what-an-adversary-found). Nobody has
-   attacked the repaired version yet.
+1. **The compiler is not safe yet.** A second adversary broke the repaired version in more than twenty
+   ways. Two of them concern protocols of this repository: an auction in ada can lock the item forever,
+   and an option can be written with more than what backs it, although `backed` is reported as proved.
 2. The Aiken versions had some of the same holes. Until theirs are closed too, the comparison is not
    fair, and `verify` says which attacks they accept.
 3. Regulated tokens follow our own roster, not CIP-113.
