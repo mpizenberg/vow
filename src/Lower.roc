@@ -14,6 +14,7 @@ import Rule
 import Syntax
 import Tighten
 import Uplc
+import Validate
 
 Lower :: [].{
     # A way through a script, with what its redeemer must supply, by name:
@@ -224,6 +225,9 @@ script = |checked, params, done, group| {
     }
     program = Gen.script(formula)
     code = Uplc.to_script(program)
+    if !Validate.same(formula, code) {
+        return Err({ at: { line: 1, col: 1 }, message: "The script for `${whole.name}` doesn't do what the source says. This is a bug in the compiler." })
+    }
     cases = |parts| parts.map(|p| { rule: p.rule, hints: p.hints })
     Ok(group.map(|kind| { kind, code, hash: Uplc.script_hash(code), spends: cases(spend_parts), mints: if kind.name == whole.name { cases(mint_parts) } else { [] } }))
 }
