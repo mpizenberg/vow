@@ -41,7 +41,7 @@ main! = |args| {
         # The same journey with scripts from an Aiken blueprint, whose validators are named after
         # the kinds of states.
         ["versus", file, story, blueprint] => {
-            text = read!(blueprint)?
+            text = blueprint!(blueprint, file)?
             ours = played!(file, story, [], |_, scripts, done| costs(scripts, done))?
             theirs = played!(file, story, [text], |_, scripts, done| costs(scripts, done))?
             match (ours, theirs) {
@@ -57,7 +57,7 @@ main! = |args| {
         }
         # Every altered transaction must get the same verdict from both versions.
         ["attack", file, story, blueprint] => {
-            text = read!(blueprint)?
+            text = blueprint!(blueprint, file)?
             played!(file, story, [], |params, scripts, done| attack(params, scripts, done, stem(file), text))?
         }
         # What the scripts let an attacker change, to be reviewed by a person.
@@ -91,6 +91,20 @@ read! = |file| match Path.read_utf8!(Path.from_os_str(file)) {
     Err(_) => {
         Stderr.line!("I can't read ${file.display()}.") ? |_| Exit(3)
         Err(Exit(1))
+    }
+}
+
+# An Aiken blueprint with a validator for each state of a protocol.
+blueprint! : OsStr, OsStr => Try(Str, [Exit(I32)])
+blueprint! = |path, file| {
+    text = read!(path)?
+    states = Parser.parse(read!(file)?).map_ok(|p| p.states.map(|s| s.name)) ?? []
+    match states.find_first(|s| section(s, stem(file), text).is_err()) {
+        Ok(s) => {
+            Stderr.line!("${path.display()} has no validator `${title(s, stem(file))}`.") ? |_| Exit(3)
+            Err(Exit(1))
+        }
+        Err(_) => Ok(text)
     }
 }
 
@@ -288,11 +302,16 @@ attack = |params, scripts, done, name, blueprint| {
 stem : OsStr -> Str
 stem = |file| (file.display().split_on("/").last() ?? "").split_on(".").first() ?? ""
 
+title : Str, Str -> Str
+title = |state, protocol| "${protocol}.${Model.variable(state)}.else"
+
+section : Str, Str, Str -> Try(Str, [NotFound])
+section = |state, protocol, blueprint| blueprint.split_first("\"${title(state, protocol)}\"").map_ok(|x| x.after)
+
 # The validator with the same name, applied to its parameters.
 replaced : Lower.Script, Str, Str, List(Data), List(Lower.Script) -> Lower.Script
 replaced = |s, protocol, blueprint, params, others| {
-    section = blueprint.split_first("\"${protocol}.${Model.variable(s.kind.name)}.else\"").map_ok(|x| x.after) ?? ""
-    before_code = section.split_first("\"compiledCode\": \"").map_ok(|x| x) ?? { before: "", after: "" }
+    before_code = (section(s.kind.name, protocol, blueprint) ?? "").split_first("\"compiledCode\": \"").map_ok(|x| x) ?? { before: "", after: "" }
     declared = before_code.before.split_first("\"parameters\"").map_ok(|x| x.after.split_on("\"title\": \"").drop_first(1).map(|t| t.split_on("\"").first() ?? "")) ?? []
     code = Hex.decode(before_code.after.split_on("\"").first() ?? "") ?? []
     linked({ ..s, code }, declared, params, others)
