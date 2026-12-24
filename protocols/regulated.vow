@@ -1,6 +1,6 @@
 protocol Regulated(token: Asset, registry: Asset, issuer: Key)
 
-type Roster(members: List<Owner, max 100>)
+type Roster(members: List<Owner>)
 
 state Holding(owner: Owner)
   holds token, staked by owner

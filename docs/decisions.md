@@ -275,5 +275,35 @@ something that nobody had written down, so a test for it had not been written ei
 | An amount is never negative | `n - 5 ada` paid out when `n` was 1 | Flows that could turn around are checked |
 | In a mix, every action takes part | A division by a supply of zero gave everything away | What divides is kept above zero |
 
+A second one attacked the repaired compiler and found more. Three habits explain most of it.
+
+*A position was trusted without tying it to the output it should mean.*
+
+| What followed | What guards it now |
+| --- | --- |
+| An option was written with too much gold, because its policy looked at a decoy | The policy only accepts the output that holds most claims, and nobody hands out half of them |
+| A new loan and an old one shared an output, and a seal was left over | New members come after all successors |
+| Positions -1 and 0 meant the same output, which settled two debts | A payment is counted from the one before it |
+| Two payments of ada to one person counted once | Each asset name has its own output |
+
+*A line of the source was dropped without a word.* Of two `becomes`, two `rest` or payments made while
+creating a state, some had no effect. A member that didn't end was given away as a whole. An action
+could move assets that its state doesn't list, which nothing accounted for, even the seals. All of these
+are errors now. `List<T, max 8>` said something that nobody checked, so `max` is gone.
+
+*A condition was dropped because it looked harmless.*
+
+| What followed | What guards it now |
+| --- | --- |
+| Without any claims, anyone could return "the last one" and take everything | At least one has to return |
+| A stated price of zero, or a time before the start, gave everything away | An action checks what it divides by, unless its state always keeps it above zero |
+| The winner of an auction in ada had to get an output without ada, which no ledger accepts | Everyone may get more than their `rest` |
+| `never lowers x / y` held when both became zero | A quotient has to exist, except that nobody loses once no claims are out |
+| Promises about a loan ignored what its pool does | They cover both |
+| `2 of keys can act` held for a list with one key | The verdict says that nobody checks the list |
+
+Sources now also mean what they look like: a `let` for the whole protocol doesn't see the parameters of
+an action.
+
 `tests/broken.tsv` holds false promises, `tests/verdicts.txt` every verdict, and each journey is attacked
 with people who don't exist.

@@ -113,8 +113,21 @@ ending = |kind, r, p| {
 
 ratio_of : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp -> Try(Ratio, Syntax.Error)
 ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, kind.name, [], e)? {
-    Num(r) => Ok(r)
+    Num(r) => {
+        only_known_totals(kind, [r.num, r.den], Syntax.Exp.pos(e))?
+        Ok(r)
+    }
     _ => error(Syntax.Exp.pos(e), "I expected an amount, and `${Syntax.Exp.show(e)}` is not one.")
+}
+
+# What belongs to a state can only change a total that the state keeps.
+only_known_totals : Model.Kind, List(Poly), Syntax.Pos -> Try({}, Syntax.Error)
+only_known_totals = |kind, polys, at| {
+    kept = Tighten.hypotheses(kind.invariants).join_map(Poly.vars)
+    match polys.join_map(Poly.vars).find_first(|v| v.starts_with("total ") and !kept.contains(v)) {
+        Ok(v) => error(at, "Nothing keeps track of `${v}`. Say `where` on `${kind.name}` how it relates to its fields.")
+        Err(_) => Ok({})
+    }
 }
 
 # Whatever happens without the named actions meets a goal about an amount.
@@ -124,10 +137,22 @@ steps = |source, checked, excepted, e, at, goal| {
     kind = subject(source, protocol, e, at)?
     before = ratio_of(source, protocol, kind, e)?
     rules = Tighten.without(checked, excepted, kind)?
-    Ok(worst(rules.map(|r| {
-        after = Ratio.map(before, |p| ending(kind, r, p))
-        sure(protocol, kind, r, [goal(before, after)].concat([before, after].map(|x| Model.Fact.AtLeastZero(x.den))))
-    })))
+    own = "${Model.variable(kind.name)}."
+    # Once no claims are out, nobody has a share that could be worth less.
+    shared = kind.claim.map_ok(|c| [Poly.named("${c}.supply")]) ?? []
+    judged = |r, whose, leads| {
+        after = Ratio.map(before, leads)
+        exists = Poly.factors(before.den).drop_if(|p| shared.contains(p)).map(|p| Model.Fact.AtLeastZero(Poly.minus(leads(p), Poly.of(1))))
+        sure(protocol, whose, r, [goal(before, after)].concat([before, after].map(|x| Model.Fact.AtLeastZero(x.den))).concat(exists))
+    }
+    alone = rules.map(|r| judged(r, kind, |p| ending(kind, r, p)))
+    # A state that belongs to another one ends beside it.
+    nothing = |p| Poly.replace(p, Poly.vars(p).keep_if(|v| v.starts_with(own)).map(|name| { name, value: Poly.zero }))
+    beside = match protocol.kinds.find_first(|k| Ok(k.name) == kind.of) {
+        Ok(whole) => checked.spends.keep_if(|r| r.side == Ok(kind.name) and !r.actions.any(|a| excepted.contains(a))).map(|r| judged(r, whole, nothing))
+        Err(_) => []
+    }
+    Ok(worst(alone.concat(beside)))
 }
 
 # True of every new state, and still true after every step that keeps the state.
@@ -141,6 +166,7 @@ keeps = |source, { protocol, spends, creates }, e, at| {
     if kind.claim.is_err() {
         return error(at, "Nothing checks a new `${kind.name}`, because it has no claim. A promise about it can't start being true.")
     }
+    only_known_totals(kind, Tighten.hypotheses(facts), at)?
     new = creates.keep_if(|r| r.kind == kind.name).map(|r| settle(r.name, Tighten.known(protocol, kind, r), facts))
     old = spends.keep_if(|r| r.kind == kind.name and match r.next {
         Stays => Bool.True
@@ -210,6 +236,15 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
     } else {
         [Elab.approver(source, protocol, kind.name, who)?]
     }
+    # A group whose members the state names may be too small.
+    is_open = asked.any(|x| match x {
+        OutOf(_, list, _) => Expr.free(list).any(|n| !n.starts_with("param:"))
+        _ => Bool.False
+    })
+    judged = |verdict| match verdict {
+        Proved if is_open => ProvedFor(kind.name)
+        _ => conditional(kind, verdict)
+    }
     if asked.any(|x| !allowed.contains(x)) {
         return Ok(Broken("${name} also needs someone else's approval", [], Err(NoRule)))
     }
@@ -259,12 +294,12 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
     }
     (closes, stays) = (rules.keep_if(is_closing), rules.drop_if(is_closing))
     if returned.is_zero() or closes.is_empty() {
-        return Ok(conditional(kind, worst(stays.map(|r| allows(r, [left])))))
+        return Ok(judged(worst(stays.map(|r| allows(r, [left])))))
     }
     # Where returning the last claims needs a rule of its own, both together must cover everyone.
     match worst(stays.map(|r| allows(r, [left]))) {
-        Proved => Ok(Proved)
-        _ => Ok(worst(stays.map(|r| allows(r, [Poly.minus(left, Poly.of(1))])).concat(closes.map(|r| allows(r, [left, Poly.negate(left)])))))
+        Proved => Ok(judged(Proved))
+        _ => Ok(judged(worst(stays.map(|r| allows(r, [Poly.minus(left, Poly.of(1))])).concat(closes.map(|r| allows(r, [left, Poly.negate(left)]))))))
     }
 }
 

@@ -28,6 +28,11 @@ refund(n) by anyone, after until
   caller -> issue : n Note
   issue -> caller : n money
 
+reclaim(n) by anyone, after due
+  require funded == 0
+  caller -> issue : n Note
+  issue -> caller : n money
+
 pay(n) by anyone
   require funded == 1
   caller -> issue : n money
@@ -38,6 +43,7 @@ redeem(n) by anyone, after due
   caller -> issue : n Note
   issue -> caller : n + n * coupon money, rounding for issue
 
-promise fixed: only offer, lend, refund, redeem move Note.supply
+promise fixed: only offer, lend, refund, reclaim, redeem move Note.supply
 promise refundable: anyone can refund(n) when Note.supply < target, funded == 0, issue.money >= Note.supply
+promise reclaimable: anyone can reclaim(n) when funded == 0, issue.money >= Note.supply
 promise exclusive: never refund with draw

@@ -18,11 +18,11 @@ Syntax :: [].{
         promises : List(Syntax.Promise),
     }
 
-    Type := [Named(Str), ListOf(Syntax.Type, U64)].{
+    Type := [Named(Str), ListOf(Syntax.Type)].{
         is_eq : Syntax.Type, Syntax.Type -> Bool
         is_eq = |a, b| match (a, b) {
             (Named(x), Named(y)) => x == y
-            (ListOf(x, n), ListOf(y, m)) => n == m and Syntax.Type.is_eq(x, y)
+            (ListOf(x), ListOf(y)) => Syntax.Type.is_eq(x, y)
             _ => Bool.False
         }
 
@@ -30,13 +30,13 @@ Syntax :: [].{
         is_plain : Syntax.Type -> Bool
         is_plain = |t| match t {
             Named(x) => ["Int", "Time", "Duration", "Party", "Owner", "Key", "Bytes"].contains(x)
-            ListOf(_, _) => Bool.True
+            ListOf(_) => Bool.True
         }
 
         to_str : Syntax.Type -> Str
         to_str = |t| match t {
             Named(x) => x
-            ListOf(x, n) => "List<${Syntax.Type.to_str(x)}, max ${n.to_str()}>"
+            ListOf(x) => "List<${Syntax.Type.to_str(x)}>"
         }
     }
 

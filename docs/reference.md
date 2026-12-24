@@ -43,9 +43,10 @@ script checks the sum.
 
 `state Loan(borrower: Owner, debt: Int) of Pool holds pledge, staked by borrower, where debt >= 0`
 
-A state has fields and holds assets, always exactly. The parts after the fields are optional:
+A state has fields and holds assets. Actions only move assets that it `holds`. The parts after the
+fields are optional:
 
-- `of Pool`: only actions on this `Pool` create and end the state.
+- `of Pool`: only actions on this `Pool`, which needs a claim, create and end the state.
 - `staked by borrower`: who decides on the delegation and votes of its ada. Default: nobody.
 - `where`: conditions that are true whenever the state exists. They are checked where an action could
   break them, and known everywhere else.
@@ -59,7 +60,8 @@ on `loan`, `debt` is enough.
 
 A token that the state issues and takes back, in any quantity. It is created when it flows out of the
 state and destroyed when it flows back. `Share.supply` is how much is out. Whoever returns a claim
-owned it, so `by anyone` is often enough.
+owned it, so `by anyone` is often enough. When the last claims return and nothing that the state
+`holds` is left, the state ends, and the ada deposited for it goes with them.
 
 A state without a claim proves nothing about who made it: anyone can lock assets in it, as with an
 order or an escrow. Read its fields before using one. A promise that depends on them says so.
@@ -72,7 +74,7 @@ order or an escrow. Read its fields before using one. A promise that depends on 
   counts twice. An `Owner` is a key or a script, a `Party` is an address that also says where to pay,
   and a `Key` can only sign.
 - **When:** `before t`, `after t`. The transaction's validity must lie entirely on that side.
-- **Parameters:** `n` is a whole number. Others have a type: `until: Time`. `t in menu` picks an
+- **Parameters:** `n` is a whole number above zero. Others have a type: `until: Time`. `t in menu` picks an
   element of a list.
 - `alone`: nobody else uses the state in this transaction.
 
@@ -83,9 +85,9 @@ The lines below an action are flows, changes and requirements:
 | `caller -> pool : n asset` | a flow |
 | `pool becomes pool(lent: lent + n)` | new fields. Those not mentioned stay |
 | `listed becomes written(writer, ...)` | the state turns into another kind |
-| `loan ends as Repaid` | the state disappears, with a name for how |
+| `loan ends as Repaid` | the state disappears, with a name for how. Its `rest` goes to one person |
 | `require n <= limit` | a condition |
-| `let x = ...` | a name. At the top level it can take parameters |
+| `let x = ...` | a name. At the top level it can take parameters, and doesn't see those of actions |
 | `given q: Quote from oracle` | a fact |
 
 ## Flow
@@ -100,8 +102,9 @@ amount is `n asset`, a `Money` such as `t.premium`, or `rest` for all that a sta
   counts twice for Vow. Another contract could still count it as its own.
 - Every flow is at least 1. A division must say who gains the remainder, as in `rounding for pool`, and
   may round to nothing.
-- Each person who is paid gets an output of their own, even if two of them are the same person.
-- Payments are "at least": anyone can pay more than they owe, never less.
+- Each person gets one output for each asset they are paid, even if two of them are the same person.
+- Payments, and what a person gets of a `rest`, are "at least": anyone can pay more, never less.
+- What an amount is divided by must be at least 1, or the action is refused.
 - A `Party` that an action stores in a state must get something in the same transaction, if only their
   change. This proves that they can be paid later.
 - Amounts of ada include the deposit that the ledger asks of every output.
@@ -125,7 +128,7 @@ A promise is proved for every mix of simultaneous actions, or the compiler shows
 | Form | Meaning |
 | --- | --- |
 | `keeps pool.asset >= locked` | true from creation on |
-| `never lowers pool.asset / Share.supply` | no transaction lowers it. A state that ends counts as lowering |
+| `never lowers pool.asset / Share.supply` | no transaction lowers it. A state that ends counts as lowering, unless no share is left |
 | `only settle lowers x` | the same, except for some actions |
 | `only a, b move x` | nothing else changes `x` |
 | `anyone can refund(n) when paid == 0` | the action needs no other approval, fact or condition, in amounts that exist |
@@ -136,10 +139,11 @@ A promise is proved for every mix of simultaneous actions, or the compiler shows
 
 `Int`, `Time` and `Duration` (milliseconds), `Fraction` (0 to 1), `Ratio`, `Asset`, `Money` (an amount
 of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Bytes`,
-`List<T, max 8>`, and your own: `type Terms(premium: Money, until: Time)`.
+`List<T>`, and your own: `type Terms(premium: Money, until: Time)`.
 
 `ada` is an asset. `n * price` is a `Money`. Numbers have no size limit, but nothing below zero can be
-stored or moved. A list that an action stores can only have simple elements, such as `Key`.
+stored or moved. A list that an action stores can only have simple elements, such as `Key`. Nothing limits
+its length.
 
 ## Journeys
 

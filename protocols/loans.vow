@@ -1,6 +1,6 @@
 protocol Loans
 
-state Offer(lender: Party, borrower: Owner, principal: Money, interest: Fraction, pledges: List<Price, max 8>, term: Duration, grace: Duration, until: Time)
+state Offer(lender: Party, borrower: Owner, principal: Money, interest: Fraction, pledges: List<Price>, term: Duration, grace: Duration, until: Time)
   holds principal, staked by lender
 
 state Loan(borrower: Owner, lender: Party, asset: Asset, due: Int, pledge: Asset, deadline: Time, release: Time)

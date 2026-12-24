@@ -12,3 +12,9 @@ at 0 to 10: alice offer(1_000_000, 50_000_000, 1/20, 1000, 9000, alice) as flop
 at 100 to 200: bob lend(4_000_000) on flop
 at 1000 to 1100: bob refund(1_000_000) on flop
 at 1000 to 1100: bob refund(3_000_000) on flop, alice refund(1_000_000) on flop
+
+at 0 to 10: alice offer(1_000_000, 5_000_000, 1/20, 1000, 9000, alice) as idle
+at 100 to 200: bob lend(6_000_000) on idle
+rejected at 1000 to 1100: bob refund(6_000_000) on idle
+at 9000 to 9100: bob reclaim(6_000_000) on idle
+at 9000 to 9100: alice reclaim(1_000_000) on idle

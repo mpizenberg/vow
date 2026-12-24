@@ -187,6 +187,10 @@ Model :: [].{
         deals : List(Model.Deal),
     }
 
+    ## Whether some action changes a state without the one it belongs to.
+    acts_alone : Protocol, Str -> Bool
+    acts_alone = |protocol, kind| protocol.deals.any(|d| d.state == Ok(kind))
+
     ## The name by which actions refer to a state: its kind with a small first letter.
     variable : Str -> Str
     variable = |kind| {

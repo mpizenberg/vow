@@ -67,7 +67,9 @@ Rule :: [].{
                 kind: kind.name,
                 actions: [],
                 hints: [],
-                facts: kind.invariants.concat(kind.shape),
+                # The state that this one replaces hands out less than half of the claims. So only one
+                # output has the others, and it is the one that both scripts mean.
+                facts: kind.invariants.concat(kind.shape).concat(kind.claim.map_ok(|c| [minority(Poly.named("${c}.supply"))]) ?? []),
                 changes: [],
                 payments: [],
                 side: Err(NoSide),
@@ -179,6 +181,9 @@ Rule :: [].{
         { name: Rule.net(c.asset.key), value: if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change } }
     }))
 }
+
+minority : Poly -> Model.Fact
+minority = |claims| Model.Fact.AtLeastZero(Poly.minus(Poly.of(Model.whole_supply // 2), claims))
 
 # The numbers in the datum of the state that a rule leads to.
 stored : Model.Kind, Rule.Rule -> List({ name : Str, value : Poly })
@@ -323,7 +328,9 @@ rule = |kind, deals, anywhere| {
     }
     moves = deals.join_map(|d| d.moves)
     flows = forward(moves.keep_if(|m| m.into), Bool.True, least).concat(forward(moves.drop_if(|m| m.into), Bool.False, least)).concat(forward(first.payments, Bool.True, least))
-    var $sum = { unknown: [], facts: first.facts.concat(flows), nets: [], made, beside: made_beside(first.payments), ends }
+    issued = made.map_ok(|c| c.holds.map(|m| if m.into { Poly.negate(m.amount.num) } else { m.amount.num })) ?? []
+    few = if issued.is_empty() { [] } else { [minority(issued.fold(Poly.zero, Poly.plus))] }
+    var $sum = { unknown: [], facts: first.facts.concat(flows).concat(few), nets: [], made, beside: made_beside(first.payments), ends }
     for d in deals {
         additive(d)?
         positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(least))))
@@ -335,7 +342,9 @@ rule = |kind, deals, anywhere| {
     for p in first.payments {
         (next, amount) = settle($sum, "pay#${$k.to_str()}", p.amount, p.round, Bool.True)
         $sum = next
-        $payments = match $payments.find_first_index(|q| q.to == p.to and q.made.is_ok() == p.made.is_ok()) {
+        # Two names may stand for the same asset, so each gets an output of its own.
+        joins = |q| q.to == p.to and if p.made.is_ok() { q.made.is_ok() } else { q.made.is_err() and q.lines.any(|l| l.asset.key == p.asset.key) }
+        $payments = match $payments.find_first_index(joins) {
             Ok(i) => $payments.update(i, |q| { ..q, lines: add_net(q.lines, p.asset, amount) }) ?? $payments
             Err(_) => $payments.append({ to: p.to, lines: [{ asset: p.asset, amount }], made: p.made })
         }
@@ -582,8 +591,7 @@ closing = |kind, r| {
         ..r,
         name: "last ${r.name}",
         hints: r.hints.drop_if(|h| everything.any(|e| e.name == h)),
-        # Claims are outstanding as long as the state lives.
-        facts: facts.drop_if(|f| f == Model.Fact.AtLeastZero(Poly.minus(Poly.named("${claim}.supply"), Poly.of(1)))),
+        facts,
         changes,
         next: Closes(Err(ToCaller)),
     })

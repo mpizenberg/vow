@@ -7,7 +7,7 @@ state Bid(bidder: Party, item: Asset, price: Money)
   holds price, staked by bidder
 
 state Pledge(bidder: Party, item: Asset, price: Money, until: Time, deadline: Time)
-  staked by bidder
+  holds item, staked by bidder
 
 state Reserved(seller: Party, bidder: Party, price: Money, deadline: Time)
   staked by seller

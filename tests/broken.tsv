@@ -25,3 +25,12 @@ account	2 of owners can control	agent can spend(n)
 exchange	anyone can remove(n)	never add with remove
 vesting	holder can finish	holder can release(n) when n <= grant.asset
 insurance	, where cover >= 1	
+loans	only settle, seize, unlock lower loan.pledge / due	never lowers loan.pledge / due
+lending	only borrow, repay, liquidate move pool.lent	never lowers loan.debt
+lending	never lowers worth	never lowers pool.asset - total loan.since
+insurance	caller -> pool : s Share	caller -> pool : 1 ada
+insurance	policy -> caller : rest	policy -> caller : 1 ada
+insurance	  policy ends as Expired	  policy ends as Expired\n  policy ends as Expired
+vesting	grant -> holder : rest	grant -> holder : rest\n  grant -> caller : rest
+subscription	next: next + period)	next: next + period)\n  plan becomes plan()
+vault	caller -> new pool : n asset	caller -> new pool : n asset\n  caller -> new pool : n asset

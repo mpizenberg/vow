@@ -7,6 +7,7 @@ import Model
 import Poly
 import Prim
 import Ratio
+import Rule
 import Syntax
 import Unique
 
@@ -32,10 +33,27 @@ Elab :: [].{
         for c in source.claims.keep_if(|c| unknown(c.of)) {
             return error(c.at, "There is no state called `${c.of}`.")
         }
+        has_claim = |name| source.claims.any(|c| c.of == name)
+        for s in source.states {
+            match s.of {
+                Ok(whole) if unknown(whole) => return error(s.at, "There is no state called `${whole}`.")
+                Ok(whole) if !has_claim(whole) => return error(s.at, "`${s.name}` can only belong to a state that has a claim, and `${whole}` has none.")
+                Ok(_) if has_claim(s.name) or source.states.any(|x| x.of == Ok(s.name)) => return error(s.at, "`${s.name}` belongs to another state, so it can't have claims or states of its own.")
+                _ => {}
+            }
+        }
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
-        base = { source, names: params.names, kind: Err(NoState), caller: "caller" }
+        base = { source, names: params.names, shared: params.names, kind: Err(NoState), caller: "caller" }
         kinds = source.states.map_try(|s| kind(base, s))?
-        deals = source.actions.map_try(|a| deal(base, kinds, a))?
+        deals = source.actions.map_try(|a| deal(base, kinds, a))?.map(|d| { ..d, facts: Unique.of(d.facts.concat(not_zero(d, kinds, params.facts))) })
+        for d in deals {
+            polys = d.facts.join_map(polys_of).concat(d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| [r.num, r.den]))
+            known = deals.keep_if(|x| x.state == d.state).join_map(|x| x.params).concat(kinds.join_map(|k| k.reads.map(|r| r.name)))
+            match polys.join_map(Poly.vars).find_first(|v| v.starts_with("total ") and !known.contains(v.drop_prefix("total "))) {
+                Ok(v) => return error(d.at, "`${d.action}` needs `${v}`, but it can only see the actions on its own state.")
+                Err(_) => {}
+            }
+        }
         Ok({ name: source.name, params: source.params, param_reads: params.reads, param_facts: params.facts, kinds, deals })
     }
 
@@ -67,6 +85,8 @@ Elab :: [].{
 Scope : {
     source : Syntax.Protocol,
     names : List((Str, Model.Val)),
+    # Those that a definition for the whole protocol can use.
+    shared : List((Str, Model.Val)),
     kind : Try(Str, [NoState]),
     # How the source calls the person who submits the transaction.
     caller : Str,
@@ -84,7 +104,8 @@ promise_scope = |source, p, kind_name, given| {
         Err(_) => []
     }
     arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
-    Ok({ source, names: arguments.concat(own).concat(states).concat(params.names), kind: Ok(kind_name), caller: "caller" })
+    shared = own.concat(states).concat(params.names)
+    Ok({ source, names: arguments.concat(shared), shared, kind: Ok(kind_name), caller: "caller" })
 }
 
 # ---- storage ----
@@ -117,7 +138,7 @@ decode = |source, type, slot, path, at| {
     one = |val| Ok({ val, reads: [], facts: [], used: 1 })
     positive = |name| Model.Fact.AtLeastZero(Poly.minus(Poly.named(name), Poly.of(1)))
     match type {
-        ListOf(item, _) => one(Model.Val.Items(Expr.as_list(slot(0)), item))
+        ListOf(item) => one(Model.Val.Items(Expr.as_list(slot(0)), item))
         Named("Int") | Named("Time") | Named("Duration") => Ok({ val: Model.Val.Num(Ratio.named(path)), reads: [int(0, path)], facts: [], used: 1 })
         Named("Party") => one(Model.Val.Party(slot(0)))
         Named("Owner") => one(Model.Val.Owner(slot(0)))
@@ -158,7 +179,7 @@ encode = |source, type, path, v, at| {
         }
         (Named("Fraction"), Num(r)) | (Named("Ratio"), Num(r)) => Ok([Computed("${path}.num", r.num), Computed("${path}.den", r.den)])
         (Named("Party"), Party(e)) | (Named("Owner"), Owner(e)) | (Named("Key"), Key(e)) | (Named("Bytes"), Raw(e)) => Ok([Stored(e)])
-        (ListOf(_, _), Items(e, _)) => Ok([Stored(Expr.Call(Prim.list_data, [e]))])
+        (ListOf(_), Items(e, _)) => Ok([Stored(Expr.Call(Prim.list_data, [e]))])
         (Named("Asset"), AssetOf(a)) => Ok(of_asset(a))
         (Named("Money"), Money(a, amount)) if amount.is_whole() => Ok(of_asset(a).append(Computed("${path}.amount", amount.num)))
         (Named("Price"), Price(a, r)) => Ok(of_asset(a).concat([Computed("${path}.num", r.num), Computed("${path}.den", r.den)]))
@@ -239,9 +260,14 @@ kind = |base, s| {
         shape: [],
         reads: d.reads.concat(amounts).concat(supply).concat(sealed),
     }
-    inside = { ..scope, kind: Ok(s.name), names: base.source.states.map(|x| (Model.variable(x.name), Model.Val.StateOf(x.name))).concat(scope.names) }
+    names = base.source.states.map(|x| (Model.variable(x.name), Model.Val.StateOf(x.name))).concat(scope.names)
+    inside = { ..scope, kind: Ok(s.name), names, shared: names }
     invariants = s.invariants.map_try(|e| {
         facts = condition(inside, e)?
+        members = base.source.states.keep_if(|x| x.of == Ok(s.name)).map(|x| "total ${Model.variable(x.name)}.")
+        if facts.join_map(polys_of).join_map(Poly.vars).any(|v| v.starts_with("total ") and !members.any(|m| v.starts_with(m))) {
+            return error(Syntax.Exp.pos(e), "A state only knows totals over the states that belong to it.")
+        }
         lasts = |f| match f {
             AtLeastZero(p) => Poly.degree(p, "now") == 0 or Poly.all_positive(Poly.linear_in(p, "now").factor)
             _ => Bool.True
@@ -251,8 +277,20 @@ kind = |base, s| {
     shape = d.names.map_try(|(name, v)| shapes(v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
     # Whoever locks assets in a state without claims is the only one who knows what is in it.
     checked = if claim.is_ok() { shape?.join() } else { [] }
-    assets = holds.map(|h| h.asset).concat(claim.map_ok(|c| [claim_asset(c, s.name)]) ?? [])
+    assets = holds.map(|h| h.asset).concat(tokens(known))
     Ok({ ..known, invariants: d.facts.concat(invariants), shape: checked.concat(pairs(assets, assets)) })
+}
+
+# The claims and seals that a state holds.
+tokens : Model.Kind -> List(Model.Asset)
+tokens = |k| {
+    id = Expr.Free("${Model.variable(k.name)}.id")
+    claims = k.claim.map_ok(|c| [claim_asset(c, k.name)]) ?? []
+    seals = match k.of {
+        Ok(whole) => [{ ..seal_of(whole), name: Expr.Call(Prim.cons_bytes, [Expr.int(0), id]) }]
+        Err(_) => k.seal.map_ok(|s| [s]) ?? []
+    }
+    claims.concat(seals)
 }
 
 # What has to be true of data for it to be such a value. Numbers are checked where they are used.
@@ -377,7 +415,7 @@ eval = |scope, e| match e {
                 Err(_) => {}
             }
             match scope.source.lets.find_first(|l| l.name == name and l.params.is_empty()) {
-                Ok(l) => eval(scope, l.body)
+                Ok(l) => eval({ ..scope, names: scope.shared }, l.body)
                 Err(_) => error(at, "I don't know what `${name}` is.")
             }
         }
@@ -385,7 +423,7 @@ eval = |scope, e| match e {
     Apply(name, args, at) => match scope.source.lets.find_first(|l| l.name == name) {
         Ok(l) if l.params.len() == args.len() => {
             values = args.map_try(|a| eval(scope, a))?
-            eval({ ..scope, names: List.map2(l.params, values, |p, v| (p, v)).concat(scope.names) }, l.body)
+            eval({ ..scope, names: List.map2(l.params, values, |p, v| (p, v)).concat(scope.shared) }, l.body)
         }
         Ok(l) => error(at, "`${name}` takes ${l.params.len().to_str()} arguments.")
         Err(_) => error(at, "I don't know the function `${name}`.")
@@ -434,8 +472,9 @@ eval = |scope, e| match e {
     }
     # Over all the states of a kind that belong to one other.
     Total(Dot(Name(member, _), field, at), _) if scope.source.states.any(|x| Model.variable(x.name) == member) => {
+        is_field = scope.source.states.any(|x| Model.variable(x.name) == member and x.fields.any(|f| f.name == field))
         match eval(scope, Syntax.Exp.Dot(Name(member, at), field, at))? {
-            Num(r) if r == Ratio.named("${member}.${field}") => Ok(Model.Val.Num(Ratio.named("total ${member}.${field}")))
+            Num(r) if is_field and r == Ratio.named("${member}.${field}") => Ok(Model.Val.Num(Ratio.named("total ${member}.${field}")))
             _ => error(at, "Only a field that is a number has a total.")
         }
     }
@@ -620,6 +659,13 @@ deal = |base, kinds, a| {
         Ends(name, _) => [{ name, at: s.at }]
         _ => []
     })
+    for list in [emptied, ended] {
+        for e in list {
+            if list.count_if(|x| x.name == e.name) > 1 {
+                return error(e.at, "`${e.name}` can only end once, and one person gets its rest.")
+            }
+        }
+    }
     for e in ended.drop_if(|x| emptied.any(|y| y.name == x.name)) {
         return error(e.at, "`${e.name}` ends, so say who gets what it still holds, as in `${e.name} -> caller : rest`.")
     }
@@ -653,10 +699,12 @@ deal = |base, kinds, a| {
         Ok({ name: p.name, val: d.val, reads: d.reads, facts: d.facts })
     })?
     params = amounts.map(|p| (p.name, Model.Val.Num(Ratio.named(param_name(p.name))))).concat(given.map(|g| (g.name, g.val)))
+    shared = own_fields.concat(state_names).concat(base.names)
     outer = {
         ..base,
         kind: state.map_err(|_| NoState),
-        names: params.concat(own_fields).concat(state_names).concat(base.names),
+        names: params.concat(shared),
+        shared,
         caller: match a.by {
             [one] => Syntax.Exp.show(one)
             _ => "caller"
@@ -719,6 +767,25 @@ deal = |base, kinds, a| {
         AtLeastZero(p) | IsZero(p) => Poly.vars(p)
         _ => []
     }).concat(finished.moves.concat(finished.creates.join_map(|c| c.holds)).join_map(|m| Poly.vars(m.amount.num)))
+    match beside {
+        Ok(k) if !ended.any(|e| e.name == Model.variable(k.name)) => {
+            name = Model.variable(k.name)
+            return error(a.at, "`${a.name}` uses `${name}` beside another state, which only works if `${name}` ends. Say how, as in `${name} ends as Closed`.")
+        }
+        _ => {}
+    }
+    match finished.creates {
+        [c, ..] if finished.state.is_err() => {
+            name = Model.variable(c.kind)
+            if c.claim.is_err() {
+                return error(a.at, "Nothing would check `${a.name}`, because `${c.kind}` has no claim. Whoever wants a `${name}` can create one without an action.")
+            }
+            if finished.creates.len() > 1 or !finished.payments.is_empty() {
+                return error(a.at, "An action that creates a `${name}` can't also pay someone or create something else.")
+            }
+        }
+        _ => {}
+    }
     used = states.concat(finished.creates.map(|c| c.kind))
     match kinds.find_first(|k| !used.contains(k.name) and read.any(|v| v.starts_with("${Model.variable(k.name)}."))) {
         Ok(k) => return error(a.at, "`${a.name}` reads `${Model.variable(k.name)}`, but no flow or change of it says which one.")
@@ -767,16 +834,35 @@ news = |d, own, outside, at| {
         Different(a, b) => from_outside(a.policy) or from_outside(b.policy)
         _ => Bool.False
     })
-    stored_assets = made.join_map(|c| new_pairs(c.assets.map(|a| a.asset)))
-    paid_assets = d.payments.join_map(|p| new_pairs(d.payments.keep_if(|q| q.to == p.to).map(|q| q.asset)))
-    held = own.map_ok(|k| k.holds.map(|h| h.asset).concat(k.claim.map_ok(|c| [claim_asset(c, k.name)]) ?? [])) ?? []
+    own_tokens = own.map_ok(tokens) ?? []
+    stored_assets = made.join_map(|c| new_pairs(c.assets.map(|a| a.asset).concat(own_tokens)))
+    held = own.map_ok(|k| k.holds.map(|h| h.asset)).map_ok(|h| h.concat(own_tokens)) ?? []
     ends = match d.next {
         End(_) => Bool.True
         _ => Bool.False
     }
-    is_seal = |a| Ok(a.key) == own.map_ok(|k| k.seal.map_ok(|s| s.key) ?? "")
-    unlisted = d.moves.map(|m| m.asset).drop_if(|a| ends or is_seal(a) or held.any(|h| h.key == a.key))
-    Ok(Unique.of(checks.concat(stored_assets).concat(pairs(unlisted, held.concat(unlisted))).concat(paid_assets)))
+    # Those of the state that takes the place of this one.
+    unlisted = d.moves.map(|m| m.asset).drop_if(|a| ends or held.any(|h| h.key == a.key))
+    Ok(Unique.of(checks.concat(stored_assets).concat(pairs(unlisted, held.concat(unlisted)))))
+}
+
+polys_of : Model.Fact -> List(Poly)
+polys_of = |f| match f {
+    AtLeastZero(p) | IsZero(p) => [p]
+    _ => []
+}
+
+# What an action divides by is at least one. States are made so that they never break this. What
+# depends on anything else, such as the time or a statement from outside, is checked by the action.
+not_zero : Model.Deal, List(Model.Kind), List(Model.Fact) -> List(Model.Fact)
+not_zero = |d, kinds, known| {
+    absent = |p| Poly.replace(p, Poly.vars(p).keep_if(|v| d.params.contains(v) or v.starts_with("total ")).map(|name| { name, value: Poly.zero }))
+    kept = |p| {
+        least = absent(p)
+        grows = Poly.all_positive(Poly.minus(p, least))
+        grows and kinds.any(|k| Poly.vars(least).all(|v| k.reads.any(|r| r.name == v)))
+    }
+    Rule.divisors(d).drop_if(kept).map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).drop_if(|f| known.contains(f))
 }
 
 base_reads : Try(Model.Kind, err) -> List(Model.Read)
@@ -826,7 +912,7 @@ statement = |scope, kinds, d, s| match s.what {
                 return error(s.at, "`${from}` can't become `${to}`. States with claims, and those that belong to another one, stay of the same kind until they end.")
             }
             c = creation(scope, kinds, k.name, args, s.at)?
-            Ok(({ ..d, next: Become(c) }, scope))
+            Ok((leads_to(d, Become(c), s.at)?, scope))
         }
         Ok(_) => error(s.at, "`${from}` is not the state this action changes.")
         Err(_) => error(s.at, "There is no state called `${to}`.")
@@ -840,6 +926,12 @@ statement = |scope, kinds, d, s| match s.what {
         to = holder(scope, f.to, s.at)?
         flow(scope, kinds, d, from, to, f, s.at).map_ok(|next| (next, scope))
     }
+}
+
+leads_to : Model.Deal, Model.Next, Syntax.Pos -> Try(Model.Deal, Syntax.Error)
+leads_to = |d, next, at| match d.next {
+    Stay => Ok({ ..d, next })
+    _ => error(at, "`${d.action}` already says what becomes of `${d.state.map_ok(Model.variable) ?? "it"}`.")
 }
 
 # A state that ends beside its whole returns the seal that proves it belongs there. So does the
@@ -874,8 +966,9 @@ flow = |scope, kinds, d, from, to, f, at| {
         }
         Rest => return match (from, to) {
             (State(k), Caller) if d.side == Ok(k) => Ok(d)
-            (State(_), Caller) => Ok({ ..d, next: End(Err(ToCaller)) })
-            (State(_), Someone(address)) => Ok({ ..d, next: End(Ok(address)) })
+            (State(k), Caller) if d.state == Ok(k) => leads_to(d, End(Err(ToCaller)), at)
+            (State(k), Someone(address)) if d.state == Ok(k) => leads_to(d, End(Ok(address)), at)
+            (State(k), Someone(_)) => error(at, "`${Model.variable(k)}` ends beside another state, so its rest can only go to the caller.")
             _ => error(at, "Only a state has a `rest` to give, to the caller or to a party.")
         }
     }
@@ -896,11 +989,23 @@ flow = |scope, kinds, d, from, to, f, at| {
         Err(_) => if amount.is_whole() { Ok(Exact) } else { error(at, "This amount may not be a whole number. Say who gains the remainder, as in `rounding for pool`.") }
     }
     round = receiver?
+    if round == Exact and Poly.mentions(amount.num, "now") {
+        return error(at, "This amount changes with time, and a script only knows an interval. Say who gains the difference, as in `rounding for pool`.")
+    }
+    listed = |kind_name, assets| if assets.any(|x| x.key == asset.key) {
+        Ok({})
+    } else {
+        name = Model.variable(kind_name)
+        error(at, "`${name}` doesn't say that it can hold this asset. Add it to the `holds` of `${kind_name}`.")
+    }
+    of_kind = |name, assets| kinds.find_first(|k| Ok(k.name) == name).map_ok(assets) ?? []
+    lists = |k| k.holds.map(|h| h.asset).concat(tokens(k))
     move = |into| { asset, into, amount, round }
     # A state that has just changed still moves its own assets, but hands out its new claims.
     onto = |deal_so_far, kind_name, into| match deal_so_far.next {
         Become(c) if c.kind == kind_name and deal_so_far.state != Ok(kind_name) => {
             if c.claim != Ok(asset.key) {
+                listed(kind_name, c.assets.map(|a| a.asset).concat(of_kind(d.state, lists)))?
                 Ok({ ..deal_so_far, moves: deal_so_far.moves.append(move(into)) })
             } else if round == Exact {
                 Ok({ ..deal_so_far, next: Become({ ..c, holds: c.holds.append(move(into)) }) })
@@ -911,8 +1016,13 @@ flow = |scope, kinds, d, from, to, f, at| {
         _ => match deal_so_far.creates.find_first_index(|c| c.kind == kind_name) {
             # All it holds is released, so nothing limits what leaves it.
             _ if deal_so_far.side == Ok(kind_name) and !into => Ok(deal_so_far)
-            Ok(i) => Ok({ ..deal_so_far, creates: deal_so_far.creates.update(i, |c| { ..c, holds: c.holds.append(move(into)) }) ?? [] })
+            Ok(i) => {
+                created = deal_so_far.creates.get(i).map_ok(|c| c.assets.map(|a| a.asset)) ?? []
+                listed(kind_name, created.concat(of_kind(Ok(kind_name), tokens)))?
+                Ok({ ..deal_so_far, creates: deal_so_far.creates.update(i, |c| { ..c, holds: c.holds.append(move(into)) }) ?? [] })
+            }
             Err(_) => if deal_so_far.state == Ok(kind_name) {
+                listed(kind_name, of_kind(d.state, lists))?
                 Ok({ ..deal_so_far, moves: deal_so_far.moves.append(move(into)) })
             } else {
                 error(at, "`${kind_name}` is not a state of this action.")
@@ -938,13 +1048,14 @@ flow = |scope, kinds, d, from, to, f, at| {
             }
             seal = whole.seal ? |_| { at, message: "`${whole.name}` has no seal." }
             made = creation(scope, kinds, k, args, at)?
+            listed(k, made.assets.map(|a| a.asset))?
             address = script_address(k, made)
             one = Ratio.of(Poly.of(1))
             Ok({
                 ..given,
                 facts: given.facts.append(genuine(seal, Model.variable(whole.name))),
                 moves: given.moves.append({ asset: seal, into: Bool.False, amount: one, round: Exact }),
-                payments: given.payments.concat([{ to: address, asset, amount, round, made: Ok(made) }, { to: address, asset: seal, amount: one, round: Exact, made: Ok(made) }]),
+                payments: [{ to: address, asset, amount, round, made: Ok(made) }, { to: address, asset: seal, amount: one, round: Exact, made: Ok(made) }].concat(given.payments),
             })
         }
         # Beside a state that is spent, a new one is paid for like a party. The payment's mark takes

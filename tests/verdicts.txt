@@ -8,6 +8,7 @@ auction rising: proved, if the fields of the `Lot` make sense. Nothing checks th
 auction exclusive: proved
 bond fixed: proved
 bond refundable: proved
+bond reclaimable: proved
 bond exclusive: proved
 bounty growing: proved
 bounty recovered: proved, if the fields of the `Prize` make sense. Nothing checks them

@@ -2,7 +2,7 @@ protocol CoveredOption
 
 type Terms(premium: Money, strike: Price, until: Time)
 
-state Listed(writer: Party, give: Money, menu: List<Terms, max 8>)
+state Listed(writer: Party, give: Money, menu: List<Terms>)
   holds give, staked by writer
 
 state Written(writer: Party, give: Asset, strike: Price, until: Time)

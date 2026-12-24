@@ -120,7 +120,7 @@ slots = |source, type, value, at| {
         [Data.B(policy), Data.B(token)]
     }
     match (type, value) {
-        (ListOf(item, _), Many(items)) => {
+        (ListOf(item), Many(items)) => {
             all = items.map_try(|x| slots(source, item, x, at).map_ok(|s| match s {
                 [one] if Syntax.Type.is_plain(item) => one
                 _ => Data.Array(s)
@@ -571,9 +571,9 @@ spend = |w, d, live, uses, e| {
                 Err(_) => Err(Nothing)
             }
             value = Ledger.set([], bytes_at(scene, q.asset.policy), bytes_at(scene, q.asset.name), n)
-            $payments = match $payments.find_first_index(|x| x.whom == q.to and x.made == made) {
+            $payments = match $payments.find_first_index(|x| x.whom == q.to and x.made == made and (made.is_ok() or x.asset == q.asset.key)) {
                 Ok(i) => $payments.update(i, |x| { ..x, value: Ledger.add(x.value, value) }) ?? $payments
-                Err(_) => $payments.append({ whom: q.to, to, value, made })
+                Err(_) => $payments.append({ whom: q.to, asset: q.asset.key, to, value, made })
             }
         }
     }
@@ -684,8 +684,8 @@ spend = |w, d, live, uses, e| {
         End(Ok(address)) => {
             to = data_at(scene, address) ?? Data.B([])
             name = "pay:${$k.to_str()} ${live.label}"
-            output = { address: address_of(to), value: left, datum: tag, script: Err(NoScript) }
-            draft = { ..$d, others: $d.others.append((name, output)) }
+            (output, added) = fund({ address: address_of(to), value: left, datum: tag, script: Err(NoScript) })
+            draft = gain({ ..$d, others: $d.others.append((name, output)) }, payer, Ledger.negate(added))
             Ok(keep(draft, Err(Gone), index, all_hints.append(("pay:${$k.to_str()}", Position(name)))))
         }
     }
@@ -703,7 +703,7 @@ filled = |source, type, path, choice, value| {
         [Data.B(policy), Data.B(token)]
     }
     match type {
-        ListOf(item, _) => [Data.Array(if Syntax.Type.is_plain(item) {
+        ListOf(item) => [Data.Array(if Syntax.Type.is_plain(item) {
             ["1", "2", "3"].join_map(|k| filled(source, item, "${path} ${k}", choice, value))
         } else {
             [Data.Array(filled(source, item, choice, choice, value))]
@@ -784,12 +784,15 @@ by_rule = |scene, kind, state, r, published, value, e| {
     }
     ended = if next.is_ok() { [] } else { issued(kind, own_id).map(|name| (name, Ledger.amount(after, script.hash, name))).drop_if(|(_, n)| n.is_zero()) }
     rest = match r.next {
-        Ends(Ok(address)) => [("pay:${r.payments.len().to_str()}", {
-            address: address_of(data_at(scene, address) ?? Data.B([])),
-            value: ended.fold(after, |v, (name, _)| Ledger.set(v, script.hash, name, Int.zero)),
-            datum: Ok(Ledger.ref_data(state.ref)),
-            script: Err(NoScript),
-        })]
+        Ends(Ok(address)) => {
+            (output, _) = fund({
+                address: address_of(data_at(scene, address) ?? Data.B([])),
+                value: ended.fold(after, |v, (name, _)| Ledger.set(v, script.hash, name, Int.zero)),
+                datum: Ok(Ledger.ref_data(state.ref)),
+                script: Err(NoScript),
+            })
+            [("pay:${r.payments.len().to_str()}", output)]
+        }
         _ => []
     }
     paid = r.payments.map_with_index(|p, k| (p, k)).map_try(|(p, k)| {
@@ -947,7 +950,10 @@ assemble = |w, d, e| {
     })
     ordered = Ledger.sorted({ ..Ledger.empty, inputs: d.states.map(|s| s.input).concat(wallets.map(|x| x.input)) }).inputs
     plain = |address, value| { address, value, datum: Err(NoDatum), script: Err(NoScript) }
-    spare = d.others.concat(wallets.map(|x| ("change ${x.who}", { ..x.input.output, value: x.rest }))).concat(absent.map(|a| ("shown", plain(a, small))))
+    # A new state that could be mistaken for the successor of another one comes after all successors.
+    is_late = d.live.any(|l| d.others.any(|(name, _)| name == l.output) and Model.acts_alone(w.protocol, l.kind))
+    (early, late) = if is_late { ([], d.others) } else { (d.others, []) }
+    spare = early.concat(wallets.map(|x| ("change ${x.who}", { ..x.input.output, value: x.rest }))).concat(absent.map(|a| ("shown", plain(a, small))))
     # A state's successor sits where its input does. The rest fills the gaps.
     var $spare = spare
     var $outputs = []
@@ -963,14 +969,14 @@ assemble = |w, d, e| {
                     $spare = $spare.drop_first(1)
                 }
                 Err(_) => {
-                    if d.states.any(|s| s.next.is_ok()) {
+                    if is_late or d.states.any(|s| s.next.is_ok()) {
                         $outputs = $outputs.append(("filler", plain(wallet("filler"), small)))
                     }
                 }
             }
         }
     }
-    $outputs = $outputs.concat($spare)
+    $outputs = $outputs.concat($spare).concat(late)
     names = $outputs.map(|(n, _)| n)
     kinds = Unique.of(d.states.map(|s| s.kind).concat(d.mints.map(|m| m.kind)))
     needed = kinds.map(|k| find_script(w, k)).fold([], |all, s| match s {
@@ -1019,8 +1025,15 @@ assemble = |w, d, e| {
         Shown(address) => $outputs.find_first_index(|(_, o)| o.address == address) ?? 0
         Signer(key) => signers.find_first_index(|k| k == key) ?? 0
     })
+    fill : Lower.Case, List((Str, Hint)) -> List(Data)
     fill = |case, hints| case.hints.map(|name| match hints.find_first(|(n, _)| n == name) {
         Ok((_, Exactly(x))) => x
+        # A payment is counted from the one before it.
+        Ok((_, h)) if name.starts_with("pay:") and name != "pay:0" => {
+            k = U64.from_str(name.drop_prefix("pay:")) ?? 1
+            before = hints.find_first(|(n, _)| n == "pay:${(k - 1).to_str()}").map_ok(|(_, x)| position(x)) ?? Int.zero
+            Data.I(Int.minus(Int.minus(position(h), before), Int.one))
+        }
         Ok((_, h)) => Data.I(position(h))
         Err(_) => Data.I(Int.zero)
     })

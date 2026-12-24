@@ -181,11 +181,8 @@ type_exp = |c| {
     }
     (_, c2) = word(c1, "<")?
     (item, c3) = type_exp(c2)?
-    (_, c4) = word(c3, ",")?
-    (_, c5) = word(c4, "max")?
-    (n, c6) = number_token(c5)?
-    (_, c7) = word(c6, ">")?
-    Ok((Syntax.Type.ListOf(item, n.to_u64() ?? 0), c7))
+    (_, c4) = word(c3, ">")?
+    Ok((Syntax.Type.ListOf(item), c4))
 }
 
 state : Cursor, Syntax.Pos -> Try(Syntax.State, Syntax.Error)

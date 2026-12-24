@@ -179,8 +179,12 @@ next_output = Expr.at(outputs, hint("own"))
 next_slots : Try(U64, [NoMark]) -> Expr
 next_slots = |mark| slots_in(datum_of(Expr.fields(next_output)), mark)
 
+# Each payment is counted from the one before it, so no output serves for two.
 pay_output : U64 -> Expr
-pay_output = |k| Expr.at(outputs, hint("pay:${k.to_str()}"))
+pay_output = |k| Expr.at(pay_from(k), hint("pay:${k.to_str()}"))
+
+pay_from : U64 -> Expr
+pay_from = |k| if k == 0 { outputs } else { Expr.Rest(Expr.Call(Prim.drop_list, [hint("pay:${(k - 1).to_str()}"), pay_from(k - 1)]), 1) }
 
 lookup : Model.Asset, Expr -> Expr
 lookup = |asset, value| Expr.Call(Prim.lookup_coin, [asset.policy, asset.name, value])
@@ -220,7 +224,7 @@ script = |checked, params, done, group| {
         },
         formula,
     ])
-    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(k, param_reads, r), k, r), expand(params, done, group, k, r, Bool.False)), r))
+    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(checked.protocol, k, r), k, r), expand(params, done, group, k, r, Bool.False)), r))
     (joint, single) = (rules.keep_if(|(_, r)| r.side.is_ok()), rules.drop_if(|(_, r)| r.side.is_ok()))
     # What ends beside its whole only checks that the script of the whole looks after it.
     guided = if joint.is_empty() { [] } else { [part(following(single.len()), guided_rule(whole.name))] }
@@ -546,10 +550,10 @@ approved = |a, name| {
 
 # ---- spending ----
 
-spending : Model.Kind, List(Model.Read), Rule.Rule -> Expr.Formula
-spending = |kind, param_reads, rule| {
+spending : Model.Protocol, Model.Kind, Rule.Rule -> Expr.Formula
+spending = |protocol, kind, rule| {
     own = Model.variable(kind.name)
-    q = quantities(kind, param_reads, rule)
+    q = quantities(kind, protocol.param_reads, rule)
     own_value = Expr.Free("${own}.value")
     # What the state holds after the changes this rule makes.
     final_value = rule.changes.fold(own_value, |v, c| {
@@ -565,28 +569,31 @@ spending = |kind, param_reads, rule| {
         out = pay_output(k)
         checks = match p.made {
             # Its identity tells apart what two states create in one transaction.
-            Ok(c) => [
+            Ok(c) => (if Model.acts_alone(protocol, c.kind) {
+                # Successors sit where their inputs do, and one of them could look just like this.
+                [Expr.empty_list(Expr.Call(Prim.drop_list, [hint("pay:${k.to_str()}"), inputs]))]
+            } else {
+                []
+            }).concat([
                 Expr.same_data(Expr.field(out, 2), datum_with([Expr.from_bytes(Expr.Free("${own}.id"))].concat(slot_exprs(c, q)), c.mark)),
                 Expr.has_tag(Expr.field(out, 3), 1),
-            ]
+            ])
             Err(_) => [Expr.same_data(Expr.field(out, 2), tag)]
         }
         Expr.Formula.All([Expr.same_data(Expr.field(out, 0), p.to)].concat(checks))
     })
-    last = rule.payments.len()
-    # Each payment has its own output, even if two of those who are paid are the same person.
-    marked = rule.payments.map_with_index(|p, k| (p, k)).drop_if(|(p, _)| p.made.is_ok()).map(|(_, k)| k).concat(match rule.next {
-        Ends(Ok(_)) => [last]
-        _ => []
-    })
-    apart = List.map2(marked, marked.drop_first(1), |a, b| Expr.less(hint("pay:${a.to_str()}"), hint("pay:${b.to_str()}")))
+    # Like any payment, this one can hold more, such as the lovelace that the ledger asks for.
     everything_to = |address| {
-        out = pay_output(last)
+        out = pay_output(rule.payments.len())
         # Claims and seals end with the state.
         without = |v, policy, name| Expr.Call(Prim.insert_coin, [policy, name, Expr.int(0), v])
         unclaimed = if kind.claim.is_ok() { without(final_value, Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id")) } else { final_value }
         left = kind.seal.map_ok(|s| without(unclaimed, s.policy, s.name)) ?? unclaimed
-        Expr.same_data(out, Expr.constr(0, [address, Expr.Call(Prim.value_data, [left]), tag, no_script]))
+        Expr.Formula.All([
+            Expr.same_data(Expr.field(out, 0), address),
+            Expr.same_data(Expr.field(out, 2), tag),
+            Expr.Formula.Check(Expr.Call(Prim.value_contains, [Expr.as_value(Expr.field(out, 1)), left])),
+        ])
     }
     claims_in = |value| Expr.Call(Prim.lookup_coin, [Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id"), value])
     minted_claims = claims_in(Expr.as_value(tx(4)))
@@ -619,7 +626,13 @@ spending = |kind, param_reads, rule| {
         Closes(_) => Expr.Formula.All([burnt(minted_claims, Expr.int(Model.whole_supply))].concat(unsealed))
         Appears(_) => Expr.Formula.Reject
     }
-    Expr.Formula.All(rule.facts.map_with_index(|f, i| fact(q, f, i)).concat(paid).concat(apart).append(next))
+    # A state that ends burns the whole supply of its seals, so they must all be back.
+    burns = |f| match (rule.next, kind.seal, f) {
+        (Ends(_), Ok(seal), IsZero(p)) | (Closes(_), Ok(seal), IsZero(p)) => Poly.vars(p) == [Rule.quantity(kind, seal)]
+        _ => Bool.False
+    }
+    facts = rule.facts.map_with_index(|f, i| if burns(f) { Expr.Formula.All([]) } else { fact(q, f, i) })
+    Expr.Formula.All(facts.concat(paid).append(next))
 }
 
 burnt : Expr, Expr -> Expr.Formula
