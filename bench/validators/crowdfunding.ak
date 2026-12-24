@@ -1,10 +1,10 @@
 use aiken/builtin.{
-  constr_data, head_list, insert_value, lookup_value, tail_list, un_b_data,
-  un_i_data, un_list_data, un_value_data, value_data,
+  head_list, insert_value, lookup_value, tail_list, un_b_data, un_i_data,
+  un_list_data, un_value_data,
 }
 use vow.{
   Context, Minting, Spending, Tx, as_purpose, at, both, earliest, first, latest,
-  none, second, supply, with_value,
+  receives, second, second_int, supply, with_value,
 }
 
 pub type Redeemer {
@@ -21,81 +21,87 @@ fn as_redeemer(d: Data) -> Redeemer {
 }
 
 // Datum: id, owner, goal, until.
-validator campaign(money: ByteArray, money_name: ByteArray) {
+
+fn money_in() {
+  lookup_value("", "", _)
+}
+
+validator campaign {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
+    let Tx { inputs, outputs, mint, validity, .. } = tx
+    let ref = first(purpose)
     when as_purpose(purpose) is {
       Minting ->
         vow.minting(
-          ctx,
-          fn(own, id, out, slots) {
+          inputs,
+          outputs,
+          mint,
+          ref,
+          redeemer,
+          fn(own, id, out, slots, hints) {
             let owner = tail_list(slots)
-            let goal = tail_list(owner)
             let value = un_value_data(second(out))
-            let amount = lookup_value(money, money_name, value)
+            let amount = money_in()(value)
+            let held = lookup_value(un_b_data(own), un_b_data(id), value)
             ( second(first(out)) == second(head_list(owner)) )
-              |> both(amount >= 1)
-              |> both(un_i_data(head_list(goal)) >= 1)
-              |> both(un_i_data(head_list(tail_list(goal))) >= 0)
               |> both(
-                  amount + lookup_value(un_b_data(own), un_b_data(id), value) == supply(),
+                  head_list(owner) == first(at(outputs, head_list(hints()))),
                 )
+              |> both(amount >= 1)
+              |> both(amount <= held)
+              |> both(second_int(owner) >= 1)
+              |> both(second_int(tail_list(owner)) >= 0)
+              |> both(amount + held == supply())
           },
         )
       Spending -> {
-        let ref = first(purpose)
         let datum = second(purpose)
-        let Tx { inputs, outputs, mint, validity, .. } = tx
         let index = first(redeemer)
         let input = at(inputs, index)
         let out = second(input)
         let id = un_list_data(first(datum))
-        let owner = tail_list(id)
-        let goal = tail_list(owner)
-        let until = un_i_data(head_list(tail_list(goal)))
+        let goal = tail_list(tail_list(id))
+        let until = second_int(goal)
         let own = un_b_data(first(first(first(out))))
         let name = un_b_data(head_list(id))
-        let pledges = lookup_value(own, name, _)
-        let moneys = lookup_value(money, money_name, _)
         let value = un_value_data(second(out))
-        let held = pledges(value)
+        let held = lookup_value(own, name, value)
         let issued = supply() - held
-        let burnt = fn(n) { pledges(un_value_data(mint)) + n == 0 }
+        let burnt = fn(n) {
+          lookup_value(own, name, un_value_data(mint)) + n == 0
+        }
         let goal = un_i_data(head_list(goal))
         let ended = fn(ok) { ( earliest(validity) >= until ) |> both(ok) }
         ( first(input) == ref )
+          // Only the genuine state keeps most claims.
+          |> both(issued <= held)
           |> both(
               when as_redeemer(redeemer) is {
                 Withdraw ->
-                  (
-                    at(outputs, second(redeemer)) == constr_data(
-                      0,
-                      [
-                        head_list(owner),
-                        value_data(insert_value(own, name, 0, value)),
-                        constr_data(2, [ref]),
-                        none(),
-                      ],
-                    )
+                  receives(
+                    at(outputs, second(redeemer)),
+                    head_list(tail_list(id)),
+                    insert_value(own, name, 0, value),
+                    ref,
                   )
                     |> ended
                     |> both(issued >= goal)
                     |> both(burnt(held))
                 LastRefund ->
                   ended(issued < goal)
-                    |> both(moneys(value) == issued)
                     |> both(burnt(supply()))
                 _ -> {
                   let next = at(outputs, index)
-                  let after = moneys(un_value_data(second(next)))
-                  let n = after - moneys(value)
+                  let after = money_in()(un_value_data(second(next)))
+                  let n = after - money_in()(value)
                   // Money and pledges change places, one for one.
                   (
                     next == with_value(
                       out,
                       insert_value(
-                        money,
-                        money_name,
+                        "",
+                        "",
                         after,
                         insert_value(own, name, held - n, value),
                       ),
@@ -104,8 +110,13 @@ validator campaign(money: ByteArray, money_name: ByteArray) {
                     |> both(
                         when as_redeemer(redeemer) is {
                           Contribute ->
-                            ( n >= 1 ) |> both(latest(validity) <= until)
-                          Refund -> ended(issued < goal) |> both(n < 0)
+                            ( n >= 1 )
+                              |> both(issued + n <= held - n)
+                              |> both(latest(validity) <= until)
+                          Refund ->
+                            ended(issued < goal)
+                              |> both(n < 0)
+                              |> both(issued + n >= 1)
                           _ -> fail
                         },
                       )

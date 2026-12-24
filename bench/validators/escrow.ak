@@ -1,10 +1,10 @@
 use aiken/builtin.{
-  constr_data, drop_list, head_list, insert_value, lookup_value, tail_list,
-  un_b_data, un_i_data, un_list_data, un_value_data, value_data,
+  drop_list, head_list, insert_value, lookup_value, map_data, tail_list,
+  un_b_data, un_i_data, un_list_data, un_value_data,
 }
 use vow.{
-  Context, Tx, approves, at, both, datum_of, earliest, first, latest, none,
-  second, third,
+  Context, Tx, approves, at, both, earliest, first, latest, receives, second,
+  third,
 }
 
 pub type Redeemer {
@@ -42,11 +42,10 @@ validator deal {
     let Tx { inputs, outputs, withdrawals, validity, signatories, .. } = tx
     let buyer = un_list_data(first(datum))
     let seller = tail_list(buyer)
-    let arbiter = tail_list(seller)
     let value = fn() {
       let input = at(inputs, first(redeemer))
       if first(input) == ref {
-        second(second(input))
+        un_value_data(second(second(input)))
       } else {
         fail
       }
@@ -54,58 +53,52 @@ validator deal {
     let signed = fn(who, sign) {
       approves(withdrawals, signatories, first(head_list(who)), sign)
     }
-    // Everything goes to someone, in one output.
-    let rest = fn(position, to, value) {
-      at(outputs, position) == constr_data(
-        0,
-        [head_list(to), value, constr_data(2, [ref]), none()],
-      )
-    }
+    let rest = fn(out, to, value) { receives(out, head_list(to), value, ref) }
     let gives = fn(from, to) {
-      signed(from, second(redeemer)) |> both(rest(third(redeemer), to, value()))
+      signed(from, second(redeemer))
+        |> both(rest(at(outputs, third(redeemer)), to, value()))
     }
     when as_redeemer(redeemer) is {
       Release -> gives(buyer, seller)
-      Refund -> gives(seller, buyer)
       Expire ->
         signed(buyer, first(redeemer))
           |> both(
-              earliest(validity) >= un_i_data(head_list(drop_list(4, arbiter))),
+              earliest(validity) >= un_i_data(
+                head_list(drop_list(4, tail_list(seller))),
+              ),
             )
       Settle -> {
         let SettleHints { sign, n, pay, pay_rest, .. } = as_hints(redeemer)
 
-        let after = tail_list(arbiter)
+        let after = tail_list(tail_list(seller))
         let policy = un_b_data(head_list(after))
-        let after = tail_list(after)
-        let name = un_b_data(head_list(after))
-        let value = un_value_data(value())
-        let paid = at(outputs, pay)
-        ( head_list(arbiter) == at(signatories, sign) )
-          |> both(
-              latest(validity) <= un_i_data(
-                head_list(tail_list(tail_list(after))),
-              ),
-            )
+        let name = un_b_data(head_list(tail_list(after)))
+        let value = value()
+        let from = drop_list(un_i_data(pay), outputs)
+        ( head_list(tail_list(seller)) == at(signatories, sign) )
+          |> both(latest(validity) <= un_i_data(head_list(drop_list(3, after))))
           |> both(n >= 1)
-          |> both(first(paid) == head_list(seller))
-          |> both(datum_of(paid) == ref)
-          |> both(n <= lookup_value(policy, name, un_value_data(second(paid))))
           |> both(
               rest(
-                pay_rest,
+                head_list(from),
+                seller,
+                insert_value(policy, name, n, un_value_data(map_data([]))),
+              ),
+            )
+          |> both(
+              rest(
+                at(tail_list(from), pay_rest),
                 buyer,
-                value_data(
-                  insert_value(
-                    policy,
-                    name,
-                    lookup_value(policy, name, value) - n,
-                    value,
-                  ),
+                insert_value(
+                  policy,
+                  name,
+                  lookup_value(policy, name, value) - n,
+                  value,
                 ),
               ),
             )
       }
+      Refund -> gives(seller, buyer)
       _ -> fail
     }
   }

@@ -37,7 +37,9 @@ Everything in a transaction happens at once, so there is no order and no "then".
 | `total loan.debt` | the sum over all states that belong to the same one |
 
 Any number of people can act on the same state in one transaction. What they do adds up, and the
-script checks the sum.
+script checks the sum, so a division is rounded once for all of them. An action that sets fields, pays
+someone, or creates or ends a state can't be added up, so it is used once and with no other. `vow rules`
+shows which actions go together.
 
 ## State
 
@@ -46,7 +48,8 @@ script checks the sum.
 A state has fields and holds assets. Actions only move assets that it `holds`. The parts after the
 fields are optional:
 
-- `of Pool`: only actions on this `Pool`, which needs a claim, create and end the state.
+- `of Pool`: only actions on this `Pool`, which needs a claim, create and end the state. An action that
+  uses both must end it.
 - `staked by borrower`: who decides on the delegation and votes of its ada. Default: nobody.
 - `where`: conditions that are true whenever the state exists. They are checked where an action could
   break them, and known everywhere else.
@@ -68,7 +71,8 @@ A state without a claim proves nothing about who made it: anyone can lock assets
 order or an escrow. Read its fields before using one. A promise that depends on them says so.
 
 When such a state `becomes` one with a claim, the new one is only known to meet the conditions of that
-action that its own fields show. What else matters about it belongs in its `where`.
+action that its own fields show. What else matters about it belongs in its `where`, and that action can
+only pay someone whom the old state names.
 
 ## Action
 
@@ -107,11 +111,13 @@ amount is `n asset`, a `Money` such as `t.premium`, or `rest` for all that a sta
 
 - Payments to a person go to their address, marked with the state that pays, so the same payment never
   counts twice for Vow. Another contract could still count it as its own.
-- Every flow is at least 1. A division must say who gains the remainder, as in `rounding for pool`, and
-  may round to nothing.
+- A flow never goes the other way, but a formula may give zero, as with a price of zero. A division must
+  say who gains the remainder, as in `rounding for pool`.
 - Each person gets one output for each asset they are paid, even if two of them are the same person.
 - Payments, and what a person gets of a `rest`, are "at least": anyone can pay more, never less.
-- What an amount is divided by must be at least 1, or the action is refused.
+- What an amount is divided by is at least 1, before and after every transaction. An action that would
+  break this is refused.
+- What the caller pays to themselves isn't checked.
 - A `Party` that an action stores in a state must get something in the same transaction, if only their
   change. This proves that they can be paid later.
 - Amounts of ada include the deposit that the ledger asks of every output.
@@ -126,7 +132,8 @@ something, not that it is true.
 
 There is no current time. `time since quote.at` is counted against whoever submits the transaction:
 it is the longest possible where a long time is a burden, and the shortest where it is a right. A price
-that changes with time is the worst one in the transaction's validity.
+that changes with time is the worst one in the transaction's validity. The time since a moment to come is
+negative, and an amount that this makes negative is refused.
 
 ## Promise
 
@@ -134,8 +141,8 @@ A promise is about one state and what belongs to it. It is proved for every mix 
 
 | Form | Meaning |
 | --- | --- |
-| `keeps pool.asset >= locked` | true from creation on |
-| `never lowers pool.asset / Share.supply` | no transaction lowers it. A state that ends counts as lowering, unless no share is left |
+| `keeps pool.asset >= locked` | true from creation on, which also checks it |
+| `never lowers pool.asset / Share.supply` | no transaction lowers it. When the state ends, what it held and its fields count as zero, but not the supply of its claim. A quotient by a supply of zero can't get lower |
 | `only settle lowers x` | the same, except for some actions |
 | `only a, b move x` | nothing else changes `x` |
 | `anyone can refund(n) when paid == 0` | the action needs no other approval, fact or condition, in amounts that exist |

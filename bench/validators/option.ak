@@ -5,7 +5,8 @@ use aiken/builtin.{
 }
 use vow.{
   Context, Minting, Spending, Tx, approves, as_purpose, at, both, datum_of,
-  earliest, first, latest, none, second, supply, with_value,
+  earliest, first, is_short, latest, none, second, second_int, supply,
+  with_value,
 }
 
 pub type Redeemer {
@@ -20,81 +21,100 @@ fn as_redeemer(d: Data) -> Redeemer {
   read(d)
 }
 
+// The most claims that an option can hand out when it is sold.
+fn most() {
+  4611686018427387903
+}
+
 // Datum of a sold option: id, writer, give (policy, name), strike (policy, name, num, den), until.
+
 validator written {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
+    let Tx { inputs, outputs, mint, withdrawals, validity, signatories, .. } = tx
+    let ref = first(purpose)
     when as_purpose(purpose) is {
       Minting ->
         vow.minting(
-          ctx,
-          fn(own, id, out, slots) {
+          inputs,
+          outputs,
+          mint,
+          ref,
+          redeemer,
+          fn(own, id, out, slots, hints) {
             let writer = tail_list(slots)
             let give = tail_list(writer)
             let give_name = tail_list(give)
-            let num = drop_list(3, give_name)
-            let den = tail_list(num)
+            let strike_name = tail_list(tail_list(give_name))
+            let num = tail_list(strike_name)
             let value = un_value_data(second(out))
+            let given = lookup_value(
+              un_b_data(head_list(give)),
+              un_b_data(head_list(give_name)),
+              value,
+            )
             ( second(first(out)) == second(head_list(writer)) )
-              |> both(un_i_data(head_list(num)) >= 0)
-              |> both(un_i_data(head_list(den)) >= 1)
-              |> both(un_i_data(head_list(tail_list(den))) >= 0)
               |> both(
-                  lookup_value(un_b_data(own), un_b_data(id), value) + lookup_value(
-                    un_b_data(head_list(give)),
-                    un_b_data(head_list(give_name)),
-                    value,
-                  ) == supply(),
+                  head_list(writer) == first(at(outputs, head_list(hints()))),
+                )
+              |> both(is_short(tail_list(give_name)))
+              |> both(is_short(strike_name))
+              |> both(is_short(give))
+              |> both(is_short(give_name))
+              |> both(given <= most())
+              // The name of a claim is a hash that no other token has.
+              |> both(head_list(give_name) != id)
+              |> both(un_i_data(head_list(num)) >= 0)
+              |> both(second_int(num) >= 1)
+              |> both(latest(validity) <= second_int(tail_list(num)))
+              |> both(
+                  lookup_value(un_b_data(own), un_b_data(id), value) + given == supply(),
                 )
           },
         )
       Spending -> {
-        let ref = first(purpose)
         let datum = second(purpose)
-        let Tx { inputs, outputs, mint, withdrawals, validity, signatories, .. }
-          = tx
-        let index = first(redeemer)
-        let input = at(inputs, index)
+        let input = at(inputs, first(redeemer))
         let out = second(input)
         let own = un_b_data(first(first(first(out))))
         let id = un_list_data(first(datum))
         let writer = tail_list(id)
-        let give = tail_list(writer)
-        let give_name = tail_list(give)
-        let strike = tail_list(give_name)
-        let strike_name = tail_list(strike)
+        let give_name = tail_list(tail_list(writer))
+        let strike_name = tail_list(tail_list(give_name))
         let num = tail_list(strike_name)
-        let den = tail_list(num)
-        let end = un_i_data(head_list(tail_list(den)))
+        let end = second_int(tail_list(num))
         let id = un_b_data(head_list(id))
         let held_in = lookup_value(own, id, _)
         let value = un_value_data(second(out))
         let held = held_in(value)
+        let issued = supply() - held
         let burnt = fn(n) { held_in(un_value_data(mint)) + n == 0 }
         let pays = fn(n) {
           let paid = at(outputs, second(redeemer))
           ( first(paid) == head_list(writer) )
+            |> both(n >= 1)
             |> both(datum_of(paid) == ref)
             |> both(latest(validity) <= end)
             |> both(
                 n * un_i_data(head_list(num)) <= lookup_value(
-                  un_b_data(head_list(strike)),
+                  un_b_data(head_list(tail_list(give_name))),
                   un_b_data(head_list(strike_name)),
                   un_value_data(second(paid)),
-                ) * un_i_data(head_list(den)),
+                ) * second_int(num),
               )
         }
         ( first(input) == ref )
+          // Only the genuine state keeps most claims.
+          |> both(issued <= held)
           |> both(
               when as_redeemer(redeemer) is {
                 Exercise -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, first(redeemer))
                   let next_held = held_in(un_value_data(second(next)))
                   let n = next_held - held
-                  let give = un_b_data(head_list(give))
+                  let give = un_b_data(head_list(tail_list(writer)))
                   let give_name = un_b_data(head_list(give_name))
                   pays(n)
-                    |> both(n >= 1)
                     |> both(
                         next == with_value(
                           out,
@@ -112,7 +132,7 @@ validator written {
                         ),
                       )
                 }
-                LastExercise -> pays(supply() - held) |> both(burnt(supply()))
+                LastExercise -> pays(issued) |> both(burnt(supply()))
                 Lapse ->
                   approves(
                     withdrawals,
@@ -151,24 +171,27 @@ validator listed(written_hash: Data) {
     let writer = un_list_data(first(datum))
     let writer_address = head_list(writer)
     when as_choice(redeemer) is {
-      Cancel(sign) ->
-        approves(withdrawals, signatories, first(writer_address), sign)
       Buy(own, term, payment) -> {
         let written = un_b_data(written_hash)
-        let give = tail_list(writer)
-        let give_name = tail_list(give)
-        let amount = tail_list(give_name)
+        let give_name = tail_list(tail_list(writer))
         let premium = un_list_data(
-          at(un_list_data(head_list(tail_list(amount))), term),
+          head_list(
+            drop_list(
+              un_i_data(term),
+              un_list_data(head_list(tail_list(tail_list(give_name)))),
+            ),
+          ),
         )
         let premium_name = tail_list(premium)
         let premium_amount = tail_list(premium_name)
         let strike = tail_list(premium_amount)
+        let amount = second_int(give_name)
         let input = head_list(drop_list(own, inputs))
         let next = head_list(drop_list(own, outputs))
         let paid = at(outputs, payment)
         let id = head_list(un_list_data(datum_of(next)))
         ( first(input) == ref )
+          |> both(amount <= most())
           |> both(first(paid) == writer_address)
           |> both(datum_of(paid) == ref)
           |> both(
@@ -193,7 +216,7 @@ validator listed(written_hash: Data) {
                     insert_value(
                       written,
                       un_b_data(id),
-                      supply() - un_i_data(head_list(amount)),
+                      supply() - amount,
                       un_value_data(second(second(input))),
                     ),
                   ),
@@ -206,7 +229,7 @@ validator listed(written_hash: Data) {
                           cons_list(
                             writer_address,
                             cons_list(
-                              head_list(give),
+                              head_list(tail_list(writer)),
                               cons_list(head_list(give_name), strike),
                             ),
                           ),
@@ -219,6 +242,8 @@ validator listed(written_hash: Data) {
               ),
             )
       }
+      Cancel(sign) ->
+        approves(withdrawals, signatories, first(writer_address), sign)
       _ -> fail
     }
   }

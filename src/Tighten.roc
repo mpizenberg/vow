@@ -318,7 +318,13 @@ lean = |protocol, kind, r| {
             $r = others
         }
     }
-    positive = |p| Rule.unsure(r).any(|h| p == Poly.named(h) and [Model.Fact.AtLeastZero(at_least_one(h)), Model.Fact.IsZero(p)].any(|f| $r.facts.contains(f)))
+    unsure = Rule.unsure(r)
+    sure = |p| Poly.all_positive(p) and Poly.vars(p).all(|v| !unsure.contains(v) and !v.starts_with(Rule.net("")))
+    positive = |p| unsure.any(|h| p == Poly.named(h)) and $r.facts.any(|f| match f {
+        AtLeastZero(q) => q != p and sure(Poly.minus(p, q))
+        IsZero(q) => q == p or q == Poly.negate(p)
+        _ => Bool.False
+    })
     { ..$r, facts: $r.facts.drop_if(|f| match f {
         AtLeastZero(p) => positive(p)
         _ => Bool.False

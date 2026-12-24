@@ -26,10 +26,8 @@ validator grant {
     let input = head_list(drop_list(own, inputs))
     let out = second(input)
     let slots = un_list_data(first(datum))
-    let after_policy = tail_list(slots)
-    let granted = tail_list(after_policy)
-    let start = tail_list(granted)
-    let end = un_i_data(head_list(tail_list(start)))
+    let granted = tail_list(tail_list(slots))
+    let end = un_i_data(head_list(tail_list(tail_list(granted))))
     let left = end - earliest(validity)
     expect first(input) == ref
     expect approves(withdrawals, signatories, owner_of(out), second(redeemer))
@@ -37,13 +35,13 @@ validator grant {
       Release -> {
         let next = head_list(drop_list(own, outputs))
         let policy = un_b_data(head_list(slots))
-        let name = un_b_data(head_list(after_policy))
+        let name = un_b_data(head_list(tail_list(slots)))
         let value = un_value_data(second(out))
         let kept = lookup_value(policy, name, un_value_data(second(next)))
         expect kept < lookup_value(policy, name, value)
         expect
           un_i_data(head_list(granted)) * left <= (
-            end - un_i_data(head_list(start))
+            end - un_i_data(head_list(tail_list(granted)))
           ) * kept
         next == with_value(out, insert_value(policy, name, kept, value))
       }

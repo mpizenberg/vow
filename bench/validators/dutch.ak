@@ -1,6 +1,6 @@
 use aiken/builtin.{
-  head_list, lookup_value, tail_list, un_b_data, un_i_data, un_list_data,
-  un_value_data,
+  drop_list, head_list, lookup_value, tail_list, un_b_data, un_i_data,
+  un_list_data, un_value_data,
 }
 use vow.{Context, Tx, approves, at, datum_of, earliest, first, latest, second}
 
@@ -23,9 +23,7 @@ validator lot {
     let Tx { outputs, withdrawals, validity, signatories, .. } = tx
     let seller = un_list_data(first(second(purpose)))
     let policy = tail_list(seller)
-    let name = tail_list(policy)
-    let high = tail_list(name)
-    let low = tail_list(high)
+    let low = drop_list(3, policy)
     let start = tail_list(low)
     let paid = fn() {
       let paid = at(outputs, first(redeemer))
@@ -33,26 +31,13 @@ validator lot {
       expect datum_of(paid) == first(purpose)
       lookup_value(
         un_b_data(head_list(policy)),
-        un_b_data(head_list(name)),
+        un_b_data(head_list(tail_list(policy))),
         un_value_data(second(paid)),
       )
     }
     let length = un_i_data(head_list(tail_list(start)))
     let start = un_i_data(head_list(start))
     when as_redeemer(redeemer) is {
-      Buy -> {
-        let high = un_i_data(head_list(high))
-        let low = un_i_data(head_list(low))
-        let now = latest(validity)
-        // Multiplied by the length, so that nothing is rounded.
-        expect now <= start + length
-        expect earliest(validity) >= start
-        length * ( high - paid() ) <= ( high - low ) * ( now - start )
-      }
-      Late -> {
-        expect earliest(validity) >= start + length
-        paid() >= un_i_data(head_list(low))
-      }
       Cancel ->
         approves(
           withdrawals,
@@ -60,6 +45,19 @@ validator lot {
           first(head_list(seller)),
           first(redeemer),
         )
+      Buy -> {
+        let high = un_i_data(head_list(tail_list(tail_list(policy))))
+        let low = un_i_data(head_list(low))
+        let now = earliest(validity)
+        // Multiplied by the length, so that nothing is rounded.
+        expect latest(validity) <= start + length
+        expect now >= start
+        length * ( high - paid() ) <= ( high - low ) * ( now - start )
+      }
+      Late -> {
+        expect earliest(validity) >= start + length
+        paid() >= un_i_data(head_list(low))
+      }
       _ -> fail
     }
   }

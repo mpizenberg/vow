@@ -43,3 +43,4 @@ lending	require d <= c * quote.price * limit	require total loan.debt + d <= c	`b
 lending	lent: lent + d	lent: lent + time since start	`pool.lent` can't store the time, because a script only knows an interval. Take it as a parameter, and say `before` or `after` it.
 crowdfunding	where campaign.money == Pledge.supply, Pledge.supply >= 1	where campaign.money >= 1	refundable: NOT PROVED
 bond	promise closable: issue.issuer can close when Note.supply == 0	promise closable: issue.issuer can close	closable: NOT PROVED
+option	buy(t in menu) by anyone, before t.until\n  caller -> writer	buy(t in menu, friend: Party) by anyone, before t.until\n  caller -> friend	`buy` issues claims, but the script that issues them can't tell whether this payment was made.

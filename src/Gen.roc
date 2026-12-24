@@ -20,12 +20,14 @@ Gen :: [].{
     script = |formula| {
         (bare, goals) = Graph.goals(Graph.empty, formula)
         (graph, templates) = Share.templates(bare, goals)
-        start = { goals, templates: [], best: written(graph, goals, []) }
         # Few templates ever help, and those that don't help first rarely do before the end.
-        first = with_functions(graph, templates, start)
+        from = |begin| {
+            first = with_functions(graph, templates, { goals: begin, templates: [], best: written(graph, begin, []) })
+            with_functions(graph, first.templates, with_groups(graph, first))
+        }
         # Functions and groups compete for the same savings, so either can come first.
-        one = with_functions(graph, first.templates, with_groups(graph, start))
-        two = with_functions(graph, first.templates, with_groups(graph, first))
+        one = from(goals)
+        two = from(Group.candidates(goals).keep_if(|c| c.members.len() > 2).fold(goals, Group.join))
         best = if one.best.fee < two.best.fee { one } else { two }
         Uplc.Lam(context, with_functions(graph, templates, with_groups(graph, best)).best.term)
     }
@@ -49,7 +51,10 @@ with_functions = |graph, templates, plan| templates.fold(plan, |p, t| {
 })
 
 with_groups : Graph, Plan -> Plan
-with_groups = |graph, plan| Group.pairs(plan.goals).fold(plan, |p, pair| cheaper(graph, p, Group.join(p.goals, pair), p.templates))
+with_groups = |graph, plan| Group.candidates(plan.goals).fold(plan, |p, some| {
+    joined = Group.join(p.goals, some)
+    if joined == p.goals { p } else { cheaper(graph, p, joined, p.templates) }
+})
 
 written : Graph, List(Graph.Goal), List(Share.Template) -> Written
 written = |graph, goals, templates| {

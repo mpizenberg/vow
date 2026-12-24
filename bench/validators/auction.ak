@@ -4,7 +4,8 @@ use aiken/builtin.{
   value_data,
 }
 use vow.{
-  Context, Tx, at, both, datum_of, earliest, first, latest, none, second, third,
+  Context, Tx, at, both, datum_of, earliest, first, latest, none, receives,
+  second, third,
 }
 
 pub type Redeemer {
@@ -30,8 +31,7 @@ validator lot {
     let out = second(input)
     let value = un_value_data(second(out))
     let seller = un_list_data(first(datum))
-    let item = tail_list(seller)
-    let item_name = tail_list(item)
+    let item_name = drop_list(2, seller)
     let policy = tail_list(item_name)
     let name = tail_list(policy)
     let bidder = tail_list(name)
@@ -39,75 +39,87 @@ validator lot {
     let end = un_i_data(head_list(tail_list(step)))
     let policy_bytes = un_b_data(head_list(policy))
     let name_bytes = un_b_data(head_list(name))
-    let amount_in = lookup_value(policy_bytes, name_bytes, _)
-    let money = amount_in(value)
-    let paid = at(outputs, second(redeemer))
-    // What is left of the lot goes to someone, whole.
-    let holds = fn(out, to, amount, datum) {
-      out == constr_data(
-        0,
-        [
-          to,
-          value_data(insert_value(policy_bytes, name_bytes, amount, value)),
-          constr_data(2, [datum]),
-          none(),
-        ],
-      )
+    let money = lookup_value(policy_bytes, name_bytes, value)
+    // The money of the lot goes to someone.
+    let pays = fn(paid, to) {
+      ( first(paid) == to )
+        |> both(datum_of(paid) == ref)
+        |> both(
+            money <= lookup_value(
+              policy_bytes,
+              name_bytes,
+              un_value_data(second(paid)),
+            ),
+          )
     }
     ( first(input) == ref )
-      |> both(datum_of(paid) == ref)
-      |> both(money <= amount_in(un_value_data(second(paid))))
       |> both(
           when as_redeemer(redeemer) is {
             Raise -> {
               let next = head_list(drop_list(own, outputs))
-              let next_money = amount_in(un_value_data(second(next)))
-              ( first(paid) == head_list(bidder) )
+              let next_money = lookup_value(
+                policy_bytes,
+                name_bytes,
+                un_value_data(second(next)),
+              )
+              pays(at(outputs, third(redeemer)), head_list(bidder))
                 |> both(latest(validity) <= end)
                 |> both(next_money >= 1)
-                |> both(next_money - money >= un_i_data(head_list(step)))
                 |> both(
-                    holds(
-                      next,
-                      first(out),
-                      next_money,
-                      list_data(
-                        cons_list(
-                          head_list(seller),
-                          cons_list(
-                            head_list(item),
-                            cons_list(
-                              head_list(item_name),
+                    next == constr_data(
+                      0,
+                      [
+                        first(out),
+                        value_data(
+                          insert_value(policy_bytes, name_bytes, _, value)(
+                            next_money,
+                          ),
+                        ),
+                        constr_data(
+                          2,
+                          [
+                            list_data(
                               cons_list(
-                                head_list(policy),
+                                head_list(seller),
                                 cons_list(
-                                  head_list(name),
+                                  head_list(tail_list(seller)),
                                   cons_list(
-                                    head_list(
-                                      drop_list(5, un_list_data(datum_of(next))),
+                                    head_list(item_name),
+                                    cons_list(
+                                      head_list(policy),
+                                      cons_list(
+                                        head_list(name),
+                                        cons_list(
+                                          first(at(outputs, second(redeemer))),
+                                          step,
+                                        ),
+                                      ),
                                     ),
-                                    step,
                                   ),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ),
-                      ),
+                        none(),
+                      ],
                     ),
                   )
+                |> both(next_money - money >= un_i_data(head_list(step)))
             }
-            Settle ->
-              ( first(paid) == head_list(seller) )
+            Settle -> {
+              let from = drop_list(un_i_data(second(redeemer)), outputs)
+              pays(head_list(from), head_list(seller))
                 |> both(earliest(validity) >= end)
                 |> both(
-                    holds(
-                      head_list(drop_list(un_i_data(third(redeemer)), outputs)),
+                    receives(
+                      at(tail_list(from), third(redeemer)),
                       head_list(bidder),
-                      0,
+                      insert_value(policy_bytes, name_bytes, _, value)(0),
                       ref,
                     ),
                   )
+            }
             _ -> fail
           },
         )

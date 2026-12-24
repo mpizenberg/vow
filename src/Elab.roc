@@ -838,6 +838,10 @@ deal = |base, kinds, a| {
         Become(c) => [c.kind]
         _ => []
     }
+    named_by_state = |p| Expr.free(p.to).any(|v| v.starts_with("${Model.variable(state ?? "")}."))
+    if finished.payments.any(|p| p.made.is_err() and !named_by_state(p)) and kinds.any(|k| k.claim.is_ok() and Ok(k.name) != state and turned.contains(k.name)) {
+        return error(a.at, "`${a.name}` issues claims, but the script that issues them can't tell whether this payment was made. Only someone whom the old state names can be paid here.")
+    }
     for moved in finished.moves.map(|m| m.asset).concat(finished.payments.map(|p| p.asset)) {
         claim_of(base.source, moved, used.concat(turned), a.at)?
     }

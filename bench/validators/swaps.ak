@@ -30,25 +30,23 @@ validator order {
         let next = head_list(drop_list(own, outputs))
         let slots = un_list_data(first(datum))
         let give = un_b_data(head_list(slots))
-        let slots = tail_list(slots)
-        let give_name = un_b_data(head_list(slots))
-        let slots = tail_list(slots)
-        let price = un_b_data(head_list(slots))
-        let slots = tail_list(slots)
-        let price_name = un_b_data(head_list(slots))
-        let slots = tail_list(slots)
-        let num = tail_list(slots)
+        let give_name = un_b_data(head_list(tail_list(slots)))
+        let price_slot = tail_list(tail_list(slots))
+        let price = un_b_data(head_list(price_slot))
+        let price_name = un_b_data(head_list(tail_list(price_slot)))
+        let num = tail_list(tail_list(price_slot))
         let value = un_value_data(second(out))
         let next_value = un_value_data(second(next))
         let next_give = lookup_value(give, give_name, next_value)
         let next_paid = lookup_value(price, price_name, next_value)
         let taken = lookup_value(give, give_name, value) - next_give
-        expect latest(validity) <= un_i_data(head_list(tail_list(num)))
+        expect
+          latest(validity) <= un_i_data(head_list(tail_list(tail_list(num))))
         expect taken >= 1
         expect
-          taken * un_i_data(head_list(slots)) <= (
+          taken * un_i_data(head_list(num)) <= (
             next_paid - lookup_value(price, price_name, value)
-          ) * un_i_data(head_list(num))
+          ) * un_i_data(head_list(tail_list(num)))
         next == with_value(
           out,
           insert_value(

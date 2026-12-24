@@ -103,8 +103,7 @@ validator reserved {
     let datum = second(purpose)
     let Tx { outputs, withdrawals, validity, signatories, .. } = tx
     let seller = un_list_data(first(datum))
-    let bidder = tail_list(seller)
-    let policy = tail_list(bidder)
+    let policy = tail_list(tail_list(seller))
     let name = tail_list(policy)
     let amount = tail_list(name)
     let signed = fn(who) {
@@ -112,7 +111,7 @@ validator reserved {
     }
     when as_redeemer(redeemer) is {
       Trade(_) -> {
-        expect signed(bidder)
+        expect signed(tail_list(seller))
         pays(
           outputs,
           second(redeemer),
@@ -144,7 +143,7 @@ validator pledge(reserved_hash: Data) {
         let own = un_i_data(own)
         let input = head_list(drop_list(own, inputs))
         let next = head_list(drop_list(own, outputs))
-        let seller = head_list(un_list_data(datum_of(next)))
+        let seller = first(at(outputs, second(redeemer)))
         let policy = tail_list(bidder)
         let name = tail_list(policy)
         let price = tail_list(name)

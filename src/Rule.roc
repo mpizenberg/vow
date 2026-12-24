@@ -321,8 +321,8 @@ add_net = |nets, asset, amount| match nets.find_first_index(|n| n.asset.key == a
 
 # A flow never goes the other way. What is due over the whole interval is the most that is due at any
 # moment in it.
-forward : List({ amount : Ratio, round : Model.Rounding, .. }), Bool, I128 -> List(Model.Fact)
-forward = |flows, due, least| flows.keep_if(|m| m.amount.num.terms.any(|t| t.factor.is_negative())).map(|m| {
+forward : List({ amount : Ratio, .. }), Bool -> List(Model.Fact)
+forward = |flows, due| flows.keep_if(|m| m.amount.num.terms.any(|t| t.factor.is_negative())).map(|m| {
     factor = Poly.linear_in(m.amount.num, "now").factor
     most = if !due or Poly.is_zero(factor) { m.amount.num } else if Poly.all_positive(factor) {
         Poly.substitute(m.amount.num, "now", Poly.named("now.until"))
@@ -331,7 +331,7 @@ forward = |flows, due, least| flows.keep_if(|m| m.amount.num.terms.any(|t| t.fac
     } else {
         m.amount.num
     }
-    Model.Fact.AtLeastZero(if m.round == Exact { Poly.minus(most, Poly.of(least)) } else { most })
+    Model.Fact.AtLeastZero(most)
 })
 
 # The amount of a move, as a new unknown when it involves a division. Whoever submits the
@@ -385,7 +385,7 @@ rule = |kind, deals, anywhere| {
         _ => Bool.False
     }
     moves = deals.join_map(|d| d.moves)
-    flows = forward(moves.keep_if(|m| m.into), Bool.True, least).concat(forward(moves.drop_if(|m| m.into), Bool.False, least)).concat(forward(first.payments, Bool.True, least))
+    flows = forward(moves.keep_if(|m| m.into), Bool.True).concat(forward(moves.drop_if(|m| m.into), Bool.False)).concat(forward(first.payments, Bool.True))
     issued = made.map_ok(|c| c.holds.map(|m| if m.into { Poly.negate(m.amount.num) } else { m.amount.num })) ?? []
     few = if issued.is_empty() { [] } else { [Model.minority(issued.fold(Poly.zero, Poly.plus))] }
     var $sum = { unknown: [], facts: first.facts.concat(flows).concat(few), nets: [], made, beside: made_beside(first.payments), ends }
@@ -424,7 +424,8 @@ rule = |kind, deals, anywhere| {
     })))
     facts = Rule.throughout(first, $sum.facts.map(|f| Model.Fact.map(f, |p| in_total(finals(p)))))?
     nets = $sum.nets.map(|n| { ..n, amount: in_total(n.amount) }).drop_if(|n| Poly.is_zero(n.amount))
-    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made, beside: $sum.beside, ends })
+    not_zero = deals.join_map(Rule.divisors)
+    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made, beside: $sum.beside, ends }, not_zero)
     # An asset that the source doesn't list as held is only read where it moves.
     unlisted = nets.map(|n| n.asset).drop_if(|a| Ok(a.key) == kind.claim or kind.holds.any(|h| h.asset.key == a.key))
     found = unlisted.map(|a| { name: Rule.quantity(kind, a), expr: Expr.Call(Prim.lookup_coin, [a.policy, a.name, Expr.Free("${Model.variable(kind.name)}.value")]) })
@@ -449,7 +450,7 @@ rule = |kind, deals, anywhere| {
     # Nothing else says that numbers chosen by the builder are not negative.
     used = solved.facts.join_map(numbers_of).concat(datum_numbers(solved).map(|x| x.value).concat(solved.nets.map(|n| n.amount)).join_map(Poly.vars))
     checked = Rule.unsure(r).keep_if(|v| used.contains(v)).map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
-    Ok({ ..r, facts: tidy(solved.facts.concat(checked), Rule.unsure(r), deals.join_map(Rule.divisors)) })
+    Ok({ ..r, facts: tidy(solved.facts.concat(checked), Rule.unsure(r), not_zero) })
 }
 
 # Contributions add up only if each is proportional to the amounts its own action chooses.
@@ -471,8 +472,8 @@ additive = |d| {
 
 # Expresses all facts through the net changes, which outputs show, and as few other unknown
 # amounts as possible. Those that remain have to be in the redeemer.
-solve : Sum -> Sum
-solve = |sum| {
+solve : Sum, List(Poly) -> Sum
+solve = |sum, not_zero| {
     # Elimination needs unknown amounts that do not multiply each other.
     tangled = sum.facts.join_map(polys_of).concat(sum.nets.map(|n| n.amount))
         .any(|p| p.terms.any(|t| t.vars.count_if(|v| sum.unknown.contains(v)) > 1))
@@ -497,7 +498,7 @@ solve = |sum| {
     # Rounded amounts, which come last, only meet the bounds of their own flow.
     for u in $sum.unknown.iter_rev() {
         exposed = $sum.nets.any(|n| Poly.mentions(n.amount, u)) or made_polys($sum).any(|p| Poly.mentions(p, u))
-        match if tangled or exposed { Err(Stuck) } else { eliminate($sum.facts, u) } {
+        match if tangled or exposed { Err(Stuck) } else { eliminate($sum.facts, u, not_zero) } {
             Ok(facts) => {
                 $sum = { ..$sum, facts }
             }
@@ -556,9 +557,13 @@ is_unit : Poly -> Bool
 is_unit = |p| p == Poly.of(1) or p == Poly.of(-1)
 
 # Fourier-Motzkin: some value of `name` satisfies all facts exactly when every lower bound is at
-# most every upper bound.
-eliminate : List(Model.Fact), Str -> Try(List(Model.Fact), [Stuck])
-eliminate = |facts, name| {
+# most every upper bound. Where a factor is zero, the rest alone must not be negative, which only a
+# bound on the other side with a positive factor still says.
+eliminate : List(Model.Fact), Str, List(Poly) -> Try(List(Model.Fact), [Stuck])
+eliminate = |facts, name, not_zero| {
+    constant = |p| p.terms.any(|t| t.vars.is_empty())
+    term_is_positive = |t| constant(Poly.simplest({ terms: [t] }, not_zero))
+    positive = |part| Poly.simplest(part.factor, not_zero).terms.any(term_is_positive)
     var $free = []
     var $lower = []
     var $upper = []
@@ -580,12 +585,27 @@ eliminate = |facts, name| {
             }
         }
     }
+    if !($lower.all(positive) or $upper.any(positive)) or !($upper.all(positive) or $lower.any(positive)) {
+        return Err(Stuck)
+    }
     pairs = $lower.join_map(|l| $upper.map(|u| {
         Model.Fact.AtLeastZero(Poly.plus(Poly.times(l.rest, u.factor), Poly.times(u.rest, l.factor)))
     }))
     Ok($free.concat(pairs))
 }
 
+expect {
+    at_least = |p| Model.Fact.AtLeastZero(p)
+    price = Poly.named("price")
+    n = Poly.named("n")
+    due = at_least(Poly.minus(Poly.named("paid"), Poly.times(n, price)))
+    least = |factor| at_least(Poly.minus(Poly.times(n, factor), Poly.named("got")))
+    joined = |factor| at_least(Poly.minus(Poly.times(Poly.named("paid"), factor), Poly.times(Poly.named("got"), price)))
+    eliminate([due], "n", []) == Err(Stuck)
+        and eliminate([due, least(price)], "n", []) == Err(Stuck)
+            and eliminate([due, least(Poly.of(1))], "n", []) == Ok([joined(Poly.of(1))])
+                and eliminate([due, least(price)], "n", [price]) == Ok([joined(price)])
+}
 
 # Removes facts that hold by themselves, repeated facts and common factors that are not zero.
 # `loose` amounts come from the redeemer, so nothing is known about them.
@@ -667,8 +687,8 @@ opening = |kind, d| {
     positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(1))))
     # Typed parameters are only given where the new state doesn't show them.
     typed = d.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("arg:"))).map(|x| x.name)
-    sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive).concat(typed.map(|n| Model.Fact.AtLeastZero(Poly.named(n)))).concat(forward(created.holds, Bool.False, 1)), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
-    solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) })
+    sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive).concat(typed.map(|n| Model.Fact.AtLeastZero(Poly.named(n)))).concat(forward(created.holds, Bool.False)), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
+    solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) }, Rule.divisors(d))
     first_amounts = solved.nets.map(|n| {
         first_amount = Poly.named(created.assets.find_first(|a| a.asset.key == n.asset.key).map_ok(|a| a.name) ?? Rule.quantity(kind, n.asset))
         amount = if Ok(n.asset.key) == kind.claim { Poly.negate(first_amount) } else { first_amount }

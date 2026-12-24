@@ -2,10 +2,10 @@
 //// checking its shape: a wrong shape makes the read fail.
 
 use aiken/builtin.{
-  blake2b_224, cons_bytearray, constr_data, drop_list, head_list,
-  index_bytearray, less_than_equals_bytearray, lookup_value, slice_bytearray,
-  tail_list, un_b_data, un_i_data, un_list_data, un_map_data, un_value_data,
-  value_data,
+  blake2b_224, cons_bytearray, constr_data, contains_value, drop_list, head_list,
+  index_bytearray, length_of_bytearray, less_than_equals_bytearray, lookup_value,
+  slice_bytearray, tail_list, un_b_data, un_constr_data, un_i_data, un_list_data,
+  un_map_data, un_value_data, value_data,
 }
 
 /// The parts of a transaction that the baselines read.
@@ -16,7 +16,7 @@ pub type Tx {
   fee: Data,
   mint: Data,
   certificates: Data,
-  withdrawals: Pairs<Data, Int>,
+  withdrawals: Pairs<Data, Data>,
   validity: Data,
   signatories: List<Data>,
   redeemers: Pairs<Data, Data>,
@@ -101,6 +101,29 @@ pub fn datum_of(out: Data) -> Data {
   first(third(out))
 }
 
+/// The output pays at least the value to someone, on behalf of `ref`.
+pub fn receives(out: Data, to: Data, value, ref: Data) -> Bool {
+  ( first(out) == to )
+    |> both(datum_of(out) == ref)
+    |> both(contains_value(un_value_data(second(out)), value))
+}
+
+/// Whether a state keeps most of its claims. No other output can, so nothing else passes for it.
+pub fn keeps_most(held: Int) -> Bool {
+  4611686018427387903 < held
+}
+
+/// Whether the first slot can be a policy or a name. Longer ones could make the state too large to
+/// spend.
+pub fn is_short(slots: List<Data>) -> Bool {
+  length_of_bytearray(un_b_data(head_list(slots))) <= 64
+}
+
+/// The number in the second slot.
+pub fn second_int(slots: List<Data>) -> Int {
+  un_i_data(head_list(tail_list(slots)))
+}
+
 pub fn at(xs: List<a>, i: Data) -> a {
   head_list(drop_list(un_i_data(i), xs))
 }
@@ -117,7 +140,7 @@ pub fn both(a: Bool, b: Bool) -> Bool {
 
 /// Whether the credential signed, or runs as a script, at the given position.
 pub fn approves(
-  withdrawals: Pairs<Data, Int>,
+  withdrawals: Pairs<Data, Data>,
   signatories: List<Data>,
   who: Data,
   i: Data,
@@ -171,14 +194,21 @@ pub fn hash_of(out: Data) -> Data {
 }
 
 /// The data every way to create a state starts from: each token minted under the policy is new, and
-/// `check` accepts the output that holds the state. Any amount can be burnt.
+/// `check` accepts the output that holds the state. Its last argument is what the redeemer adds for
+/// it. Any amount can be burnt.
 pub fn minting(
-  ctx: Context,
-  check: fn(Data, Data, Data, List<Data>) -> Bool,
+  inputs: List<Data>,
+  outputs: List<Data>,
+  mint: Data,
+  own: Data,
+  redeemer: Data,
+  check: fn(Data, Data, Data, List<Data>, fn() -> List<Data>) -> Bool,
 ) -> Bool {
   minted(
-    ctx,
-    fn(inputs, outputs, _, own, name, plan) {
+    mint,
+    own,
+    redeemer,
+    fn(name, plan) {
       let plan = un_list_data(plan)
       created(
         inputs,
@@ -187,7 +217,7 @@ pub fn minting(
         name,
         head_list(plan),
         head_list(tail_list(plan)),
-        check,
+        check(_, _, _, _, fn() { tail_list(tail_list(plan)) }),
       )
     },
   )
@@ -195,25 +225,29 @@ pub fn minting(
 
 /// The same for a state that others belong to, whose seals are minted with its claims.
 pub fn minting_with_seals(
-  ctx: Context,
+  inputs: List<Data>,
+  outputs: List<Data>,
+  mint: Data,
+  own: Data,
+  redeemer: Data,
   check: fn(Data, Data, Data, List<Data>) -> Bool,
 ) -> Bool {
   minted(
-    ctx,
-    fn(inputs, outputs, mint, own, name, plan) {
+    mint,
+    own,
+    redeemer,
+    fn(name, plan) {
       when as_plan(plan) is {
         Create(seed, new) ->
           created(inputs, outputs, own, name, seed, new, check)
-        Seal -> {
+        Seal ->
           // The claims come with their own plan, which finds all the seals in the new state. The
           // first byte excludes the empty name, which would be its own claim.
-          let name = un_b_data(name)
           lookup_value(
             un_b_data(own),
-            slice_bytearray(1, 28, name),
+            slice_bytearray(1, 28, un_b_data(name)),
             un_value_data(mint),
-          ) == supply() + index_bytearray(name, 0)
-        }
+          ) == supply() + index_bytearray(un_b_data(name), 0)
         _ -> fail
       }
     },
@@ -236,33 +270,29 @@ pub fn seal_of(id: Data) -> ByteArray {
   cons_bytearray(0, un_b_data(id))
 }
 
-/// For a state that ends beside its whole: the redeemer of the whole, at `turn`, which has the same
-/// script and looks after the input `own`. The caller checks which action it is.
-pub fn beside(tx: Tx, hash: Data, own: Data, whole: Data, turn: Data) -> Data {
+/// For a state that ends beside its whole: whether the whole, whose redeemer is at `turn`, has the same
+/// script and looks after the input `own`. In every such protocol the actions that end a state beside
+/// its whole are the last ones, from the constructor 4 on, and the whole refuses unknown ones.
+pub fn beside(tx: Tx, hash: Data, own: Data, whole: Data, turn: Data) -> Bool {
   let whole = at(tx.inputs, whole)
   let turn = at(tx.redeemers, turn)
-  expect hash_of(second(whole)) == hash
-  expect first(turn.1st) == first(whole)
-  expect second(turn.2nd) == own
-  turn.2nd
+  ( hash_of(second(whole)) == hash )
+    |> both(first(turn.1st) == first(whole))
+    |> both(second(turn.2nd) == own)
+    |> both(un_constr_data(turn.2nd).1st >= 4)
 }
 
 fn minted(
-  ctx: Context,
-  check: fn(List<Data>, List<Data>, Data, Data, Data, Data) -> Bool,
+  mint: Data,
+  own: Data,
+  redeemer: Data,
+  check: fn(Data, Data) -> Bool,
 ) -> Bool {
-  let Context { tx, redeemer, purpose } = ctx
-  let Tx { inputs, outputs, mint, .. } = tx
-  let own = first(purpose)
   let plan = un_list_data(redeemer)
   let entry = head_list(
     drop_list(un_i_data(head_list(plan)), un_map_data(mint)),
   )
-  each(
-    un_map_data(entry.2nd),
-    tail_list(plan),
-    check(inputs, outputs, mint, own, _, _),
-  )
+  each(un_map_data(entry.2nd), tail_list(plan), check)
     |> both(entry.1st == own)
 }
 

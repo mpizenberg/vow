@@ -24,10 +24,8 @@ validator plan {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let Tx { inputs, outputs, withdrawals, validity, signatories, .. } = tx
-    let ref = first(purpose)
     let subscriber = un_list_data(first(second(purpose)))
-    let service = tail_list(subscriber)
-    let policy = tail_list(service)
+    let policy = tail_list(tail_list(subscriber))
     let name = tail_list(policy)
     let amount = tail_list(name)
     when as_redeemer(redeemer) is {
@@ -39,6 +37,7 @@ validator plan {
           first(redeemer),
         )
       _ -> {
+        let ref = first(purpose)
         let own = un_i_data(first(redeemer))
         let input = head_list(drop_list(own, inputs))
         let next = head_list(drop_list(own, outputs))
@@ -63,17 +62,14 @@ validator plan {
         ( first(input) == ref )
           |> both(
               when as_redeemer(redeemer) is {
-                Fund -> {
-                  let after = held(un_value_data(second(next)))
-                  ( before < after ) |> both(becomes(after, subscriber))
-                }
                 Collect -> {
+                  let service = head_list(tail_list(subscriber))
                   let paid = at(outputs, second(redeemer))
                   let price = un_i_data(head_list(amount))
                   let period = tail_list(amount)
                   let time = un_i_data(head_list(tail_list(period)))
                   ( time <= earliest(validity) )
-                    |> both(first(paid) == head_list(service))
+                    |> both(first(paid) == service)
                     |> both(datum_of(paid) == ref)
                     |> both(price <= held(un_value_data(second(paid))))
                     |> both(price <= before)
@@ -82,7 +78,7 @@ validator plan {
                           before - price,
                           [
                             head_list(subscriber),
-                            head_list(service),
+                            service,
                             head_list(policy),
                             head_list(name),
                             head_list(amount),
@@ -91,6 +87,10 @@ validator plan {
                           ],
                         ),
                       )
+                }
+                Fund -> {
+                  let after = held(un_value_data(second(next)))
+                  ( before < after ) |> both(becomes(after, subscriber))
                 }
                 _ -> fail
               },

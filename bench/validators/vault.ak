@@ -17,27 +17,43 @@ fn as_redeemer(d: Data) -> Redeemer {
   read(d)
 }
 
-validator pool(policy: ByteArray, name: ByteArray) {
+fn policy() -> ByteArray {
+  #"64da6530b690d20e42c9e0a699d342593dc33daea95af28d99dc29a5"
+}
+
+fn name() -> ByteArray {
+  "Gold"
+}
+
+fn assets(value) {
+  lookup_value(policy(), name(), value)
+}
+
+validator pool {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
+    let Tx { inputs, outputs, mint, .. } = tx
+    let ref = first(purpose)
     when as_purpose(purpose) is {
       Minting ->
         vow.minting(
-          ctx,
-          fn(own, id, out, _) {
+          inputs,
+          outputs,
+          mint,
+          ref,
+          redeemer,
+          fn(own, id, out, _, _) {
             let value = un_value_data(second(out))
-            let amount = lookup_value(policy, name, value)
+            let amount = assets(value)
+            let held = lookup_value(un_b_data(own), un_b_data(id), value)
             ( second(first(out)) == none() )
               |> both(amount >= 1)
-              |> both(
-                  amount + lookup_value(un_b_data(own), un_b_data(id), value) == supply(),
-                )
+              |> both(amount <= held)
+              |> both(amount + held == supply())
           },
         )
       Spending -> {
-        let ref = first(purpose)
         let datum = second(purpose)
-        let Tx { inputs, outputs, mint, .. } = tx
         let own = first(redeemer)
         let input = at(inputs, own)
         let out = second(input)
@@ -51,15 +67,17 @@ validator pool(policy: ByteArray, name: ByteArray) {
                   let next = at(outputs, own)
                   let before = un_value_data(second(out))
                   let after = un_value_data(second(next))
-                  let issued = fn(held) { supply() - held }
+                  let shares_before = shares(before)
                   let next_shares = shares(after)
-                  let next_issued = issued(next_shares)
-                  let next_assets = lookup_value(policy, name, after)
-                  ( next_assets >= 1 )
+                  let issued = supply() - shares_before
+                  let next_issued = supply() - next_shares
+                  let next_assets = assets(after)
+                  ( next_issued >= 1 )
+                    // Only the genuine state keeps most claims.
+                    |> both(issued <= shares_before)
+                    |> both(next_issued <= next_shares)
                     |> both(
-                        next_issued * lookup_value(policy, name, before) <= next_assets * issued(
-                          shares(before),
-                        ),
+                        next_issued * assets(before) <= next_assets * issued,
                       )
                     |> both(
                         next == with_value(
@@ -68,7 +86,7 @@ validator pool(policy: ByteArray, name: ByteArray) {
                             hash,
                             id,
                             next_shares,
-                            insert_value(policy, name, next_assets, before),
+                            insert_value(policy(), name(), next_assets, before),
                           ),
                         ),
                       )

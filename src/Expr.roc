@@ -311,11 +311,17 @@ settle = |formula, known| match formula {
 taken : Expr, List((Expr, U64)) -> Try(U64, [Unknown])
 taken = |e, known| match e {
     Lit(CInt(n)) => Ok(n.to_u64() ?? 18446744073709551615)
+    Lit(CBool(b)) => Ok(if b { 1 } else { 0 })
     _ => known.find_first(|(x, _)| x == e).map_ok(|(_, i)| i).map_err(|_| Unknown)
 }
 
 fails : Expr.Formula -> Bool
 fails = |formula| match formula {
     Reject => Bool.True
+    _ => Bool.False
+}
+
+expect match Expr.settled(Switch(Lit(CBool(Bool.True)), [Reject, All([])])) {
+    All([]) => Bool.True
     _ => Bool.False
 }

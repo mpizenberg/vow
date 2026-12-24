@@ -234,8 +234,9 @@ journeys, attacks and the independent Aiken versions test.
 *Rejected: equality saturation, and hand-written rules on when to share.*
 
 Expressions are numbered, so equal ones are the same one. Any two that differ in up to three places
-suggest a function. Actions that have much in common can go through one more choice of the action,
-which writes and computes once what they share. Each suggestion is compiled, and stays if the
+suggest a function. Actions that have much in common, any two or all that make the same check, can go
+through one more choice of the action, which writes and computes once what they share. Such groups can
+contain smaller ones. Each suggestion is compiled, and stays if the
 estimated fee of the most expensive path goes down. Equality saturation finds cheaper equivalent expressions, but our
 losses came from repeated code and not from poor arithmetic. A handful of rewrites in the
 compiler covered the rest.
@@ -351,6 +352,16 @@ A third one wrote sixty small protocols that look right, and found theft in five
 *`can` overlooked a reason to be refused:* a rest that is less than nothing, or other members that still
 exist. And two of our own protocols let a customer choose a `start` centuries away, which locked the
 owner's item for the price of one period. No compiler can know that this is wrong.
+
+A fourth one wrote an interpreter of the reference, without reading the compiler, and compared it with the
+scripts of 731 generated protocols on 67,000 transactions. It found one theft, and nothing proved that was
+false except for a sentence of the reference.
+
+| Assumed | What followed | What guards it now |
+| --- | --- | --- |
+| Eliminating an amount works with any factor that isn't negative | At a price or a bonus of zero, the check on what the state gets disappeared, and all of it could be taken | A factor that may be zero has to meet one that can't, or the amount stays in the redeemer |
+| Whoever makes up an old state only chooses what it says | A fee to the protocol, due when claims appear, could be skipped | Such an action can only pay someone whom the old state names |
+| Conditions on parameters are never decided when compiling | A correct source didn't build | They are settled like any other |
 
 `tests/broken.tsv` holds broken sources with what the compiler must say about each, `tests/verdicts.txt` every verdict, and each journey is attacked
 with people who don't exist.
