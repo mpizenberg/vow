@@ -206,7 +206,7 @@ stem = |file| (file.display().split_on("/").last() ?? "").split_on(".").first() 
 # The validator with the same name, applied to its parameters.
 replaced : Lower.Script, Str, Str, List(Data), List(Lower.Script) -> Lower.Script
 replaced = |s, protocol, blueprint, params, others| {
-    section = blueprint.split_first("\"${protocol}.${Model.variable(s.kind.name)}.spend\"").map_ok(|x| x.after) ?? ""
+    section = blueprint.split_first("\"${protocol}.${Model.variable(s.kind.name)}.else\"").map_ok(|x| x.after) ?? ""
     before_code = section.split_first("\"compiledCode\": \"").map_ok(|x| x) ?? { before: "", after: "" }
     declared = before_code.before.split_first("\"parameters\"").map_ok(|x| x.after.split_on("\"title\": \"").drop_first(1).map(|t| t.split_on("\"").first() ?? "")) ?? []
     code = Hex.decode(before_code.after.split_on("\"").first() ?? "") ?? []

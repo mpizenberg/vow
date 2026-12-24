@@ -1,180 +1,165 @@
 use aiken/builtin.{
-  constr_data, head_list, i_data, insert_value, list_data, lookup_value,
-  tail_list, un_b_data, un_constr_data, un_i_data, un_list_data, un_value_data,
+  cons_list, constr_data, drop_list, head_list, insert_value, list_data,
+  lookup_value, tail_list, un_b_data, un_i_data, un_list_data, un_value_data,
   value_data,
 }
-use vow.{approves, at, earliest, fields, latest, tag}
+use vow.{
+  Context, Tx, approves, at, datum_of, earliest, first, latest, none, second,
+}
+
+/// `Trade` is what the state is for, `Withdraw` is what its owner can always or later do.
+pub type Redeemer {
+  Trade(Data)
+  Withdraw
+  Unknown
+}
+
+fn as_redeemer(d: Data) -> Redeemer {
+  let read: fn(Data) -> Redeemer = fn(x: Redeemer) { x }
+  read(d)
+}
 
 /// The output at the given position pays at least an amount to someone, on behalf of `ref`.
 fn pays(
-  info: List<Data>,
-  position: Data,
+  outputs,
+  position,
   to: Data,
-  policy: Data,
-  name: Data,
+  asset: List<Data>,
   amount: Int,
   ref: Data,
 ) -> Bool {
-  let outputs = un_list_data(head_list(tail_list(tail_list(info))))
-  let paid = fields(at(outputs, position))
-  let after_address = tail_list(paid)
-  and {
-    head_list(paid) == to,
-    head_list(tail_list(after_address)) == tag(ref),
-    amount <= lookup_value(
-      un_b_data(policy),
-      un_b_data(name),
-      un_value_data(head_list(after_address)),
-    ),
-  }
+  let paid = at(outputs, position)
+  expect first(paid) == to
+  expect datum_of(paid) == ref
+  amount <= lookup_value(
+    un_b_data(head_list(asset)),
+    un_b_data(head_list(tail_list(asset))),
+    un_value_data(second(paid)),
+  )
 }
 
 // Datum: seller, price (policy, name, amount).
 validator sale {
-  spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Data) {
-    expect Some(datum) = datum
-    let slots = un_list_data(datum)
-    let seller = head_list(slots)
-    let info = fields(tx)
-    let redeemer = un_constr_data(redeemer)
-    let hint = head_list(redeemer.2nd)
-    if redeemer.1st == 0 {
-      let policy = tail_list(slots)
-      let name = tail_list(policy)
-      pays(
-        info,
-        hint,
-        seller,
-        head_list(policy),
-        head_list(name),
-        un_i_data(head_list(tail_list(name))),
-        ref,
-      )
-    } else {
-      and {
-        redeemer.1st == 1,
-        approves(info, head_list(fields(seller)), hint),
+  else(ctx: Context) {
+    let Context { tx, redeemer, purpose } = ctx
+    let ref = first(purpose)
+    let datum = second(purpose)
+    let Tx { outputs, withdrawals, signatories, .. } = tx
+    let slots = un_list_data(first(datum))
+    when as_redeemer(redeemer) is {
+      Trade(_) -> {
+        let policy = tail_list(slots)
+        pays(
+          outputs,
+          first(redeemer),
+          head_list(slots),
+          policy,
+          un_i_data(head_list(tail_list(tail_list(policy)))),
+          ref,
+        )
       }
+      Withdraw ->
+        approves(
+          withdrawals,
+          signatories,
+          first(head_list(slots)),
+          first(redeemer),
+        )
+      _ -> fail
     }
-  }
-
-  else(_) {
-    fail
   }
 }
 
 // Datum: bidder, item (policy, name), price (policy, name, amount).
 validator bid {
-  spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Data) {
-    expect Some(datum) = datum
-    let slots = un_list_data(datum)
-    let bidder = head_list(slots)
-    let info = fields(tx)
-    let redeemer = un_constr_data(redeemer)
-    let hint = head_list(redeemer.2nd)
-    if redeemer.1st == 0 {
-      let policy = tail_list(slots)
-      pays(
-        info,
-        hint,
-        bidder,
-        head_list(policy),
-        head_list(tail_list(policy)),
-        1,
-        ref,
-      )
-    } else {
-      and {
-        redeemer.1st == 1,
-        approves(info, head_list(fields(bidder)), hint),
+  else(ctx: Context) {
+    let Context { tx, redeemer, purpose } = ctx
+    let ref = first(purpose)
+    let datum = second(purpose)
+    let Tx { outputs, withdrawals, signatories, .. } = tx
+    let slots = un_list_data(first(datum))
+    when as_redeemer(redeemer) is {
+      Trade(_) -> {
+        let policy = tail_list(slots)
+        pays(outputs, first(redeemer), head_list(slots), policy, 1, ref)
       }
+      Withdraw ->
+        approves(
+          withdrawals,
+          signatories,
+          first(head_list(slots)),
+          first(redeemer),
+        )
+      _ -> fail
     }
-  }
-
-  else(_) {
-    fail
   }
 }
 
 // Datum: seller, bidder, price (policy, name, amount), deadline.
 validator reserved {
-  spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Data) {
-    expect Some(datum) = datum
-    let slots = un_list_data(datum)
-    let seller = head_list(slots)
-    let after_seller = tail_list(slots)
-    let info = fields(tx)
-    let redeemer = un_constr_data(redeemer)
-    let sign = head_list(redeemer.2nd)
-    let policy = tail_list(after_seller)
+  else(ctx: Context) {
+    let Context { tx, redeemer, purpose } = ctx
+    let ref = first(purpose)
+    let datum = second(purpose)
+    let Tx { outputs, withdrawals, validity, signatories, .. } = tx
+    let seller = un_list_data(first(datum))
+    let bidder = tail_list(seller)
+    let policy = tail_list(bidder)
     let name = tail_list(policy)
     let amount = tail_list(name)
-    if redeemer.1st == 0 {
-      and {
-        approves(info, head_list(fields(head_list(after_seller))), sign),
+    let signed = fn(who) {
+      approves(withdrawals, signatories, first(head_list(who)), first(redeemer))
+    }
+    when as_redeemer(redeemer) is {
+      Trade(_) -> {
+        expect signed(bidder)
         pays(
-          info,
-          head_list(tail_list(redeemer.2nd)),
-          seller,
-          head_list(policy),
-          head_list(name),
+          outputs,
+          second(redeemer),
+          head_list(seller),
+          policy,
           un_i_data(head_list(amount)),
           ref,
-        ),
+        )
       }
-    } else {
-      and {
-        redeemer.1st == 1,
-        approves(info, head_list(fields(seller)), sign),
-        earliest(info) >= un_i_data(head_list(tail_list(amount))),
+      Withdraw -> {
+        expect earliest(validity) >= un_i_data(head_list(tail_list(amount)))
+        signed(seller)
       }
+      _ -> fail
     }
-  }
-
-  else(_) {
-    fail
   }
 }
 
 // Datum: bidder, item (policy, name), price (policy, name, amount), until, deadline.
-validator pledge(reserved_hash: ByteArray) {
-  spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Data) {
-    expect Some(datum) = datum
-    let info = fields(tx)
-    let redeemer = un_constr_data(redeemer)
-    let hint = head_list(redeemer.2nd)
-    if redeemer.1st == 0 {
-      expect  
-          [
-            bidder, policy, name, price_policy, price_name, price, until,
-            deadline,
-          ]
-        = un_list_data(datum)
-      let input = fields(at(un_list_data(head_list(info)), hint))
-      let value = un_value_data(
-        head_list(tail_list(fields(head_list(tail_list(input))))),
-      )
-      let next = at(un_list_data(head_list(tail_list(tail_list(info)))), hint)
-      let seller = head_list(
-        un_list_data(
-          head_list(fields(head_list(tail_list(tail_list(fields(next)))))),
-        ),
-      )
-      let policy = un_b_data(policy)
-      let name = un_b_data(name)
-      and {
-        head_list(input) == ref,
-        latest(info) <= un_i_data(until),
+validator pledge(reserved_hash: Data) {
+  else(ctx: Context) {
+    let Context { tx, redeemer, purpose } = ctx
+    let ref = first(purpose)
+    let datum = second(purpose)
+    let Tx { inputs, outputs, withdrawals, validity, signatories, .. } = tx
+    let bidder = un_list_data(first(datum))
+    when as_redeemer(redeemer) is {
+      Trade(own) -> {
+        let own = un_i_data(own)
+        let input = head_list(drop_list(own, inputs))
+        let next = head_list(drop_list(own, outputs))
+        let seller = head_list(un_list_data(datum_of(next)))
+        let policy = tail_list(bidder)
+        let name = tail_list(policy)
+        let price = tail_list(name)
+        let price_name = tail_list(price)
+        let amount = tail_list(price_name)
+        let end = tail_list(amount)
+        let value = un_value_data(second(second(input)))
+        let policy = un_b_data(head_list(policy))
+        let name = un_b_data(head_list(name))
+        expect first(input) == ref
+        expect latest(validity) <= un_i_data(head_list(end))
         next == constr_data(
           0,
           [
-            constr_data(
-              0,
-              [
-                constr_data(1, [builtin.b_data(reserved_hash)]),
-                head_list(tail_list(fields(seller))),
-              ],
-            ),
+            constr_data(0, [constr_data(1, [reserved_hash]), second(seller)]),
             value_data(
               insert_value(
                 policy,
@@ -187,23 +172,34 @@ validator pledge(reserved_hash: ByteArray) {
               2,
               [
                 list_data(
-                  [seller, bidder, price_policy, price_name, price, deadline],
+                  cons_list(
+                    seller,
+                    cons_list(
+                      head_list(bidder),
+                      cons_list(
+                        head_list(price),
+                        cons_list(
+                          head_list(price_name),
+                          cons_list(head_list(amount), tail_list(end)),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
-            constr_data(1, []),
+            none(),
           ],
-        ),
+        )
       }
-    } else {
-      and {
-        redeemer.1st == 1,
-        approves(info, head_list(fields(head_list(un_list_data(datum)))), hint),
-      }
+      Withdraw ->
+        approves(
+          withdrawals,
+          signatories,
+          first(head_list(bidder)),
+          first(redeemer),
+        )
+      _ -> fail
     }
-  }
-
-  else(_) {
-    fail
   }
 }

@@ -1,9 +1,20 @@
 use aiken/builtin.{
-  cons_list, constr_data, drop_list, head_list, insert_value, lookup_value,
-  tail_list, un_b_data, un_constr_data, un_i_data, un_list_data, un_value_data,
-  value_data,
+  head_list, insert_value, lookup_value, un_b_data, un_list_data, un_value_data,
 }
-use vow.{fields, supply}
+use vow.{Context, Tx, at, both, first, none, second, supply, with_value}
+
+pub type Redeemer {
+  Sell(Data, Int, Int)
+  Add
+  Remove
+  Close
+  Unknown
+}
+
+fn as_redeemer(d: Data) -> Redeemer {
+  let read: fn(Data) -> Redeemer = fn(x: Redeemer) { x }
+  read(d)
+}
 
 // A trader keeps 997 parts of 1000.
 const whole: Int = 1000
@@ -16,110 +27,101 @@ validator pool(
   b_policy: ByteArray,
   b_name: ByteArray,
 ) {
-  mint(plan: Data, own: ByteArray, tx: Data) {
-    vow.minting(
-      plan,
-      own,
-      tx,
-      fn(id, out, slots) {
-        let value = un_value_data(head_list(tail_list(out)))
-        and {
-          un_b_data(head_list(slots)) == id,
-          head_list(tail_list(fields(head_list(out)))) == constr_data(1, []),
-          lookup_value(a_policy, a_name, value) >= 1,
-          lookup_value(b_policy, b_name, value) >= 1,
-          lookup_value(own, id, value) < supply,
-        }
-      },
-    )
-  }
-
-  spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Data) {
-    expect Some(slots) = datum
-    let id = un_b_data(head_list(un_list_data(slots)))
-    let info = fields(tx)
-    let redeemer = un_constr_data(redeemer)
-    let position = un_i_data(head_list(redeemer.2nd))
-    let input = fields(
-      head_list(drop_list(position, un_list_data(head_list(info)))),
-    )
-    let out = fields(head_list(tail_list(input)))
-    let address = head_list(out)
-    let own = un_b_data(head_list(fields(head_list(fields(address)))))
-    let info2 = tail_list(tail_list(info))
-    if head_list(input) == ref {
-      if redeemer.1st == 3 {
-        lookup_value(
-          own,
-          id,
-          un_value_data(head_list(tail_list(tail_list(info2)))),
-        ) == -supply
-      } else {
-        let next = head_list(
-          drop_list(position, un_list_data(head_list(info2))),
-        )
-        let after_value = tail_list(out)
-        let value = un_value_data(head_list(after_value))
-        let next_value = un_value_data(head_list(tail_list(fields(next))))
-        let a = lookup_value(a_policy, a_name, value)
-        let b = lookup_value(b_policy, b_name, value)
-        let next_a = lookup_value(a_policy, a_name, next_value)
-        let next_b = lookup_value(b_policy, b_name, next_value)
-        let with_amounts = insert_value(
-          a_policy,
-          a_name,
-          next_a,
-          insert_value(b_policy, b_name, next_b, value),
-        )
-        let successor = fn(expected) {
-          next == constr_data(
-            0,
-            cons_list(
-              address,
-              cons_list(value_data(expected), tail_list(after_value)),
+  spend(datum: Option<Data>, redeemer: Data, ref: Data, tx: Tx) {
+    let Tx { inputs, outputs, mint, .. } = tx
+    let index = first(redeemer)
+    let input = at(inputs, index)
+    let out = second(input)
+    let own = un_b_data(first(first(first(out))))
+    let id = un_b_data(head_list(un_list_data(first(datum))))
+    let held_in = lookup_value(own, id, _)
+    // The pool stays with what it says it holds, if `accept` agrees with the change.
+    let stays = fn(accept) {
+      let a_in = lookup_value(a_policy, a_name, _)
+      let b_in = lookup_value(b_policy, b_name, _)
+      let next = at(outputs, index)
+      let value = un_value_data(second(out))
+      let next_value = un_value_data(second(next))
+      let next_a = a_in(next_value)
+      let next_b = b_in(next_value)
+      let next_held = held_in(next_value)
+      accept(
+        a_in(value),
+        b_in(value),
+        supply() - held_in(value),
+        next_a,
+        next_b,
+        supply() - next_held,
+      )
+        |> both(
+            next == with_value(
+              out,
+              insert_value(
+                a_policy,
+                a_name,
+                next_a,
+                insert_value(
+                  b_policy,
+                  b_name,
+                  next_b,
+                  insert_value(own, id, next_held, value),
+                ),
+              ),
             ),
           )
-        }
-        if redeemer.1st == 0 {
-          let sold = tail_list(redeemer.2nd)
-          let sold_a = un_i_data(head_list(sold))
-          let sold_b = un_i_data(head_list(tail_list(sold)))
-          let all_a = a + sold_a
-          let all_b = b + sold_b
-          and {
-            sold_a >= 0,
-            sold_b >= 0,
-            // b leaves at one price for all, less the fee.
-            ( all_b - next_b ) * ( whole * all_a ) <= sold_a * ( kept * all_b ),
-            ( all_a - next_a ) * ( whole * all_b ) <= sold_b * ( kept * all_a ),
-            successor(with_amounts),
-          }
-        } else {
-          let next_held = lookup_value(own, id, next_value)
-          let lp = supply - lookup_value(own, id, value)
-          let next_lp = supply - next_held
-          and {
-            if redeemer.1st == 1 {
-              next_lp > lp
-            } else {
-              and {
-                redeemer.1st == 2,
-                next_lp < lp,
-                next_lp >= 1,
-              }
-            },
-            next_lp * a <= next_a * lp,
-            next_lp * b <= next_b * lp,
-            successor(insert_value(own, id, next_held, with_amounts)),
-          }
-        }
-      }
-    } else {
-      fail
     }
+    let shares = fn(direction) {
+      stays(
+        fn(a, b, lp, next_a, next_b, next_lp) {
+          ( direction * ( next_lp - lp ) >= 1 )
+            |> both(next_lp >= 1)
+            |> both(next_lp * a <= next_a * lp)
+            |> both(next_lp * b <= next_b * lp)
+        },
+      )
+    }
+    ( first(input) == ref )
+      |> both(
+          when as_redeemer(redeemer) is {
+            Sell(_, sold_a, sold_b) ->
+              stays(
+                fn(a, b, lp, next_a, next_b, next_lp) {
+                  // What leaves is sold at one price for all, less the fee.
+                  let fair = fn(sold, all, other, next_other) {
+                    (
+                      ( other - next_other ) * ( whole * all ) <= sold * (
+                        kept * other
+                      )
+                    )
+                      |> both(sold >= 0)
+                  }
+                  let all_a = a + sold_a
+                  let all_b = b + sold_b
+                  ( next_lp == lp )
+                    |> both(fair(sold_a, all_a, all_b, next_b))
+                    |> both(fair(sold_b, all_b, all_a, next_a))
+                },
+              )
+            Add -> shares(1)
+            Remove -> shares(-1)
+            Close -> held_in(un_value_data(mint)) + supply() == 0
+            _ -> fail
+          },
+        )
   }
 
-  else(_) {
-    fail
+  else(ctx: Context) {
+    let a_in = lookup_value(a_policy, a_name, _)
+    let b_in = lookup_value(b_policy, b_name, _)
+    vow.minting(
+      ctx,
+      fn(own, id, out, _) {
+        let value = un_value_data(second(out))
+        ( second(first(out)) == none() )
+          |> both(a_in(value) >= 1)
+          |> both(b_in(value) >= 1)
+          |> both(lookup_value(un_b_data(own), un_b_data(id), value) < supply())
+      },
+    )
   }
 }

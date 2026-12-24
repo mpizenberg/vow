@@ -1,127 +1,190 @@
-//// What the baselines share: raw access to the script context, which costs less than typed
-//// access, and the creation of states identified by the output they consume.
+//// What the baselines share. A script reads the transaction as raw data, which costs less than
+//// checking its shape: a wrong shape makes the read fail.
 
 use aiken/builtin.{
-  b_data, blake2b_224, cons_bytearray, constr_data, drop_list, head_list,
-  snd_pair, tail_list, un_b_data, un_constr_data, un_i_data, un_list_data,
-  un_map_data,
+  blake2b_224, cons_bytearray, constr_data, drop_list, head_list, tail_list,
+  un_b_data, un_i_data, un_list_data, un_map_data, value_data,
 }
 
-/// The whole supply of a claim.
-pub const supply: Int = 9223372036854775807
-
-pub fn fields(d: Data) -> List<Data> {
-  snd_pair(un_constr_data(d))
+/// The parts of a transaction that the baselines read.
+pub type Tx {
+  inputs: List<Data>,
+  reference_inputs: Data,
+  outputs: List<Data>,
+  fee: Data,
+  mint: Data,
+  certificates: Data,
+  withdrawals: Pairs<Data, Int>,
+  validity: Data,
+  signatories: List<Data>,
 }
 
-pub fn at(xs: List<Data>, i: Data) -> Data {
+pub type Context {
+  tx: Tx,
+  redeemer: Data,
+  purpose: Data,
+}
+
+pub type Output {
+  address: Data,
+  value: Data,
+  datum: Data,
+  reference_script: Data,
+}
+
+pub type Credential {
+  Key(Data)
+  Script(Data)
+}
+
+/// The first fields of any constructor.
+type Fields {
+  first: Data,
+  second: Data,
+}
+
+// A function that expects a type also accepts raw data once it is given the type below. Nothing
+// is checked: this only decides how the data is read.
+
+pub fn first(d: Data) -> Data {
+  let read: fn(Data) -> Data = fn(x: Fields) { x.first }
+  read(d)
+}
+
+pub fn second(d: Data) -> Data {
+  let read: fn(Data) -> Data = fn(x: Fields) { x.second }
+  read(d)
+}
+
+pub fn third(d: Data) -> Data {
+  as_output(d).datum
+}
+
+pub fn as_output(d: Data) -> Output {
+  let read: fn(Data) -> Output = fn(x: Output) { x }
+  read(d)
+}
+
+/// The same output with another value.
+pub fn with_value(out: Data, value) -> Data {
+  let changed: Data = Output { ..as_output(out), value: value_data(value) }
+  changed
+}
+
+fn as_credential(d: Data) -> Credential {
+  let read: fn(Data) -> Credential = fn(x: Credential) { x }
+  read(d)
+}
+
+/// What the datum of an output contains. Without an inline datum, this gives bytes or fails, so
+/// it never equals a reference nor reads as slots.
+pub fn datum_of(out: Data) -> Data {
+  first(third(out))
+}
+
+pub fn at(xs: List<a>, i: Data) -> a {
   head_list(drop_list(un_i_data(i), xs))
 }
 
-/// The data every way to create a state starts from: each token minted under `own` is new, and
+/// Cheaper than `&&` from a few checks on, because the test is in the script only once. Both sides
+/// are always evaluated.
+pub fn both(a: Bool, b: Bool) -> Bool {
+  if a {
+    b
+  } else {
+    fail
+  }
+}
+
+/// Whether the credential signed, or runs as a script, at the given position.
+pub fn approves(
+  withdrawals: Pairs<Data, Int>,
+  signatories: List<Data>,
+  who: Data,
+  i: Data,
+) -> Bool {
+  let i = un_i_data(i)
+  when as_credential(who) is {
+    Key(_) -> head_list(drop_list(i, signatories)) == first(who)
+    Script(_) -> head_list(drop_list(i, withdrawals)).1st == who
+  }
+}
+
+/// Upper bound of the validity interval. Fails if there is none.
+pub fn latest(validity: Data) -> Int {
+  un_i_data(first(first(second(validity))))
+}
+
+/// Lower bound of the validity interval. Fails if there is none.
+pub fn earliest(validity: Data) -> Int {
+  un_i_data(first(first(first(validity))))
+}
+
+// These are functions because the compiler repeats a constant at each use.
+
+/// No staking part, or no reference script.
+pub fn none() -> Data {
+  constr_data(1, [])
+}
+
+/// The whole supply of a claim.
+pub fn supply() -> Int {
+  9223372036854775807
+}
+
+/// The data every way to create a state starts from: each token minted under the policy is new, and
 /// `check` accepts the output that holds the state. Any amount can be burnt.
 pub fn minting(
-  plan: Data,
-  own: ByteArray,
-  tx: Data,
-  check: fn(ByteArray, List<Data>, List<Data>) -> Bool,
+  ctx: Context,
+  check: fn(Data, Data, Data, List<Data>) -> Bool,
 ) -> Bool {
-  let info = fields(tx)
-  let inputs = un_list_data(head_list(info))
-  let info2 = tail_list(tail_list(info))
-  let outputs = un_list_data(head_list(info2))
-  let plan = un_list_data(plan)
+  let Context { tx, redeemer, purpose } = ctx
+  let Tx { inputs, outputs, mint, .. } = tx
+  let own = first(purpose)
+  let plan = un_list_data(redeemer)
   let entry = head_list(
-    drop_list(
-      un_i_data(head_list(plan)),
-      un_map_data(head_list(tail_list(tail_list(info2)))),
-    ),
+    drop_list(un_i_data(head_list(plan)), un_map_data(mint)),
   )
-  and {
-    builtin.fst_pair(entry) == b_data(own),
-    each(
-      un_map_data(snd_pair(entry)),
-      tail_list(plan),
-      own,
-      inputs,
-      outputs,
-      check,
-    ),
-  }
+  each(
+    un_map_data(entry.2nd),
+    tail_list(plan),
+    fn(name, plan) {
+      let plan = un_list_data(plan)
+      let seed = first(at(inputs, head_list(plan)))
+      let out = at(outputs, head_list(tail_list(plan)))
+      let Output { datum, reference_script, .. } = as_output(out)
+      let slots = un_list_data(first(datum))
+      check(own, name, out, slots)
+        |> both(
+            un_b_data(name) == blake2b_224(
+              cons_bytearray(un_i_data(second(seed)), un_b_data(first(seed))),
+            ),
+          )
+        |> both(first(first(first(out))) == own)
+        |> both(reference_script == none())
+        |> both(head_list(slots) == name)
+    },
+  )
+    |> both(entry.1st == own)
 }
 
 fn each(
   tokens: Pairs<Data, Data>,
   plans: List<Data>,
-  own: ByteArray,
-  inputs: List<Data>,
-  outputs: List<Data>,
-  check: fn(ByteArray, List<Data>, List<Data>) -> Bool,
+  check: fn(Data, Data) -> Bool,
 ) -> Bool {
   when tokens is {
     [] -> True
     [Pair(name, amount), ..rest] -> {
       let amount = un_i_data(amount)
-      let valid = if amount < 0 {
-        True
-      } else {
-        let plan = un_list_data(head_list(plans))
-        let seed = fields(head_list(fields(at(inputs, head_list(plan)))))
-        let out = fields(at(outputs, head_list(tail_list(plan))))
-        let after = tail_list(tail_list(out))
-        let id = un_b_data(name)
-        and {
-          amount == supply,
-          id == blake2b_224(
-            cons_bytearray(
-              un_i_data(head_list(tail_list(seed))),
-              un_b_data(head_list(seed)),
-            ),
-          ),
-          head_list(fields(head_list(out))) == constr_data(1, [b_data(own)]),
-          un_constr_data(head_list(tail_list(after))).1st == 1,
-          check(id, out, un_list_data(head_list(fields(head_list(after))))),
-        }
-      }
-      if valid {
-        each(rest, tail_list(plans), own, inputs, outputs, check)
-      } else {
-        fail
-      }
+      each(rest, tail_list(plans), check)
+        |> both(
+            if amount < 0 {
+              True
+            } else {
+              check(name, head_list(plans)) |> both(amount == supply())
+            },
+          )
     }
   }
-}
-
-/// Field `i` of the transaction, for fields far down the list.
-pub fn field(info: List<Data>, i: Int) -> Data {
-  head_list(drop_list(i, info))
-}
-
-/// Whether the credential signed, or runs as a script, at the given position.
-pub fn approves(info: List<Data>, credential: Data, index: Data) -> Bool {
-  let parts = un_constr_data(credential)
-  if parts.1st == 0 {
-    at(un_list_data(field(info, 8)), index) == head_list(parts.2nd)
-  } else {
-    builtin.fst_pair(
-      head_list(drop_list(un_i_data(index), un_map_data(field(info, 6)))),
-    ) == credential
-  }
-}
-
-/// Upper bound of the validity interval. Fails if there is none.
-pub fn latest(info: List<Data>) -> Int {
-  let upper = head_list(tail_list(fields(field(info, 7))))
-  un_i_data(head_list(fields(head_list(fields(upper)))))
-}
-
-/// Lower bound of the validity interval. Fails if there is none.
-pub fn earliest(info: List<Data>) -> Int {
-  let lower = head_list(fields(field(info, 7)))
-  un_i_data(head_list(fields(head_list(fields(lower)))))
-}
-
-/// The datum of an output that pays what a state owes.
-pub fn tag(ref: Data) -> Data {
-  constr_data(2, [ref])
 }
