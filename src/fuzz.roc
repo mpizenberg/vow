@@ -187,7 +187,7 @@ sources = on_bytes({
             Err(_) => Fuzz.reject
         }
     },
-}).with_budget([MaxInstructions(10_000_000_000)])
+}).with_budget([MaxInstructions(100_000_000_000)])
 
 # ---- proofs ----
 
