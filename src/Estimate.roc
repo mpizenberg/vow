@@ -1,7 +1,6 @@
 # What a script costs its users, estimated without running it.
 
 import Const
-import Int
 import Prim
 import Uplc
 

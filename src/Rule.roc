@@ -5,7 +5,6 @@
 # actions that can combine, then eliminates the individual amounts it can do without.
 
 import Expr
-import Int
 import Model
 import Poly
 import Prim

@@ -8,17 +8,4 @@ Kind := [KInt, KBytes, KStr, KUnit, KBool, KData, KValue, KList(Kind), KPair(Kin
         (KInt, KInt) | (KBytes, KBytes) | (KStr, KStr) | (KUnit, KUnit) | (KBool, KBool) | (KData, KData) | (KValue, KValue) => Bool.True
         _ => Bool.False
     }
-
-    show : Kind -> Str
-    show = |k| match k {
-        KInt => "integer"
-        KBytes => "bytestring"
-        KStr => "string"
-        KUnit => "unit"
-        KBool => "bool"
-        KData => "data"
-        KValue => "value"
-        KList(x) => "(list ${Kind.show(x)})"
-        KPair(x, y) => "(pair ${Kind.show(x)} ${Kind.show(y)})"
-    }
 }

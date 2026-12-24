@@ -9,7 +9,6 @@ import Int
 import Model
 import Poly
 import Prim
-import Ratio
 import Rule
 import Syntax
 import Tighten

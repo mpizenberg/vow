@@ -58,10 +58,6 @@ Uplc := [
         _ => Err(BadCbor(0))
     }
 
-    ## Textual program, as other Plutus tools read it.
-    to_text : Uplc -> Str
-    to_text = |term| "(program 1.1.0 ${show(term)})"
-
     is_eq : Uplc, Uplc -> Bool
     is_eq = |a, b| match (a, b) {
         (Var(x), Var(y)) => x == y
@@ -399,25 +395,6 @@ get_const = |r, kind| match kind {
         Ok((Const.CPair(x, y), end))
     }
 }
-
-# ---- text ----
-
-show : Uplc -> Str
-show = |term| match term {
-    Var(x) => "v${x.to_str()}"
-    Lam(x, t) => "(lam v${x.to_str()} ${show(t)})"
-    App(f, a) => "[${show(f)} ${show(a)}]"
-    Delay(t) => "(delay ${show(t)})"
-    Force(t) => "(force ${show(t)})"
-    Const(c) => "(con ${Const.kind(c).show()} ${c.show()})"
-    Builtin(b) => "(builtin ${Prim.name(b)})"
-    Error => "(error)"
-    Constr(i, args) => "(constr ${i.to_str()}${show_all(args)})"
-    Case(s, branches) => "(case ${show(s)}${show_all(branches)})"
-}
-
-show_all : List(Uplc) -> Str
-show_all = |terms| terms.map(|t| " ${show(t)}")->Str.join_with("")
 
 sample : Uplc
 sample = Uplc.Lam(1, Uplc.App(

@@ -7,7 +7,6 @@ import Example
 import Int
 import Model
 import Poly
-import Proof
 import Ratio
 import Rule
 import Syntax

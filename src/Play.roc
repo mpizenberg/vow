@@ -4,7 +4,6 @@ import Blake2b
 import Cek
 import Const
 import Data
-import Elab
 import Expr
 import Int
 import Kind

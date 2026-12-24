@@ -3,8 +3,6 @@
 
 import Const
 import Expr
-import Int
-import Prim
 
 Graph := { nodes : List(Node), index : Dict(Node, U64), constants : List(Const) }.{
     Node : [

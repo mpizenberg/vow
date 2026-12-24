@@ -1,7 +1,6 @@
 # Constants that can appear in a script, with their types.
 
 import Data
-import Hex
 import Int
 import Kind
 
@@ -42,23 +41,4 @@ Const := [
         CPair(x, y) => Kind.KPair(Const.kind(x), Const.kind(y))
         CValue(_) => Kind.KValue
     }
-
-    show : Const -> Str
-    show = |c| match c {
-        CInt(n) => n.to_str()
-        CBytes(b) => "#${Hex.encode(b)}"
-        CStr(s) => "\"${s}\""
-        CUnit => "()"
-        CBool(b) => if b { "True" } else { "False" }
-        CData(d) => "(${Data.to_str(d)})"
-        CList(_, items) => "[${items.map(Const.show)->Str.join_with(", ")}]"
-        CPair(x, y) => "(${Const.show(x)}, ${Const.show(y)})"
-        CValue(v) => {
-            token = |(name, n)| "(#${Hex.encode(name)}, ${n.to_str()})"
-            group = |(policy, tokens)| "(#${Hex.encode(policy)}, [${tokens.map(token)->Str.join_with(", ")}])"
-            "[${v.map(group)->Str.join_with(", ")}]"
-        }
-    }
 }
-
-expect Const.show(Const.CList(Kind.KInt, [Const.CInt(Int.of(1)), Const.CInt(Int.of(-2))])) == "[1, -2]"
