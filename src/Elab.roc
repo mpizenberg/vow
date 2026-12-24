@@ -1079,4 +1079,4 @@ flow = |scope, kinds, d, from, to, f, at| {
 }
 
 script_address : Str, Model.Creation -> Expr
-script_address = |kind_name, c| Expr.constr(0, [Expr.constr(1, [Expr.from_bytes(Expr.Free("hash:${kind_name}"))]), c.stake])
+script_address = |kind_name, c| Expr.constr(0, [Expr.Free("script:${kind_name}"), c.stake])

@@ -236,8 +236,8 @@ Numbers among the parameters take part in the arithmetic before it is compiled. 
 against other constants instead of being multiplied by 1 on chain, which made the last lines cheaper
 where Aiken still won.
 
-The search compiles the largest script about 500 times, which takes 4 seconds. Trying every candidate
-again after grouping branches took three times longer and saved 0.02% of the fees. Proving doesn't
+The search compiles the largest script about 900 times, which takes 6 seconds. It tries every candidate
+at the start and at the end, and only those that helped in between. Proving doesn't
 wait for it.
 
 ## The policy of a claim stays in the state's script

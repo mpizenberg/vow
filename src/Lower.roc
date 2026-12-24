@@ -190,9 +190,6 @@ pay_from = |k| if k == 0 { outputs } else { Expr.Rest(Expr.Call(Prim.drop_list, 
 lookup : Model.Asset, Expr -> Expr
 lookup = |asset, value| Expr.Call(Prim.lookup_coin, [asset.policy, asset.name, value])
 
-script_cred : Str -> Expr
-script_cred = |kind| Expr.constr(1, [Expr.from_bytes(Expr.Free("hash:${kind}"))])
-
 no_script : Expr
 no_script = Expr.data(Data.Constr(1, []))
 
@@ -285,6 +282,12 @@ expand = |params, done, group, kind, r, minting| {
             Expr.data(parameter(params, name))
         } else if group.any(|k| name == "hash:${k.name}") {
             if minting { Expr.as_bytes(Expr.field(script_info, 0)) } else { Expr.as_bytes(Expr.field(Expr.field(Expr.Item(own_output, 0), 0), 0)) }
+        } else if name.starts_with("script:") {
+            if !minting and group.any(|k| k.name == after("script:")) {
+                Expr.field(Expr.Item(own_output, 0), 0)
+            } else {
+                Expr.constr(1, [Expr.from_bytes(Expr.Free("hash:${after("script:")}"))])
+            }
         } else if name.starts_with("hash:") {
             Expr.bytes(done.find_first(|s| s.kind.name == after("hash:")).map_ok(|s| s.hash) ?? [])
         } else if name == "${own}.slots" {
@@ -386,6 +389,15 @@ recognized = |group, formula, kind, mark, datum| {
 # The credential in the staking part of an output's address.
 staking_credential : Expr -> Expr
 staking_credential = |output| Expr.field(Expr.field(Expr.field(Expr.Item(output, 0), 1), 0), 0)
+
+# The staking part of a new state's address. One that shows whom the builder chose can only be wrong
+# by being absent or a pointer.
+staked : Rule.Rule, Expr, Expr -> Expr.Formula
+staked = |rule, output, stake| {
+    staking = Expr.field(Expr.Item(output, 0), 1)
+    is_shown = Expr.free(stake).any(|n| stake == Elab.staked_by(Expr.Free(n)) and shown(rule, n) == Ok(staking_credential(output)))
+    if is_shown { Expr.Formula.All([Expr.has_tag(staking, 0), Expr.has_tag(Expr.field(staking, 0), 0)]) } else { Expr.same_data(staking, stake) }
+}
 
 slot_exprs : Model.Creation, Quantities -> List(Expr)
 slot_exprs = |c, q| c.slots.map(|s| match s {
@@ -600,7 +612,11 @@ spending = |protocol, kind, rule| {
             ])
             Err(_) => [Expr.same_data(Expr.field(out, 2), tag)]
         }
-        Expr.Formula.All([Expr.same_data(Expr.field(out, 0), p.to)].concat(checks))
+        address = match p.made {
+            Ok(c) => [Expr.same_data(Expr.field(Expr.field(out, 0), 0), Expr.Free("script:${c.kind}")), staked(rule, Expr.fields(out), c.stake)]
+            Err(_) => [Expr.same_data(Expr.field(out, 0), p.to)]
+        }
+        Expr.Formula.All(address.concat(checks))
     })
     # Like any payment, this one can hold more, such as the lovelace that the ledger asks for.
     everything_to = |address| {
@@ -667,7 +683,7 @@ turned = |kind, q, value, c| {
         Expr.Item(own_output, 0)
     } else if same_kind {
         Expr.constr(0, [Expr.field(Expr.Item(own_output, 0), 0), c.stake])
-    } else { Expr.constr(0, [script_cred(c.kind), c.stake]) }
+    } else { Expr.constr(0, [Expr.Free("script:${c.kind}"), c.stake]) }
     # A new state starts with all the claims it does not hand out.
     held = if same_kind or c.claim.is_err() {
         value
@@ -713,8 +729,8 @@ creating = |kind, rule| {
         Expr.same_bytes(Expr.as_bytes(Expr.Fst(Expr.Free("item"))), id),
         Expr.same_int(Expr.as_int(Expr.Snd(Expr.Free("item"))), Expr.int(Model.whole_supply)),
         Expr.same_data(Expr.Item(slots, 0), Expr.Fst(Expr.Free("item"))),
-        Expr.same_data(Expr.field(Expr.Item(made, 0), 0), script_cred(kind.name)),
-        Expr.same_data(Expr.field(Expr.Item(made, 0), 1), stake),
+        Expr.same_data(Expr.field(Expr.Item(made, 0), 0), Expr.Free("script:${kind.name}")),
+        staked(rule, made, stake),
         Expr.has_tag(Expr.Item(made, 3), 1),
     ].concat(rule.facts.map_with_index(|f, i| fact(q, f, i))).concat(fixed).concat(sealed))
 }

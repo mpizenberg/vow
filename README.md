@@ -62,4 +62,4 @@ later improved, so only the second still tells how it does on contracts it has n
    more than the first, so there is no sign yet that this list is complete.
 2. The Aiken versions have some of the same holes until they follow, and `verify` says where.
 3. Regulated tokens follow our own roster, not CIP-113.
-4. Compiling the largest contract takes 4 seconds. Checking its promises takes 0.3.
+4. Compiling the largest contract takes 6 seconds. Checking its promises takes 0.3.

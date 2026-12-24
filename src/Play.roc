@@ -182,6 +182,9 @@ lookup = |scene, name| {
     } else if name.starts_with("hash:") {
         s = find_script(scene.world, after("hash:")) ? |_| Absent
         Ok(Const.CBytes(s.hash))
+    } else if name.starts_with("script:") {
+        s = find_script(scene.world, after("script:")) ? |_| Absent
+        Ok(Const.CData(Ledger.Cred.to_data(Ledger.Cred.Script(s.hash))))
     } else if name.starts_with("hint:") or name.starts_with("arg:") or name.starts_with("fact:") {
         (_, given) = scene.given.find_first(|(n, _)| n == name) ? |_| Absent
         Ok(given)

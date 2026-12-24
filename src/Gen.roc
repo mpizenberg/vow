@@ -21,12 +21,13 @@ Gen :: [].{
         (bare, goals) = Graph.goals(Graph.empty, formula)
         (graph, templates) = Share.templates(bare, goals)
         start = { goals, templates: [], best: written(graph, goals, []) }
-        # Few templates ever help, and those that don't help first rarely do later.
+        # Few templates ever help, and those that don't help first rarely do before the end.
         first = with_functions(graph, templates, start)
         # Functions and groups compete for the same savings, so either can come first.
         one = with_functions(graph, first.templates, with_groups(graph, start))
         two = with_functions(graph, first.templates, with_groups(graph, first))
-        Uplc.Lam(context, if one.best.fee < two.best.fee { one.best.term } else { two.best.term })
+        best = if one.best.fee < two.best.fee { one } else { two }
+        Uplc.Lam(context, with_functions(graph, templates, best).best.term)
     }
 }
 
