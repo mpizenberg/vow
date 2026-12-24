@@ -4,7 +4,7 @@ Dec 24, 2026 · @Matthieu
 
 ## Summary
 
-Vow is a proposed language for Cardano protocols. It rests on one idea: **a transaction is an equation, not a program**. Everything in a transaction happens at once, and every contract involved must accept the result.
+Vow is a language for Cardano protocols. It rests on one idea: **a transaction is an equation, not a program**. Everything in a transaction happens at once, and every contract involved must accept the result.
 
 Developers describe what exists, what may flow and what must stay true. The compiler derives the validators, minting policies, transaction descriptions and proofs. Nobody writes a validator by hand.
 
@@ -16,7 +16,9 @@ The design makes three bets:
 - **The code is the specification.** A reader should learn what a protocol does, and what each party can lose, from the source alone.
 - **Safe in any company.** A Vow contract keeps its own promises beside any other contract, careless or hostile. It promises nothing about the others.
 
-Vow is a paper design. No contract has been compiled, proved or benchmarked. The arithmetic of the vault, exchange and option examples has been tested in a small model.
+This document is the reasoning behind the design. The compiler exists: [the reference](docs/reference.md) is the language as built, [the protocols](protocols) are its examples, and [the decisions](docs/decisions.md) explain each departure from this design.
+
+Not built: queued requests, `unique by`, `offers`, signed messages as facts, states spread over several UTxOs.
 
 ## Design principles
 
@@ -26,7 +28,7 @@ Vow is a paper design. No contract has been compiled, proved or benchmarked. The
 4. **Users keep control.** Personal positions keep their owner’s delegation and voting rights. Pooled funds issue claims that their holders can redeem.
 5. **Power is declared.** Every administrator is a named role, and the compiler lists exactly what that role can do.
 6. **Being stuck is as bad as being robbed.** Every state needs a way out, with its conditions stated.
-7. **Nothing is trusted silently.** Every promise is marked proved, tested or assumed, and the list is public.
+7. **Nothing is trusted silently.** Every promise is marked proved, not proved or assumed, and the list is public.
 8. **Contention is visible.** The compiler reports which actions compete for the same UTxO.
 9. **Dangerous defaults do not exist.** There is no current time, unrounded division, zero amount, raw datum or unlimited recursion.
 10. **Cost is part of the design.** Budgets are declared in the source, and exceeding one fails the build.
@@ -57,29 +59,12 @@ This has three consequences:
 | Claim | `claim Share of Pool` | A transferable token issued by a state; it is created when it leaves that state and destroyed when it returns | Unbacked shares and unsellable positions |
 | Action | `redeem(s) by anyone` | Who may act, when, and which flows result | Missing permission or time checks |
 | Flow | `caller -> pool : n asset` | Value moving from one party or state to another; one end is always the caller or a state of this protocol | Double satisfaction and lost value |
-| Fact | `given price from oracle` | A statement checked in the same transaction | Unverified, stale or replayed information |
-| Promise | `promise fair: …` | A property to prove, test or assume | Hidden behavior |
+| Fact | `given price: Quote from oracle` | A statement checked in the same transaction | Unverified, stale or replayed information |
+| Promise | `promise fair: …` | A property to prove or assume | Hidden behavior |
 
-**Flow is the only way to move value.** Paying, depositing, issuing, burning and withdrawing are all flows, so an action reads like a ledger entry. A flow to someone else, such as `caller -> writer`, is set aside for them inside the protocol until they collect it.
+**Flow is the only way to move value.** Paying, depositing, issuing, burning and withdrawing are all flows, so an action reads like a ledger entry. A flow to someone else, such as `caller -> writer`, goes to their address, marked with the state that pays.
 
 **Authority is a fact.** `by owner` means “given the owner’s approval”. The owner may be a key, a group such as `2 of [a, b, c]`, a script, or a smart account with its own spending rules.
-
-A few modifiers refine these concepts:
-
-| Modifier | Purpose |
-| --- | --- |
-| `staked by maker` | Who controls delegation and voting for the ADA in a state |
-| `found by give, want` | Lets anyone list matching states from the chain |
-| `unique by user` | Allows at most one matching state, such as one reward claim per user |
-| `before t`, `after t` | Statements about the transaction’s validity interval |
-| `rounding for pool` | Names who gains the remainder of a division |
-| `find x where …` | Lets the builder search while the script only checks |
-| `max 8` | Limits the size of collections and numbers |
-| `alone` | Prevents an action from sharing a state with others in the same transaction |
-| `when empty` | Says what happens when a state holds no claims or shared value |
-| `ends as Repaid` | Records a permanent, labelled outcome |
-
-Two more modifiers mark the protocol’s edge: `direct` sends a payment outside it, and `offers` publishes a statement others may rely on.
 
 Five rules apply everywhere:
 
@@ -87,7 +72,7 @@ Five rules apply everywhere:
 - **Time is a range.** Elapsed time comes from the validity interval, and the uncertainty always counts against whoever submits. Interest needs no special syntax.
 - **Additions combine; transformations do not.** Many deposits can share a transaction. A state can become something else only once.
 - **Encodings are derived.** Datums, token names, signed messages and hashes come from types, so two different values never share an encoding.
-- **Storage is chosen by the compiler.** A state is a logical object and may occupy several UTxOs. This keeps regulated tokens separate, as [CIP-113](https://developers.cardano.org/docs/developers/curriculum/native-tokens/programmable-tokens/) requires them to sit at a shared address.
+- **A state is one UTxO.** States that belong to another one hold what must stay separate.
 
 ## First example: a covered option
 
@@ -105,87 +90,22 @@ A writer locks an asset and offers a choice of terms. A buyer pays the premium a
 + Written → Exercised: exercise, by holder · before expiry
 + Written → Lapsed: lapse, by writer · after expiry
 
-```
-protocol CoveredOption
-
-  type Terms(premium: Money, strike: Price, until: Time)
-
-  state Listed(writer: Party, give: Money, want: Asset, menu: List<Terms, max 8>)
-    holds give, staked by writer, found by give.asset, want
-
-  state Written(writer: Party, give: Asset, strike: Price, until: Time)
-    holds give, staked by writer, found by give, strike.asset
-
-  claim Exercise of Written
-
-  list(give, want, menu) by writer
-    writer -> new listed : give
-
-  cancel by writer
-    listed -> writer : give
-    listed ends as Withdrawn
-
-  buy(t in menu) by anyone, before t.until
-    caller -> writer : t.premium
-    listed becomes written(writer, give.asset, t.strike, t.until)
-    written -> caller : give.amount Exercise
-
-  exercise(n) by anyone, before until
-    caller -> written : n Exercise
-    caller -> writer : n * strike, rounding for writer
-    written -> caller : n give
-
-  lapse by writer, after until
-    written -> writer : rest
-    written ends as Lapsed
-
-  when written empty
-    written ends as Exercised
-
-  promise covered:    before until, any holder can exercise without the writer
-  promise paid:       before until, give leaves only if the strike is paid
-  promise exclusive:  exercise and lapse are never both possible
-  promise recovered:  after until, the writer alone can recover what remains
-```
+The source is [option.vow](protocols/option.vow).
 
 For `exercise`, the derived script needs to check only four things:
 
 1. The `Written` state is genuine, and its remaining units equal its remaining claims.
 2. The exercised claims are destroyed.
 3. The transaction’s validity interval ends before `until`.
-4. The full strike payment is set aside where only the writer can collect it.
+4. The full strike is paid to the writer, in an output marked for this option.
 
-The writer has no action on a sold option before expiry. Payments wait in separate states, so collecting them never disturbs the option. Any earlier action on the option itself would weaken `covered`, because it would consume the UTxO that a pending exercise needs.
+The writer has no action on a sold option before expiry. Any earlier action on the option itself would weaken `covered`, because it would consume the UTxO that a pending exercise needs.
 
 ## Second example: a shared vault
 
 A vault pools one asset and issues shares. The compiler tracks the share supply, so the pool needs no declared fields.
 
-```
-protocol Vault(asset: Asset)
-
-  state Pool holds asset
-  claim Share of Pool
-
-  open(n) by anyone
-    caller -> new pool : n asset
-    pool -> caller : n Share
-
-  deposit(n) by anyone
-    caller -> pool : n asset
-    pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
-
-  redeem(s) by anyone
-    caller -> pool : s Share
-    pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
-
-  when pool empty
-    rest -> caller
-    pool ends as Closed
-
-  promise fair:    no transaction lowers the value of another holder's shares
-  promise exit:    anyone whose shares are worth at least 1 unit can redeem alone
-```
+The source is [vault.vow](protocols/vault.vow).
 
 - **Everyone gets the same price.** All deposits and withdrawals in a transaction use the value before it.
 - **No permission is needed to redeem.** Returning a share proves that the caller owned it.
@@ -196,25 +116,9 @@ protocol Vault(asset: Asset)
 
 This exchange gives every trader in a transaction the same price. That price has a simple closed form for a constant-product pool.
 
-```
-protocol Exchange(a: Asset, b: Asset, fee: Fraction)
+The source is [exchange.vow](protocols/exchange.vow).
 
-  state Pool holds a, b
-  claim Lp of Pool
-
-  let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)
-
-  sellA(n) by anyone
-    caller -> pool : n a
-    pool -> caller : n * price * (1 - fee) b, rounding for pool
-
-  sellB(n) by anyone
-    caller -> pool : n b
-    pool -> caller : n / price * (1 - fee) a, rounding for pool
-
-  promise solvent:  no trade lowers pool.a * pool.b per unit of Lp
-  promise equal:    all traders in a transaction get the same price
-```
+**What `solvent` must say.** An earlier version promised that no trade lowers `pool.a * pool.b` per unit of `Lp`. That is the wrong measure. The product grows with the square of the pool, so withdrawing half of an honest pool divides the product by four but the claims by two, and appears to be a loss. The promise compares with the square of the claims: `never lowers pool.a * pool.b / (Lp.supply * Lp.supply)`. It is proved for every action, not only trades.
 
 In a small model with no fee, 100,000 random batches never reduced the pool’s product. When trades ran in sequence, a trader’s result varied from 17,470 to 20,790 depending on order. With one price, it was always 19,074.
 
@@ -222,7 +126,7 @@ An attacker who bought just before a victim made 4,751 in sequence. The same att
 
 **Limits of this result.** An executor can still leave orders out, or trade before and after the batch in separate transactions. [Research on batch exchanges](https://arxiv.org/pdf/2610.36635) also shows that one price does not remove every incentive to misreport an order.
 
-**Combinations need their own proof.** Suppose a provider could also withdraw at the old reserves in the same transaction as a large trade. In the model, this could take most of what other providers owned. The compiler must therefore prove each promise for every mix of actions, and suggest `final` values or `alone` when a mix fails.
+**Combinations need their own proof.** Suppose a provider could also withdraw at the old reserves in the same transaction as a large trade. In the model, this could take most of what other providers owned. The compiler therefore proves each promise for every mix of actions. In the exchange, adding and removing liquidity are `alone`.
 
 ## Promises and proofs
 
@@ -239,11 +143,9 @@ Promises are the part of a Vow program that people review. They come in four kin
 
 **Counterexamples are transactions.** A failed proof returns a sequence that can be replayed. For example, an auction with a very low reserve can accept a bid too small to form a valid output, which locks the item.
 
-**Every promise has a public status.** *Proved*, *tested* or *assumed* goes into a certificate published with the script hash. Typical assumptions are the minimum UTxO value, an honest price source, and a token issuer that will not freeze or seize assets.
+**Every promise has a public status.** *Proved*, *not proved* or *assumed* goes into the certificate that `vow build` gives with the scripts.
 
-**The compiler is not trusted.** It proves that each compiled script matches its source, and a small independent kernel checks that proof. Proofs also cut cost: a check already implied by the ledger rules or by another check is removed.
-
-Input Output’s Lean 4 tools already [check stated properties of compiled UPLC](https://iog.io/news/automated-formal-verification-for-cardano-smart-contracts) from any source language, returning a proof or a counterexample. They are the natural starting point.
+**The compiler is not trusted.** Each compiled script is compared with the formula it comes from, and a small checker replays every proof. Proofs also cut cost: a check already implied by the ledger rules or by another check is removed.
 
 ## Composition
 
@@ -273,7 +175,7 @@ We cannot change, inspect or impose rules on other contracts. Vow therefore draw
 | --- | --- |
 | Our states and what they hold | Other contracts, in any language |
 | The claims we issue | Whether a token’s issuer is honest |
-| Money we set aside for people | Whether others count payments correctly |
+| Payments we mark for people | Whether others count payments correctly |
 | What our scripts vouch for | Prices and statements from elsewhere |
 
 **One rule replaces a list of precautions: a Vow contract cannot see the rest of the transaction.** Its source can mention only its own states, claims and flows, the approvals and facts it asks for, and time. Two properties follow:
@@ -294,15 +196,7 @@ Double satisfaction has two sides. Our contract might count one payment twice, o
 | Set aside inside our protocol | Prevented | Prevented, unless they are told to look there | A later collection and a temporary deposit |
 | Reject unknown contracts | Prevented | Prevented | No composability |
 
-Vow sets money aside by default. A search of small transactions confirmed the difference. When two contracts each owed Alice 100, a tagged payment could leave her with 100 in total. Setting the money aside always left her with 200.
-
-This choice also simplifies the language:
-
-- Payments need no tags, so they cannot conflict with a datum that another script requires.
-- Money can wait for whoever holds a claim, so selling a bond carries its future payments with it.
-- Any key, group or script can be paid, because collecting only requires its approval.
-
-An action may still pay `direct` to an address when convenience matters more. The certificate then says that another contract could count the same payment.
+Vow uses tagged payments. Setting money aside needs a second transaction, which costs the user at least 155,381 lovelace each time, and a temporary deposit. The remaining risk belongs to people who combine a Vow contract with a careless one, and the certificate states it. A protocol that wants money set aside can hold it in a state, as [auction.vow](protocols/auction.vow) does.
 
 ### Combining protocols
 
@@ -313,42 +207,22 @@ For example, a lender could claim defaulted collateral and use it to exercise a 
 `given` is the only way to let the outside in. One contract can rely on a statement that another has checked in the same transaction:
 
 ```
-liquidate(p: Position) by anyone
-  given price: Price(p.collateral, loan) from oracle, at most 2 minutes old
-  require owed(p) > p.amount * price * limit
+type Quote(price: Ratio, at: Time)
+
+liquidate by anyone
+  given quote: Quote from oracle
+  require time since quote.at <= 120_000
 ```
 
-A fact has one of three sources: a genuine state that is read without being spent, a script that vouches for the statement, or a signed message. A signed message is bound to its protocol, purpose and expiry, so it cannot be replayed elsewhere.
+A fact is read from an output that holds the publisher's token. It is not spent.
 
 This one concept covers prices, configuration, pluggable curves, approvals, compliance checks, bridge messages and market-maker quotes.
 
 The protocol names the sources it accepts. A valid fact proves who made the statement, not that it is true.
 
-**The compiler tracks this dependence.** Every promise shows what it relies on, and a promise that touches a fact can never appear unconditional:
-
-| Promise in a lending market | Depends on |
-| --- | --- |
-| Repaying always releases the collateral | Nothing outside |
-| Each depositor’s share of the pool is counted correctly | Nothing outside |
-| Loans stay covered by collateral | The price source |
-| Withdrawn tokens can be used freely | The token’s issuer |
-
-**Exits may not depend on facts.** If a price source fails, users must still be able to repay and leave. The compiler rejects a state whose only way out needs the outside world, unless the source says so explicitly.
+**The compiler tracks this dependence.** The certificate lists every action that believes a fact, and a promise that someone `can` act fails if the action needs one. So users can still repay and leave when a price source fails, or the source must say otherwise.
 
 **Promises count units, not value.** A vault can guarantee a number of tokens, never what they are worth.
-
-The reverse also exists. With `offers`, a protocol publishes a statement that others may rely on, such as the value of a vault share. It uses amounts from before the transaction, so nobody can distort it within that transaction.
-
-### Requests on shared state
-
-Personal positions rarely need an intermediary: a user can fill an order or exercise an option directly. Shared pools are different, because only one transaction can spend a given UTxO. Every action can therefore be used in two ways:
-
-- **Direct:** the user submits it immediately.
-- **Queued:** the user locks the funds in a request, and anyone can execute it later under the same rules.
-
-Every request has the same shape: the action and its arguments, a minimum result, a deadline, a tip, a delivery address and a cancellation right. One executor can therefore serve every Vow protocol.
-
-An executor may combine many requests in one transaction. It cannot change their terms, and there is no order for it to exploit inside that transaction. It can still delay a request or leave it out, so anyone may act as an executor and the owner can always cancel.
 
 ### Working with existing contracts
 
@@ -358,26 +232,11 @@ An existing contract needs an action manifest: the inputs, outputs, mints, signa
 
 ## Compiler output and developer experience
 
-One source file produces:
-
-- on-chain scripts in UPLC, targeting an explicit ledger version
-- an action manifest for transaction builders, wallets and executors
-- queries that find and decode the protocol’s states
-- tests, proofs and the public certificate
-- monitors that check the same promises on live transactions
-
-The tools around it make failure visible early:
-
-- **Live adversary.** A pane beside the code keeps trying to rob, freeze or disrupt the protocol. It also searches for profitable misbehavior, which is tested rather than proved.
-- **Behavioral diffs.** A review shows which transactions become valid or invalid, not just which lines changed.
-- **Budgets.** `exercise within 10% of tx limits` fails the build when exceeded and names the costly line.
-- **Transaction replay.** Developers can step through a real transaction in Vow source.
-- **Readable signing.** Wallets show the net effect and the worst case before the user signs.
-- **Explicit upgrades.** Users move personal positions themselves. A shared pool can move only through a declared action with notice and time to exit.
+One source file gives the scripts, what each redeemer holds, the status of every promise and the assumptions. Checking takes less than half a second. A journey, one transaction a line, is at once a test, a budget and the starting point of attacks.
 
 ## Test against four DeFi protocols
 
-On paper, Vow can express the goals of Fallen Icarus’s exchange, loan, option and aftermarket protocols. They are a demanding test because users keep custody and delegation, and positions are discoverable, tradable and composable.
+All four are [written in Vow](protocols), with the differences listed in the [README](README.md). They are a demanding test because users keep custody and delegation, and positions are tradable and composable.
 
 | Protocol | Fit | Key promise | Design question it raises | Published throughput to match |
 | --- | --- | --- | --- | --- |
@@ -386,7 +245,7 @@ On paper, Vow can express the goals of Fallen Icarus’s exchange, loan, option 
 | [Options](https://github.com/fallen-icarus/cardano-options) | Strong | The holder can exercise without the writer | Should buying an expired option be rejected? | 8 purchases or 13 exercises |
 | [Aftermarket](https://github.com/fallen-icarus/cardano-aftermarket) | Good | The buyer gets the claim they saw, still live | Where should bids sit so bidders keep delegation? | Not reviewed |
 
-Setting payments aside for the holder of a bond answers the loan question by default: selling the bond needs no address update. Lenders must collect their payments, so `direct` remains available.
+Payments go to an address in the loan. Whoever holds the bond can change it.
 
 **Audit check.** The exchange’s [September 2026 audit](https://github.com/fallen-icarus/cardano-swaps/blob/main/audits/v2/2026-09-21-txpipe.pdf) listed six findings, none critical or major. By design, Vow would prevent three: unchecked reference scripts, ambiguous token names and malformed ADA identifiers. A derived credential check would address a fourth. The other two concern a deliberate expiry rule and code formatting. This was judged with hindsight, so it is encouraging rather than proof.
 
@@ -394,7 +253,7 @@ These protocols mostly use personal positions. Pooled and administered protocols
 
 ## Test against known failures
 
-Cardano’s developer portal lists [18 vulnerabilities](https://developers.cardano.org/docs/developers/curriculum/smart-contracts/security/vulnerabilities/overview/). On paper, Vow rules out 13 by design, reduces 4 and leaves 1. This assumes a correct compiler, and covers only contracts written in Vow.
+Cardano’s developer portal lists [18 vulnerabilities](https://developers.cardano.org/docs/developers/curriculum/smart-contracts/security/vulnerabilities/overview/). By design, Vow rules out 13 by design, reduces 4 and leaves 1. This assumes a correct compiler, and covers only contracts written in Vow.
 
 | Result | Vulnerabilities | Why |
 | --- | --- | --- |
@@ -424,15 +283,18 @@ Some limits no language can remove:
 - **Contention and ordering.** A competing transaction can spend a state first, and an executor can choose which requests to serve. One price per transaction does not stop trading across several transactions.
 - **Ledger limits.** Combined actions share one size and execution budget, need overlapping time bounds, and may clash with older Plutus versions.
 
-Seven questions remain open:
+What building it answered:
 
-1. **Combinations:** can the compiler prove every mix of simultaneous actions automatically, for any number of participants?
-2. **Cost:** can generated scripts match hand-optimized ones?
-3. **Reach:** which useful protocols truly need a sequence inside one transaction, and are they better split across several?
-4. **Collecting payments:** is a later collection acceptable to users by default, and can wallets make it invisible?
-5. **Split storage:** how can a state spread over several UTxOs stay consistent and affordable?
-6. **Losses:** should loss order and insolvency be a library pattern, or does safety require compiler support?
-7. **Ledger changes:** what should Vow gain from [nested transactions](https://cardano.org/glossary/dijkstra/) and [account deposits](https://cips.cardano.org/cip/CIP-0159)? Additive deposits suit its model, but two contracts might count the same account deposit.
+1. **Combinations** of any number of simultaneous actions are proved automatically, because their effects add up and only the net change matters.
+2. **Cost** is below hand-optimized Aiken. `./verify` prints the comparison.
+3. **Sequences** inside a transaction were needed by none of the protocols.
+4. **Collecting payments** later is not worth a second transaction by default.
+
+What remains open:
+
+1. **Split storage:** how can a state spread over several UTxOs stay consistent and affordable?
+2. **Losses:** insurance and lending let losses fall on all shares. A stated order of losses is untested.
+3. **Ledger changes:** what should Vow gain from [nested transactions](https://cardano.org/glossary/dijkstra/) and [account deposits](https://cips.cardano.org/cip/CIP-0159)? Additive deposits suit its model, but two contracts might count the same account deposit.
 
 ## The standard to meet
 
@@ -445,12 +307,4 @@ Vow succeeds only if it becomes the best way to write a Cardano protocol, not ju
 - **Universal:** a Vow contract can share a transaction with any other contract, with no code written for the pair and no promise weakened.
 - **Durable:** the core stays small enough for one person to understand completely.
 
-The work should start with the hardest idea:
-
-1. **Formalize one moment.** Define states, claims, flows, facts and time as relations between before and after.
-2. **Prove combinations.** Show that a promise can be checked for any number of simultaneous actions, using the exchange as the test.
-3. **Prove the examples.** Complete the option, vault and exchange with machine-checked proofs.
-4. **Compile with proof.** Generate scripts whose match with the source is checked, then optimize aggressively.
-5. **Grow by libraries.** Build lending, smart accounts, auctions and insurance without extending the core. Each need for a new concept is evidence that the core is wrong.
-
-**What would prove the design wrong:** combinations that cannot be checked automatically, common protocols that need steps, or costs that no optimizer can bring near hand-written scripts. The second and fourth stages should reveal this early.
+**What would prove the design wrong:** combinations that cannot be checked automatically, common protocols that need steps, or costs that no optimizer can bring near hand-written scripts.

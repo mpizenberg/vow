@@ -33,13 +33,13 @@ The audit also names neither Cardano-Swaps nor Cardano-Loans, although their aut
 
 ## The gaps and Vow’s role
 
-These ratings judge whether Vow could express the on-chain part. They are design judgments, not test results. The audit’s 28th entry is a general thesis, so it is left out.
+These ratings judge whether Vow could express the on-chain part. Those with a [protocol](protocols) have been compiled and proved: vault (2.5), lending (2.6), exchange (2.7, without ranges), option (2.14), insurance (2.17), aftermarket and auction (2.18), launchpad and vesting (2.19), escrow and subscription (2.25), account (2.15, 2.20), regulated (2.16) and gifts (2.27). The others are design judgments. The audit’s 28th entry is a general thesis, so it is left out.
 
 ### Direct role: 15 gaps
 
 | Gap | What Vow offers | Hard part that remains |
 | --- | --- | --- |
-| 2.4 Shared executor standard | One request format, open executors, no order to exploit within a transaction | Requests can still be delayed or left out |
+| 2.4 Shared executor standard | No order to exploit within a transaction | A request format, not built. Requests can still be delayed or left out |
 | 2.5 Vault standard | A pool with share claims and one price per transaction | Losses and lent-out assets |
 | 2.6 Curated money markets | Markets anyone can open, each with its own curve, price source and limits | Contention on busy pools |
 | 2.7 Concentrated liquidity | Independent ranges and pluggable price curves | Cost of curve arithmetic |
@@ -50,7 +50,7 @@ These ratings judge whether Vow could express the on-chain part. They are design
 | 2.16 Real-world assets and credit | Bonds, repayment schedules and permanent outcomes | Legal claims and regulated tokens |
 | 2.17 On-chain insurance | Payouts triggered by a verified fact | Pricing risk |
 | 2.18 NFT marketplace | Sales, bids and typed claims | Attracting users |
-| 2.19 Launchpad | One-price sales, refunds, vesting, one entry per user | Contention at launch |
+| 2.19 Launchpad | One-price sales, refunds, vesting | Contention at launch |
 | 2.21 Runtime threat detection | Promises reused as live monitors | Only stated promises are watched |
 | 2.24 Yield-bearing ADA | Direct staking for personal positions; shares for pooled ADA | Pool selection and governance |
 | 2.25 Business payments | Invoices, escrow and refunds | Fiat ramps |
@@ -81,13 +81,13 @@ Peer-to-peer protocols give each position an owner. Most PRIME gaps instead invo
 | Many users act on one state | Vaults, exchanges, lending, insurance | Simultaneous actions whose contributions add up |
 | Users need fair treatment in a batch | Exchanges, launches, vaults | One price per transaction and no order |
 | Many users share one pool | Vaults, lending, insurance, staking | Claims in any quantity |
-| Users cannot all reach a busy pool | Every shared pool | Any action can be queued under the same rules |
+| Users cannot all reach a busy pool | Every shared pool | Not answered yet: a request would be another state |
 | Contracts rely on prices, curves or approvals from others | Lending, exchanges, insurance, bridges | Facts checked in the same transaction |
 | Administrators and agents need limited powers | Curators, keepers, treasuries, AI agents | Named roles and smart accounts |
-| Something may happen only once per user | Rewards, launches, votes, registries | `unique by user` |
+| Something may happen only once per user | Rewards, launches, votes, registries | Not answered yet |
 | Interest builds up over time | Lending, bonds, fees | Elapsed time read as a range, resolved against whoever submits |
 | Delegation and control differ | Staked collateral, liquid staking | `staked by`, separate from who may act |
-| Tokens carry issuer rules | Equity, bonds, regulated funds | Contracts state which token types they accept; storage is chosen by the compiler |
+| Tokens carry issuer rules | Equity, bonds, regulated funds | Holders must be on the issuer's roster, as in [regulated.vow](protocols/regulated.vow) |
 
 **The time rule prevents a real attack.** In a small model, a loan with true debt of 1,008 had a liquidation limit of 1,080. A liquidator who chose a validity window ending two years ahead could make it look overdue. Using the bound least favorable to the liquidator blocked this.
 
@@ -97,7 +97,7 @@ Peer-to-peer protocols give each position an owner. Most PRIME gaps instead invo
 
 [CIP-113](https://developers.cardano.org/docs/developers/curriculum/native-tokens/programmable-tokens/) keeps regulated tokens at one shared script address, where only the staking part identifies the holder. Three consequences follow:
 
-- A Vow state cannot assume that all its assets sit in one UTxO.
+- A Vow state, which is one UTxO, cannot hold such a token today.
 - An issuer may be able to freeze or seize tokens, so some promises become conditional.
 - A frozen token can [block other assets in the same UTxO](https://cryptoslate.com/?p=569354), so it must be stored separately.
 

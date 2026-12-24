@@ -16,7 +16,7 @@ promise covered: anyone can exercise(n) when n <= written.give
 - [The language](docs/reference.md), in one page
 - [Decisions](docs/decisions.md), with what was rejected and why
 - [Protocols](protocols), each with a journey that uses it
-- The original [design](vow-a-language-for-cardano-protocols.md) and [test bed](vow-a-language-for-cardano-protocols-prime.md)
+- Why it is [designed](vow-a-language-for-cardano-protocols.md) this way, and the [test bed](vow-a-language-for-cardano-protocols-prime.md)
 
 ## Use
 
