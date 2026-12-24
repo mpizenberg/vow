@@ -40,7 +40,7 @@ Lower :: [].{
     scripts = |checked, params| {
         protocol = checked.protocol
         var $done = []
-        var $left = protocol.kinds.keep_if(|k| k.of.is_err()).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.of == Ok(k.name))))
+        var $left = protocol.kinds.keep_if(|k| k.script == k.name).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.script == k.name and x.name != k.name)))
         while !$left.is_empty() {
             match $left.find_first_index(|group| needs(protocol, group).all(|n| $done.any(|s| s.kind.name == n))) {
                 Ok(i) => {
@@ -48,7 +48,9 @@ Lower :: [].{
                     $done = $done.concat(built)
                     $left = $left.drop_at(i)
                 }
-                Err(_) => return Err({ at: { line: 1, col: 1 }, message: "The states ${$left.join().map(|k| k.name)->Str.join_with(", ")} turn into each other, which is not supported yet." })
+                Err(_) => {
+                    crash "states that turn into each other share a script"
+                }
             }
         }
         Ok($done)
@@ -197,12 +199,9 @@ inline = |d| Expr.constr(2, [d])
 needs : Model.Protocol, List(Model.Kind) -> List(Str)
 needs = |protocol, group| {
     own = |name| group.any(|k| k.name == name)
-    protocol.deals.keep_if(|d| own(d.state ?? "")).join_map(|d| {
-        turned = match d.next {
-            Become(c) => [c.kind]
-            _ => []
-        }
-        turned.concat(d.creates.map(|c| c.kind))
+    protocol.deals.keep_if(|d| own(d.state ?? "")).join_map(|d| match d.next {
+        Become(c) => [c.kind]
+        _ => []
     }).drop_if(own)
 }
 
@@ -325,19 +324,14 @@ shown = |r, name| {
                 Err(_) => Bool.False
             }
         }) ? |_| Hidden
-        Ok(Expr.Item(slots_in(datum_of(output), c.mark), i + first_slot(c)))
+        Ok(Expr.Item(slots_in(datum_of(output), c.mark), i + c.first))
     })
 }
-
-# The identity of a state with claims, or of the one it belongs to, comes before its fields.
-first_slot : Model.Creation -> U64
-first_slot = |c| if c.claim.is_ok() or c.mark.is_ok() { 1 } else { 0 }
 
 datum_of : Expr -> Expr
 datum_of = |output| Expr.field(Expr.Item(output, 2), 0)
 
-# The states that share a script differ by the shape of their datum: a list, or a constructor for
-# those that belong to another one.
+# The datum of a state is a list, or a constructor if another state of the same script has one.
 slots_in : Expr, Try(U64, [NoMark]) -> Expr
 slots_in = |datum, mark| if mark.is_ok() { Expr.fields(datum) } else { Expr.as_list(datum) }
 
@@ -363,7 +357,7 @@ recognized = |group, formula, kind, mark, datum| {
     match mark {
         _ if group.len() == 1 or (shown_fields and alike == 1) => Expr.Formula.All([])
         Ok(k) => Expr.has_tag(datum, k.to_i128())
-        # What has a list as its datum starts it with its identity.
+        # What others belong to has a list as its datum, which starts with its identity.
         Err(_) => Expr.Formula.Switch(Expr.Call(Prim.null_list, [Expr.as_list(datum)]), [Expr.Formula.All([]), Expr.Formula.Reject])
     }
 }
@@ -430,7 +424,7 @@ quantities = |kind, param_reads, rule| {
         { name: "final ${Rule.quantity(kind, c.asset)}", expr: if Ok(c.asset.key) == kind.claim { Expr.subtract(Expr.int(Model.whole_supply), held) } else { held } }
     })
     numbers = |c, slots, prefix| c.slots.map_with_index(|s, i| match s {
-        Computed(name, _) => [{ name: "${prefix} ${name}", expr: Expr.as_int(Expr.Item(slots, i + first_slot(c))) }]
+        Computed(name, _) => [{ name: "${prefix} ${name}", expr: Expr.as_int(Expr.Item(slots, i + c.first)) }]
         Stored(_) => []
     }).join()
     next_numbers = match rule.next {
@@ -635,7 +629,7 @@ burnt = |minted, amount| Expr.same_int(Expr.add(minted, amount), Expr.int(0))
 turned : Model.Kind, Quantities, Expr, Model.Creation -> Expr
 turned = |kind, q, value, c| {
     same_kind = c.kind == kind.name
-    identity = if first_slot(c) == 0 { [] } else if same_kind { [Expr.Item(Expr.Free("${Model.variable(kind.name)}.slots"), 0)] } else { [Expr.from_bytes(Expr.Free("${Model.variable(c.kind)}.id"))] }
+    identity = if c.first == 0 { [] } else if same_kind { [Expr.Item(Expr.Free("${Model.variable(kind.name)}.slots"), 0)] } else { [Expr.from_bytes(Expr.Free("${Model.variable(c.kind)}.id"))] }
     address = if same_kind and c.stake == kind.stake {
         Expr.Item(own_output, 0)
     } else if same_kind {
@@ -668,8 +662,8 @@ creating = |kind, param_reads, rule| {
     # Whoever creates the state chooses only what the action takes as a parameter.
     fixed = match rule.next {
         Appears(Ok(c)) => c.slots.map_with_index(|s, i| match s {
-            Stored(Free(name)) if name.starts_with("arg:") and shown(rule, name) == Ok(Expr.Item(slots_in(datum_of(made), c.mark), i + first_slot(c))) => []
-            Stored(e) => [Expr.same_data(Expr.Item(slots, i + first_slot(c)), e)]
+            Stored(Free(name)) if name.starts_with("arg:") and shown(rule, name) == Ok(Expr.Item(slots_in(datum_of(made), c.mark), i + c.first)) => []
+            Stored(e) => [Expr.same_data(Expr.Item(slots, i + c.first), e)]
             Computed(_, _) => []
         }).join()
         _ => []

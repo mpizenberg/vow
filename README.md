@@ -63,7 +63,4 @@ later improved, so only the second still tells how it does on contracts it has n
 2. The Aiken versions had some of the same holes. Until theirs are closed too, the comparison is not
    fair, and `verify` says which attacks they accept. Loans currently cost more than in Aiken.
 3. Regulated tokens follow our own roster, not CIP-113.
-4. Two states that turn into each other can't be compiled, because each script would contain the hash
-   of the other. The smallest example is a subscription that can be paused and resumed. A field that
-   says whether it is paused does the same.
-5. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.
+4. Compiling the largest contract takes 12 seconds. Checking its promises takes 0.3.

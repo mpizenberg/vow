@@ -46,6 +46,9 @@ option backed: proved
 option exclusive: proved
 option recovered: proved
 regulated mine: proved
+rental lasting: proved, if the fields of the `Rented` make sense. Nothing checks them
+rental returned: proved, if the fields of the `Rented` make sense. Nothing checks them
+rental recovered: proved, if the fields of the `Listed` make sense. Nothing checks them
 subscription limited: proved
 subscription free: proved, if the fields of the `Plan` make sense. Nothing checks them
 subscription served: proved, if the fields of the `Plan` make sense. Nothing checks them

@@ -117,6 +117,8 @@ Model :: [].{
         stake : Expr,
         claim : Try(Str, [NoClaim]),
         mark : Try(U64, [NoMark]),
+        # The number of slots before those of its fields, for its identity if it has one.
+        first : U64,
     }
 
     Next : [
@@ -158,7 +160,10 @@ Model :: [].{
         claim : Try(Str, [NoClaim]),
         # The kind whose actions create and end this one. Both share a script.
         of : Try(Str, [Free]),
-        # What tells its datum from those of others that belong to the same state.
+        # The kind that names the script, which several can share: the one this belongs to, or the
+        # first of those that turn into each other.
+        script : Str,
+        # What tells its datum from those of others that share the script and have the same shape.
         mark : Try(U64, [NoMark]),
         # The token that proves which states belong to one of this kind. It holds those it has not
         # given out.

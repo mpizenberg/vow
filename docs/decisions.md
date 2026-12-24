@@ -73,6 +73,10 @@ tokens also identify the state, so it needs no other authentication token.
 A transaction pays for every byte of each script it references. Splitting by state means that
 exercising an option does not pay for the code that sells one.
 
+States that turn into each other are an exception. Each script would contain the hash of the other, so
+they share one, and their datums are constructors that tell them apart. An item that goes from listed to
+rented and back is one contract for this reason.
+
 ## Payments ask for "at least"
 
 *Rejected: exact amounts.*

@@ -351,7 +351,7 @@ create = |w, d, u, variable, holding, at| {
         }
         _ => v
     })
-    bare = { address: { pay: Ledger.Cred.Script(s.hash), stake: owner }, value, datum: Ok(Data.Array(all)), script: Err(NoScript) }
+    bare = { address: { pay: Ledger.Cred.Script(s.hash), stake: owner }, value, datum: Ok(datum_with(all, s.kind.mark)), script: Err(NoScript) }
     scene = { world: w, live: Ok({ kind: s.kind.name, input: { ref: wallet_ref(w, u.who), output: bare } }), beside: Err(Nothing), given: [], next_id: [] }
     (output, _) = fund({ ..bare, address: { ..bare.address, stake: stake_at(scene, s.kind.stake) } })
     name = u.label ?? "unnamed"
@@ -869,7 +869,7 @@ born = |scene, c, number, value, e| {
         Ok(l) if l.kind == c.kind => datum_slots(l.input.output).first()
         _ => Err(ListWasEmpty)
     }
-    identity = if c.claim.is_ok() or c.mark.is_ok() { [old_id ?? Data.B(scene.next_id)] } else { [] }
+    identity = if c.first > 0 { [old_id ?? Data.B(scene.next_id)] } else { [] }
     reserve = if c.claim.is_ok() and old_id.is_err() {
         issued(script.kind, scene.next_id).fold([], |v, name| Ledger.add(v, Ledger.token(script.hash, name, Model.whole_supply)))
     } else {

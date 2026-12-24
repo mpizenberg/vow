@@ -177,13 +177,16 @@ encode = |source, type, path, v, at| {
 state_fields : Syntax.Protocol, Syntax.State -> Try(Decoded, Syntax.Error)
 state_fields = |source, s| {
     own = Model.variable(s.name)
-    # A state that belongs to another one starts with the identity of that one.
-    offset = if s.of.is_ok() or source.claims.any(|c| c.of == s.name) { 1 } else { 0 }
+    offset = first_slot(source, s)
     stored = s.fields.drop_if(|f| is_owner(s, f))
     d = decode_all(source, stored, |i| Expr.Item(Expr.Free("${own}.slots"), i + offset), "${own}.")?
     owners = s.fields.keep_if(|f| is_owner(s, f)).map(|f| (f.name, Model.Val.Owner(Expr.Free("${own}.owner"))))
     Ok({ ..d, names: owners.concat(d.names) })
 }
+
+# A state with claims starts with its identity, and one that belongs to another with that one's.
+first_slot : Syntax.Protocol, Syntax.State -> U64
+first_slot = |source, s| if s.of.is_ok() or source.claims.any(|c| c.of == s.name) { 1 } else { 0 }
 
 is_owner : Syntax.State, Syntax.Param -> Bool
 is_owner = |s, f| s.staked == Ok(f.name) and match f.type {
@@ -223,6 +226,11 @@ kind = |base, s| {
         holds,
         claim,
         of: s.of,
+        script: match (s.of, alike(base.source, s)) {
+            (Ok(whole), _) => whole
+            (_, [first, ..]) => first.name
+            _ => s.name
+        },
         mark: mark(base.source, s),
         seal,
         stake: stake(s, d.names)?,
@@ -277,11 +285,27 @@ pairs = |some, all| some.join_map(|a| all.keep_if(|b| a.key != b.key).map(|b| (a
     .fold([], |found, (a, b)| if found.any(|(x, y)| x.key == b.key and y.key == a.key) { found } else { found.append((a, b)) })
     .map(|(a, b)| Model.Fact.Different(a, b))
 
-# The place of a state among those that belong to the same one.
+# The place of a state among those that share its script and the shape of its datum.
 mark : Syntax.Protocol, Syntax.State -> Try(U64, [NoMark])
-mark = |source, s| match s.of {
-    Ok(_) => source.states.keep_if(|x| x.of == s.of).find_first_index(|x| x.name == s.name).map_err(|_| NoMark)
-    Err(_) => Err(NoMark)
+mark = |source, s| alike(source, s).find_first_index(|x| x.name == s.name).map_err(|_| NoMark)
+
+# The states that belong to the same one, or that turn into each other. A script would otherwise
+# contain the hash of another that contains its own.
+alike : Syntax.Protocol, Syntax.State -> List(Syntax.State)
+alike = |source, s| {
+    turns = source.actions.join_map(|a| a.body.join_map(|line| match line.what {
+        Becomes(from, to, _) if from != to => [(from, to)]
+        _ => []
+    }))
+    # All that a state can become, after as many steps as there are states.
+    reached = |x| source.states.fold([x], |found, _| Unique.of(found.concat(turns.keep_if(|(from, _)| found.contains(from)).map(|(_, to)| to))))
+    own = Model.variable(s.name)
+    same = |x| {
+        name = Model.variable(x.name)
+        name == own or (reached(own).contains(name) and reached(name).contains(own))
+    }
+    group = if s.of.is_ok() { source.states.keep_if(|x| x.of == s.of) } else { source.states.keep_if(same) }
+    if s.of.is_ok() or group.len() > 1 { group } else { [] }
 }
 
 # The assets whose amounts matter in a state, given the values of its fields.
@@ -781,7 +805,7 @@ creation = |scope, kinds, name, args, at| {
     })?.join()
     assets = held_assets({ ..scope, names: values.concat(scope.names) }, s)?.map(|h| { name: "${Model.variable(name)}.${h.label}", asset: h.asset })
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
-    Ok({ kind: name, slots: stored, assets, holds: [], stake: staking, claim, mark: mark(scope.source, s) })
+    Ok({ kind: name, slots: stored, assets, holds: [], stake: staking, claim, mark: mark(scope.source, s), first: first_slot(scope.source, s) })
 }
 
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)
