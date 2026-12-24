@@ -125,6 +125,16 @@ action that could break the total is an error when compiling, not a check at run
 increases. The compiler refuses conditions such as `time since since <= 100`, which would silently
 stop holding.
 
+## Every state runs its own script
+
+*Rejected: one script that checks all the states of a transaction in a single run.*
+
+Existing protocols do this to fill many orders at once: each order's script only finds that another
+one runs. We wrote it in Aiken for swaps. That minimal script costs 747 lovelace per order, and the
+shared one about 3,540 more per order, against 3,510 for our script, which gets its own datum and
+input for free. The work of filling eight orders cost 36,228 instead of 28,078, before counting the
+larger scripts.
+
 ## A small prover for polynomials, not a SAT solver
 
 *Rejected: rocsat, Z3 and bit-vectors.*

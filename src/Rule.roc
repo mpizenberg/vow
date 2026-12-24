@@ -563,7 +563,7 @@ opening = |kind, d| {
     sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
     solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) })
     first_amounts = solved.nets.map(|n| {
-        first_amount = Poly.named(Rule.quantity(kind, n.asset))
+        first_amount = Poly.named(created.assets.find_first(|a| a.asset.key == n.asset.key).map_ok(|a| a.name) ?? Rule.quantity(kind, n.asset))
         amount = if Ok(n.asset.key) == kind.claim { Poly.negate(first_amount) } else { first_amount }
         { name: Rule.net(n.asset.key), change: n.amount, amount }
     }).concat(made_numbers(solved).map(|x| { name: "final ${x.name}", change: x.value, amount: Poly.named(x.name) }))

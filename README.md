@@ -42,15 +42,16 @@ roc build src/main.roc --specialize=no --output=vow
   tokens. Loans have no compounding, no penalty and one kind of collateral. Aftermarket sells one item
   at a time.
 
+- Crowdfunding, dutch, gifts and subscription were held out: written once the compiler was finished,
+  and never used to tune it. Three compiled at once. Gifts showed that an amount could have two names
+  in a new state, which made a script check it twice. This is fixed for all protocols.
+
 ## Missing, most important first
 
-1. Four protocols have no Aiken version to compare with: account, insurance, lending and regulated.
-2. Transactions that use many states at once, such as filling 20 orders. Vow runs the script once
-   for each. An Aiken contract that checks them all in one run may be cheaper.
-3. Held-out protocols, written after the compiler is frozen, to see if the results generalize.
-4. Few journeys use several states in one transaction.
-5. Published and audited contracts as a third column, where they have the same purpose.
-6. Elements of a list are not checked against their type: a menu can offer a price with a denominator
+1. Eight protocols have no Aiken version to compare with: account, insurance, lending, regulated, and
+   the four held-out ones.
+2. Published and audited contracts as a third column, where they have the same purpose.
+3. Elements of a list are not checked against their type: a menu can offer a price with a denominator
    of zero. Only whoever wrote the menu is harmed.
-7. Regulated tokens follow our own roster, not CIP-113.
-8. Two states that turn into each other can't be compiled.
+4. Regulated tokens follow our own roster, not CIP-113.
+5. Two states that turn into each other can't be compiled.

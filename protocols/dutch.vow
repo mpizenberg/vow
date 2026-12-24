@@ -1,0 +1,21 @@
+protocol Dutch
+
+state Lot(seller: Party, asset: Asset, high: Int, low: Int, start: Time, length: Duration)
+  staked by seller
+
+buy by anyone, after start, before start + length
+  caller -> seller : high - (high - low) * time since start / length asset, rounding for seller
+  lot -> caller : rest
+  lot ends as Sold
+
+late by anyone, after start + length
+  caller -> seller : low asset
+  lot -> caller : rest
+  lot ends as Sold
+
+cancel by seller
+  lot -> seller : rest
+  lot ends as Withdrawn
+
+promise floor: anyone can late
+promise recovered: seller can cancel
