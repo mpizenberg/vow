@@ -34,12 +34,17 @@ Model :: [].{
         IsZero(Poly),
         SameData(Expr, Expr),
         Approved(Model.Approval),
+        # Data has the shape that the ledger gives to such a value.
+        Real(Expr, Model.Shape),
+        Different(Model.Asset, Model.Asset),
     ].{
         is_eq : Model.Fact, Model.Fact -> Bool
         is_eq = |a, b| match (a, b) {
             (AtLeastZero(p), AtLeastZero(q)) | (IsZero(p), IsZero(q)) => p == q
             (SameData(p, q), SameData(r, s)) => p == r and q == s
             (Approved(p), Approved(q)) => p == q
+            (Real(p, s), Real(q, t)) => p == q and s == t
+            (Different(p, q), Different(r, s)) => p.key == r.key and q.key == s.key
             _ => Bool.False
         }
 
@@ -56,6 +61,17 @@ Model :: [].{
             IsZero(p) => "${p.to_str()} == 0"
             SameData(_, _) => "equal data"
             Approved(_) => "approved"
+            Real(_, _) => "a real value"
+            Different(a, b) => "${a.key} is not ${b.key}"
+        }
+    }
+
+    Shape := [Address, Credential, Hash, Bytes, All(Model.Shape)].{
+        is_eq : Model.Shape, Model.Shape -> Bool
+        is_eq = |a, b| match (a, b) {
+            (Address, Address) | (Credential, Credential) | (Hash, Hash) | (Bytes, Bytes) => Bool.True
+            (All(x), All(y)) => x == y
+            _ => Bool.False
         }
     }
 
@@ -99,7 +115,7 @@ Model :: [].{
         holds : List(Model.Move),
         stake : Expr,
         claim : Try(Str, [NoClaim]),
-        of : Try(Str, [Free]),
+        mark : Try(U64, [NoMark]),
     }
 
     Next : [
@@ -141,6 +157,8 @@ Model :: [].{
         claim : Try(Str, [NoClaim]),
         # The kind whose actions create and end this one. Both share a script.
         of : Try(Str, [Free]),
+        # What tells its datum from those of others that belong to the same state.
+        mark : Try(U64, [NoMark]),
         # The token that proves which states belong to one of this kind. It holds those it has not
         # given out.
         seal : Try(Model.Asset, [NoSeal]),
@@ -149,6 +167,8 @@ Model :: [].{
         # The field that the address stores instead of the datum.
         owner : Try(Str, [InDatum]),
         invariants : List(Model.Fact),
+        # What must also be found out about a new state whose fields nobody computed.
+        shape : List(Model.Fact),
         reads : List(Model.Read),
     }
 

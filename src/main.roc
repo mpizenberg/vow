@@ -132,6 +132,7 @@ check = |source| {
     judged = Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?)?
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
+        ProvedFor(kind) => "${v.name}: proved, if the fields of the `${kind}` make sense. Nothing checks them"
         Assumed(text) => "${v.name}: assumed, ${text}"
         Broken(place, numbers, rule) => {
             shown = match (numbers, rule) {
@@ -214,6 +215,7 @@ manifest = |syntax, checked, scripts| {
     ])
     promise = |v| object(match v.verdict {
         Proved => [("name", text(v.name)), ("status", text("proved"))]
+        ProvedFor(kind) => [("name", text(v.name)), ("status", text("proved")), ("if", text("the fields of the `${kind}` make sense"))]
         Assumed(why) => [("name", text(v.name)), ("status", text("assumed")), ("because", text(why))]
         Broken(place, _, _) => [("name", text(v.name)), ("status", text("not proved")), ("breaks", text(place))]
     })
@@ -248,7 +250,7 @@ assumptions = |syntax, checked| {
     }))
     shared = if pays { ["Another contract in the same transaction may count a payment of this protocol as its own"] } else { [] }
     # No script runs when these are created.
-    unchecked = checked.protocol.kinds.keep_if(|k| k.claim.is_err() and k.of.is_err()).map(|k| "Whoever locks assets in a new `${k.name}` chooses fields that make sense, because nothing checks them")
+    unchecked = checked.protocol.kinds.drop_if(Tighten.is_checked).map(|k| "Whoever locks assets in a new `${k.name}` chooses fields that make sense, because nothing checks them")
     shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(unchecked).concat(facts)
 }
 

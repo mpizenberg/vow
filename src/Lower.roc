@@ -161,6 +161,10 @@ hint = |name| Expr.Free("hint:${name}")
 own_output : Expr
 own_output = Expr.fields(Expr.field(Expr.at(inputs, hint("own")), 1))
 
+# The datum of the state being spent.
+spent_datum : Expr
+spent_datum = Expr.field(Expr.field(script_info, 1), 0)
+
 # The state that ends beside this one.
 side_output : Expr
 side_output = Expr.fields(Expr.field(Expr.at(inputs, hint("side")), 1))
@@ -169,8 +173,8 @@ side_output = Expr.fields(Expr.field(Expr.at(inputs, hint("side")), 1))
 next_output : Expr
 next_output = Expr.at(outputs, hint("own"))
 
-next_slots : Try(Str, [Free]) -> Expr
-next_slots = |of| slots_in(datum_of(Expr.fields(next_output)), of)
+next_slots : Try(U64, [NoMark]) -> Expr
+next_slots = |mark| slots_in(datum_of(Expr.fields(next_output)), mark)
 
 pay_output : U64 -> Expr
 pay_output = |k| Expr.at(outputs, hint("pay:${k.to_str()}"))
@@ -208,7 +212,15 @@ script = |checked, params, done, group| {
     rules = group.join_map(|k| checked.spends.keep_if(|r| r.kind == k.name).map(|r| (k, r)))
     mints = if whole.claim.is_ok() { checked.creates.keep_if(|r| r.kind == whole.name) } else { [] }
     param_reads = checked.protocol.param_reads
-    lowered = |list| list.map(|(k, r)| part(Expr.map(spending(k, param_reads, r), expand(params, done, group, k, r, Bool.False)), r))
+    of_kind = |formula, k, r| Expr.Formula.All([
+        recognized(group, formula, k.name, k.mark, spent_datum),
+        match r.side {
+            Ok(member) => recognized(group, formula, member, mark_of(group, r.side), datum_of(side_output))
+            Err(_) => Expr.Formula.All([])
+        },
+        formula,
+    ])
+    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(k, param_reads, r), k, r), expand(params, done, group, k, r, Bool.False)), r))
     (joint, single) = (rules.keep_if(|(_, r)| r.side.is_ok()), rules.drop_if(|(_, r)| r.side.is_ok()))
     # What ends beside its whole only checks that the script of the whole looks after it.
     guided = if joint.is_empty() { [] } else { [part(following(single.len()), guided_rule(whole.name))] }
@@ -255,13 +267,13 @@ expand = |params, done, group, kind, r, minting| {
         } else if name.starts_with("hash:") {
             Expr.bytes(done.find_first(|s| s.kind.name == after("hash:")).map_ok(|s| s.hash) ?? [])
         } else if name == "${own}.slots" {
-            slots_in(if minting { datum_of(made) } else { Expr.field(Expr.field(script_info, 1), 0) }, kind.of)
+            slots_in(if minting { datum_of(made) } else { spent_datum }, kind.mark)
         } else if name == "${own}.value" {
             Expr.as_value(Expr.Item(own_part, 1))
         } else if name == "${own}.owner" {
             staking_credential(own_part)
         } else if name == "${beside}.slots" {
-            slots_in(datum_of(side_output), Ok(kind.name))
+            slots_in(datum_of(side_output), mark_of(group, r.side))
         } else if name == "${beside}.value" {
             Expr.as_value(Expr.Item(side_output, 1))
         } else if name == "${beside}.owner" {
@@ -270,7 +282,7 @@ expand = |params, done, group, kind, r, minting| {
             Expr.as_bytes(Expr.Item(Expr.Free("${name.drop_suffix(".id")}.slots"), 0))
         } else if name.ends_with(".id") {
             # A state that takes the place of this one.
-            Expr.as_bytes(Expr.Item(next_slots(Err(Free)), 0))
+            Expr.as_bytes(Expr.Item(next_slots(Err(NoMark)), 0))
         } else if name.starts_with("fact:") {
             Expr.fields(Expr.field(Expr.at(Expr.as_list(tx(1)), hint("ref:${after("fact:")}")), 1))
         } else if name.starts_with("arg:") {
@@ -312,24 +324,48 @@ shown = |r, name| {
                 Err(_) => Bool.False
             }
         }) ? |_| Hidden
-        Ok(Expr.Item(slots_in(datum_of(output), c.of), i + first_slot(c)))
+        Ok(Expr.Item(slots_in(datum_of(output), c.mark), i + first_slot(c)))
     })
 }
 
 # The identity of a state with claims, or of the one it belongs to, comes before its fields.
 first_slot : Model.Creation -> U64
-first_slot = |c| if c.claim.is_ok() or c.of.is_ok() { 1 } else { 0 }
+first_slot = |c| if c.claim.is_ok() or c.mark.is_ok() { 1 } else { 0 }
 
 datum_of : Expr -> Expr
 datum_of = |output| Expr.field(Expr.Item(output, 2), 0)
 
 # The states that share a script differ by the shape of their datum: a list, or a constructor for
 # those that belong to another one.
-slots_in : Expr, Try(Str, [Free]) -> Expr
-slots_in = |datum, of| if of.is_ok() { Expr.fields(datum) } else { Expr.as_list(datum) }
+slots_in : Expr, Try(U64, [NoMark]) -> Expr
+slots_in = |datum, mark| if mark.is_ok() { Expr.fields(datum) } else { Expr.as_list(datum) }
 
-datum_with : List(Expr), Try(Str, [Free]) -> Expr
-datum_with = |slots, of| inline(if of.is_ok() { Expr.constr(0, slots) } else { Expr.Call(Prim.list_data, [Expr.list_of(slots)]) })
+datum_with : List(Expr), Try(U64, [NoMark]) -> Expr
+datum_with = |slots, mark| inline(match mark {
+    Ok(k) => Expr.constr(k.to_i128(), slots)
+    Err(_) => Expr.Call(Prim.list_data, [Expr.list_of(slots)])
+})
+
+mark_of : List(Model.Kind), Try(Str, _) -> Try(U64, [NoMark])
+mark_of = |group, name| match group.find_first(|k| Ok(k.name) == name.map_err(|_| NoMark)) {
+    Ok(k) => k.mark
+    Err(_) => Err(NoMark)
+}
+
+# Whether a state is of the kind that a case is about. Reading its fields shows the shape of its
+# datum, which is enough unless several kinds have that shape.
+recognized : List(Model.Kind), Expr.Formula, Str, Try(U64, [NoMark]), Expr -> Expr.Formula
+recognized = |group, formula, kind, mark, datum| {
+    name = Model.variable(kind)
+    shown_fields = Expr.always(formula).join_map(Expr.free).any(|n| n == "${name}.slots" or n == "${name}.id")
+    alike = group.keep_if(|k| k.mark.is_ok() == mark.is_ok()).len()
+    match mark {
+        _ if group.len() == 1 or (shown_fields and alike == 1) => Expr.Formula.All([])
+        Ok(k) => Expr.has_tag(datum, k.to_i128())
+        # What has a list as its datum starts it with its identity.
+        Err(_) => Expr.Formula.Switch(Expr.Call(Prim.null_list, [Expr.as_list(datum)]), [Expr.Formula.All([]), Expr.Formula.Reject])
+    }
+}
 
 # The credential in the staking part of an output's address.
 staking_credential : Expr -> Expr
@@ -397,11 +433,11 @@ quantities = |kind, param_reads, rule| {
         Stored(_) => []
     }).join()
     next_numbers = match rule.next {
-        Turns(c) => numbers(c, next_slots(c.of), "final")
+        Turns(c) => numbers(c, next_slots(c.mark), "final")
         _ => []
     }
     fields = rule.payments.map_with_index(|p, k| match p.made {
-        Ok(c) => numbers(c, slots_in(datum_of(Expr.fields(pay_output(k))), c.of), "new")
+        Ok(c) => numbers(c, slots_in(datum_of(Expr.fields(pay_output(k))), c.mark), "new")
         Err(_) => []
     }).join().concat(next_numbers)
     paid = rule.payments.map_with_index(|p, k| p.lines.map(|l| {
@@ -454,6 +490,49 @@ fact = |q, f, i| {
         IsZero(p) => shortest(sides(p).map(|(a, b)| Expr.same_int(arranged(a), arranged(b))))
         SameData(a, b) => Expr.same_data(a, b)
         Approved(a) => approved(a, "sign:${i.to_str()}")
+        Real(e, shape) => real(e, shape)
+        Different(a, b) => {
+            nothing = Expr.Formula.All([])
+            same_name = Expr.Call(Prim.eq_bytes, [a.name, b.name])
+            Expr.Formula.Switch(Expr.Call(Prim.eq_bytes, [a.policy, b.policy]), [nothing, Expr.Formula.Switch(same_name, [nothing, Expr.Formula.Reject])])
+        }
+    }
+}
+
+# An output can have such an address, and someone can approve for such a credential. Nothing less will
+# do: a payment to anything else is impossible, and locks whatever depends on it.
+real : Expr, Model.Shape -> Expr.Formula
+real = |e, shape| {
+    length = Expr.Call(Prim.len_bytes, [Expr.as_bytes(e)])
+    parts = Expr.fields(e)
+    only = |n| Expr.empty_list(Expr.Rest(parts, n))
+    match shape {
+        Bytes => Expr.less(Expr.int(-1), length)
+        Hash => Expr.same_int(length, Expr.int(28))
+        # A key or a script.
+        Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash)])
+        Address => {
+            stake = Expr.Item(parts, 1)
+            direct = Expr.Item(Expr.fields(stake), 0)
+            Expr.Formula.All([
+                Expr.has_tag(e, 0),
+                only(2),
+                real(Expr.Item(parts, 0), Credential),
+                Expr.Formula.Switch(Expr.tag(stake), [
+                    Expr.Formula.All([
+                        Expr.empty_list(Expr.Rest(Expr.fields(stake), 1)),
+                        Expr.has_tag(direct, 0),
+                        Expr.empty_list(Expr.Rest(Expr.fields(direct), 1)),
+                        real(Expr.Item(Expr.fields(direct), 0), Credential),
+                    ]),
+                    Expr.empty_list(Expr.fields(stake)),
+                ]),
+            ])
+        }
+        All(one) => {
+            list = Expr.as_list(e)
+            Expr.Formula.Each(list, list, real(Expr.Free("item"), one))
+        }
     }
 }
 
@@ -508,15 +587,22 @@ spending = |kind, param_reads, rule| {
         checks = match p.made {
             # Its identity tells apart what two states create in one transaction.
             Ok(c) => [
-                Expr.same_data(Expr.field(out, 2), datum_with([Expr.from_bytes(Expr.Free("${own}.id"))].concat(slot_exprs(c, q)), c.of)),
+                Expr.same_data(Expr.field(out, 2), datum_with([Expr.from_bytes(Expr.Free("${own}.id"))].concat(slot_exprs(c, q)), c.mark)),
                 Expr.has_tag(Expr.field(out, 3), 1),
             ]
             Err(_) => [Expr.same_data(Expr.field(out, 2), tag)]
         }
         Expr.Formula.All([Expr.same_data(Expr.field(out, 0), p.to)].concat(checks))
     })
+    last = rule.payments.len()
+    # Each payment has its own output, even if two of those who are paid are the same person.
+    marked = rule.payments.map_with_index(|p, k| (p, k)).drop_if(|(p, _)| p.made.is_ok()).map(|(_, k)| k).concat(match rule.next {
+        Ends(Ok(_)) => [last]
+        _ => []
+    })
+    apart = List.map2(marked, marked.drop_first(1), |a, b| Expr.less(hint("pay:${a.to_str()}"), hint("pay:${b.to_str()}")))
     everything_to = |address| {
-        out = pay_output(rule.payments.len())
+        out = pay_output(last)
         # Claims and seals end with the state.
         without = |v, policy, name| Expr.Call(Prim.insert_coin, [policy, name, Expr.int(0), v])
         unclaimed = if kind.claim.is_ok() { without(final_value, Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id")) } else { final_value }
@@ -554,7 +640,7 @@ spending = |kind, param_reads, rule| {
         Closes(_) => Expr.Formula.All([burnt(minted_claims, Expr.int(Model.whole_supply))].concat(unsealed))
         Appears(_) => Expr.Formula.Reject
     }
-    Expr.Formula.All(rule.facts.map_with_index(|f, i| fact(q, f, i)).concat(paid).append(next))
+    Expr.Formula.All(rule.facts.map_with_index(|f, i| fact(q, f, i)).concat(paid).concat(apart).append(next))
 }
 
 burnt : Expr, Expr -> Expr.Formula
@@ -577,7 +663,7 @@ turned = |kind, q, value, c| {
         kept = c.holds.fold(Poly.of(Model.whole_supply), |n, m| if m.into { Poly.plus(n, m.amount.num) } else { Poly.minus(n, m.amount.num) })
         Expr.Call(Prim.insert_coin, [Expr.Free("hash:${c.kind}"), Expr.Free("${Model.variable(c.kind)}.id"), Lower.arrange(kept, q.read), value])
     }
-    Expr.constr(0, [address, Expr.Call(Prim.value_data, [held]), datum_with(identity.concat(slot_exprs(c, q)), c.of), no_script])
+    Expr.constr(0, [address, Expr.Call(Prim.value_data, [held]), datum_with(identity.concat(slot_exprs(c, q)), c.mark), no_script])
 }
 
 # ---- creating ----
@@ -597,7 +683,7 @@ creating = |kind, param_reads, rule| {
     # Whoever creates the state chooses only what the action takes as a parameter.
     fixed = match rule.next {
         Appears(Ok(c)) => c.slots.map_with_index(|s, i| match s {
-            Stored(Free(name)) if name.starts_with("arg:") and shown(rule, name) == Ok(Expr.Item(slots_in(datum_of(made), c.of), i + first_slot(c))) => []
+            Stored(Free(name)) if name.starts_with("arg:") and shown(rule, name) == Ok(Expr.Item(slots_in(datum_of(made), c.mark), i + first_slot(c))) => []
             Stored(e) => [Expr.same_data(Expr.Item(slots, i + first_slot(c)), e)]
             Computed(_, _) => []
         }).join()

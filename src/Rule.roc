@@ -37,7 +37,7 @@ Rule :: [].{
         deals = protocol.deals.keep_if(|d| d.state == Ok(kind.name))
         groups = deals.fold([], |found, d| {
             joins = |group| match group {
-                [first, ..] => combine(first) and combine(d) and first.facts == d.facts
+                [first, ..] => Rule.together(first, d)
                 [] => Bool.False
             }
             match found.find_first_index(joins) {
@@ -45,7 +45,7 @@ Rule :: [].{
                 Err(_) => found.append([d])
             }
         })
-        rules = groups.map_try(|g| rule(kind, g))?
+        rules = groups.map_try(|g| rule(kind, g, protocol.deals.join_map(|d| d.params)))?
         # When the last claim returns, the state ends and its remainder leaves with it.
         Ok(rules.join_map(|r| match closing(kind, r) {
             Ok(last) => [r, last]
@@ -67,7 +67,7 @@ Rule :: [].{
                 kind: kind.name,
                 actions: [],
                 hints: [],
-                facts: kind.invariants,
+                facts: kind.invariants.concat(kind.shape),
                 changes: [],
                 payments: [],
                 side: Err(NoSide),
@@ -113,6 +113,10 @@ Rule :: [].{
             [at_end("now.from"), at_end("now.until")]
         })
     }).map_ok(|all| all.join())
+
+    ## Whether two actions can act on the same state in one transaction.
+    together : Model.Deal, Model.Deal -> Bool
+    together = |a, b| a.state == b.state and combine(a) and combine(b) and a.facts == b.facts
 
     ## Names the net change of an asset in a state.
     net : Str -> Str
@@ -226,7 +230,9 @@ combine = |d| {
         Stay => Bool.True
         _ => Bool.False
     }
-    stays and !d.alone and d.payments.is_empty() and d.choices.is_empty() and d.creates.is_empty() and d.side.is_err()
+    # What an action moves however often it is used can't be added up.
+    counted = d.moves.all(|m| m.amount.num.terms.all(|t| t.vars.any(|v| d.params.contains(v))))
+    stays and counted and !d.alone and d.payments.is_empty() and d.choices.is_empty() and d.creates.is_empty() and d.side.is_err()
 }
 
 # ---- summing ----
@@ -249,6 +255,21 @@ add_net = |nets, asset, amount| match nets.find_first_index(|n| n.asset.key == a
     Ok(i) => nets.update(i, |n| { ..n, amount: Poly.plus(n.amount, amount) }) ?? nets
     Err(_) => nets.append({ asset, amount })
 }
+
+# A flow never goes the other way. What is due over the whole interval is the most that is due at any
+# moment in it.
+forward : List({ amount : Ratio, round : Model.Rounding, .. }), Bool, I128 -> List(Model.Fact)
+forward = |flows, due, least| flows.keep_if(|m| m.amount.num.terms.any(|t| t.factor.is_negative())).map(|m| {
+    factor = Poly.linear_in(m.amount.num, "now").factor
+    most = if !due or Poly.is_zero(factor) { m.amount.num } else if Poly.all_positive(factor) {
+        Poly.substitute(m.amount.num, "now", Poly.named("now.until"))
+    } else if Poly.all_positive(Poly.negate(factor)) {
+        Poly.substitute(m.amount.num, "now", Poly.named("now.from"))
+    } else {
+        m.amount.num
+    }
+    Model.Fact.AtLeastZero(if m.round == Exact { Poly.minus(most, Poly.of(least)) } else { most })
+})
 
 # The amount of a move, as a new unknown when it involves a division. Whoever submits the
 # transaction can always refuse it, so only the other side needs protection: a state or a party
@@ -282,8 +303,9 @@ add_moves = |sum, action, moves| {
     $sum
 }
 
-rule : Model.Kind, List(Model.Deal) -> Try(Rule.Rule, Syntax.Error)
-rule = |kind, deals| {
+# `anywhere` names the parameters of all actions, whose totals are zero where the action takes no part.
+rule : Model.Kind, List(Model.Deal), List(Str) -> Try(Rule.Rule, Syntax.Error)
+rule = |kind, deals, anywhere| {
     first = match deals {
         [d, ..] => d
         [] => return Err({ at: { line: 0, col: 0 }, message: "no action" })
@@ -299,7 +321,9 @@ rule = |kind, deals| {
         End(_) => Bool.True
         _ => Bool.False
     }
-    var $sum = { unknown: [], facts: first.facts, nets: [], made, beside: made_beside(first.payments), ends }
+    moves = deals.join_map(|d| d.moves)
+    flows = forward(moves.keep_if(|m| m.into), Bool.True, least).concat(forward(moves.drop_if(|m| m.into), Bool.False, least)).concat(forward(first.payments, Bool.True, least))
+    var $sum = { unknown: [], facts: first.facts.concat(flows), nets: [], made, beside: made_beside(first.payments), ends }
     for d in deals {
         additive(d)?
         positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(least))))
@@ -323,12 +347,14 @@ rule = |kind, deals| {
     # In a transaction, the sum of a parameter over all uses of an action is the net check's own
     # parameter.
     summed = deals.join_map(|d| d.params)
-    in_total = |p| Poly.replace(p, summed.map(|x| { name: "total ${x}", value: Poly.named(x) }))
-    finals = |p| Poly.replace(p, $sum.nets.map(|n| {
+    in_total = |p| Poly.replace(p, anywhere.map(|x| { name: "total ${x}", value: if summed.contains(x) { Poly.named(x) } else { Poly.zero } }))
+    changed = made_numbers($sum).map(|x| "final ${x.name}")
+    unchanged = |p| Poly.replace(p, Poly.vars(p).keep_if(|v| v.starts_with("final ") and !changed.contains(v)).map(|v| { name: v, value: Poly.named(v.drop_prefix("final ")) }))
+    finals = |p| unchanged(Poly.replace(p, $sum.nets.map(|n| {
         name = Rule.quantity(kind, n.asset)
         change = if Ok(n.asset.key) == kind.claim { Poly.negate(n.amount) } else { n.amount }
         { name: "final ${name}", value: Poly.plus(Poly.named(name), change) }
-    }))
+    })))
     facts = Rule.throughout(first, $sum.facts.map(|f| Model.Fact.map(f, |p| in_total(finals(p)))))?
     nets = $sum.nets.map(|n| { ..n, amount: in_total(n.amount) }).drop_if(|n| Poly.is_zero(n.amount))
     solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made, beside: $sum.beside, ends })
@@ -570,7 +596,7 @@ opening = |kind, d| {
     positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(1))))
     # Typed parameters are only given where the new state doesn't show them.
     typed = d.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("arg:"))).map(|x| x.name)
-    sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
+    sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive).concat(forward(created.holds, Bool.False, 1)), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
     solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) })
     first_amounts = solved.nets.map(|n| {
         first_amount = Poly.named(created.assets.find_first(|a| a.asset.key == n.asset.key).map_ok(|a| a.name) ?? Rule.quantity(kind, n.asset))

@@ -222,10 +222,12 @@ kind = |base, s| {
         holds,
         claim,
         of: s.of,
+        mark: mark(base.source, s),
         seal,
         stake: stake(s, d.names)?,
         owner: s.fields.find_first(|f| is_owner(s, f)).map_ok(|f| f.name).map_err(|_| InDatum),
         invariants: [],
+        shape: [],
         reads: d.reads.concat(amounts).concat(supply).concat(sealed),
     }
     inside = { ..scope, kind: Ok(s.name), names: base.source.states.map(|x| (Model.variable(x.name), Model.Val.StateOf(x.name))).concat(scope.names) }
@@ -237,7 +239,49 @@ kind = |base, s| {
         }
         if facts.all(lasts) { Ok(facts) } else { error(Syntax.Exp.pos(e), "This may stop being true as time passes.") }
     })?.join()
-    Ok({ ..known, invariants: d.facts.concat(invariants) })
+    shape = d.names.map_try(|(name, v)| shapes(v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
+    # Whoever locks assets in a state without claims is the only one who knows what is in it.
+    checked = if claim.is_ok() { shape?.join() } else { [] }
+    assets = holds.map(|h| h.asset).concat(claim.map_ok(|c| [claim_asset(c, s.name)]) ?? [])
+    Ok({ ..known, invariants: d.facts.concat(invariants), shape: checked.concat(pairs(assets, assets)) })
+}
+
+# What has to be true of data for it to be such a value. Numbers are checked where they are used.
+shapes : Model.Val, Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
+shapes = |v, at| match v {
+    # The ledger only accepts real addresses, so an owner that is part of one is real.
+    Owner(Free(n)) if n.ends_with(".owner") => Ok([])
+    Party(e) => Ok([Model.Fact.Real(e, Address)])
+    Owner(e) => Ok([Model.Fact.Real(e, Credential)])
+    Key(e) => Ok([Model.Fact.Real(e, Hash)])
+    Raw(e) => Ok([Model.Fact.Real(e, Bytes)])
+    AssetOf(a) | Money(a, _) | Price(a, _) => Ok([a.policy, a.name].map(|b| Model.Fact.Real(Expr.from_bytes(b), Bytes)))
+    Group(fields) => fields.map_try(|(_, x)| shapes(x, at)).map_ok(|all| all.join())
+    Items(list, Named(type)) => {
+        shape = match type {
+            "Party" => Ok(Model.Shape.Address)
+            "Owner" => Ok(Model.Shape.Credential)
+            "Key" => Ok(Model.Shape.Hash)
+            "Bytes" => Ok(Model.Shape.Bytes)
+            _ => error(at, "is a list of `${type}`, whose elements a script can't check. Only the maker of a state without claims can store one.")
+        }?
+        Ok([Model.Fact.Real(Expr.Call(Prim.list_data, [list]), All(shape))])
+    }
+    Items(_, _) => error(at, "is a list of lists, which a script can't check.")
+    _ => Ok([])
+}
+
+# Assets are told apart by what the source calls them, so a script must know that they differ.
+pairs : List(Model.Asset), List(Model.Asset) -> List(Model.Fact)
+pairs = |some, all| some.join_map(|a| all.keep_if(|b| a.key != b.key).map(|b| (a, b)))
+    .fold([], |found, (a, b)| if found.any(|(x, y)| x.key == b.key and y.key == a.key) { found } else { found.append((a, b)) })
+    .map(|(a, b)| Model.Fact.Different(a, b))
+
+# The place of a state among those that belong to the same one.
+mark : Syntax.Protocol, Syntax.State -> Try(U64, [NoMark])
+mark = |source, s| match s.of {
+    Ok(_) => source.states.keep_if(|x| x.of == s.of).find_first_index(|x| x.name == s.name).map_err(|_| NoMark)
+    Err(_) => Err(NoMark)
 }
 
 # The assets whose amounts matter in a state, given the values of its fields.
@@ -644,7 +688,18 @@ deal = |base, kinds, a| {
         side: beside.map_ok(|k| k.name).map_err(|_| NoSide),
         reads: base_reads(own).concat(base_reads(beside)).concat(chosen.concat(given).join_map(|c| c.reads)).concat(facts.join_map(|f| f.reads)),
     }
-    (finished, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
+    (acted, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
+    outside = given.map(|g| (g.name, g.val)).concat(facts.map(|f| (f.name, f.val)))
+    finished = { ..acted, facts: acted.facts.concat(news(acted, own, outside, a.at)?) }
+    read = finished.facts.join_map(|f| match f {
+        AtLeastZero(p) | IsZero(p) => Poly.vars(p)
+        _ => []
+    }).concat(finished.moves.concat(finished.creates.join_map(|c| c.holds)).join_map(|m| Poly.vars(m.amount.num)))
+    used = states.concat(finished.creates.map(|c| c.kind))
+    match kinds.find_first(|k| !used.contains(k.name) and read.any(|v| v.starts_with("${Model.variable(k.name)}."))) {
+        Ok(k) => return error(a.at, "`${a.name}` reads `${Model.variable(k.name)}`, but no flow or change of it says which one.")
+        Err(_) => {}
+    }
     ends = match finished.next {
         End(_) => Bool.True
         _ => Bool.False
@@ -659,6 +714,46 @@ deal = |base, kinds, a| {
         }
         _ => Ok(finished)
     }
+}
+
+# What an action must find out about the values it takes from outside: those it stores are real, and
+# the assets it moves are not others that the source calls by another name. A state that takes the
+# place of another one and has claims is checked when its claims are minted.
+news : Model.Deal, Try(Model.Kind, _), List((Str, Model.Val)), Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
+news = |d, own, outside, at| {
+    next = match d.next {
+        Become(c) if c.claim.is_err() or Ok(c.kind) == own.map_ok(|k| k.name) => [c]
+        _ => []
+    }
+    made = next.concat(d.creates).concat(d.payments.join_map(|p| p.made.map_ok(|c| [c]) ?? []))
+    from_outside = |e| Expr.free(e).any(|n| n.starts_with("arg:") or n.starts_with("fact:"))
+    stored = made.join_map(|c| c.slots).join_map(|s| match s {
+        Stored(e) if from_outside(e) => [e]
+        _ => []
+    })
+    real = outside.map_try(|(name, v)| {
+        shapes(v, at).map_err(|e| { ..e, message: "`${name}` ${e.message}" })
+    })
+    checks = if stored.is_empty() { [] } else { real?.join().keep_if(|f| match f {
+        Real(e, _) => stored.contains(e)
+        _ => Bool.False
+    }) }
+    is_new = |a| from_outside(a.policy)
+    in_new = made.join_map(|c| pairs(c.assets.map(|a| a.asset), c.assets.map(|a| a.asset))).keep_if(|f| match f {
+        Different(a, b) => is_new(a) or is_new(b)
+        _ => Bool.False
+    })
+    held = own.map_ok(|k| k.holds.map(|h| h.asset).concat(k.claim.map_ok(|c| [claim_asset(c, k.name)]) ?? [])) ?? []
+    ends = match d.next {
+        End(_) => Bool.True
+        _ => Bool.False
+    }
+    unlisted = d.moves.map(|m| m.asset).drop_if(|a| ends or Ok(a.key) == own.map_ok(|k| k.seal.map_ok(|s| s.key) ?? "") or held.any(|h| h.key == a.key))
+    paid = d.payments.join_map(|p| pairs([p.asset], d.payments.keep_if(|q| q.to == p.to).map(|q| q.asset))).keep_if(|f| match f {
+        Different(a, b) => is_new(a) or is_new(b)
+        _ => Bool.False
+    })
+    Ok(checks.concat(in_new).concat(pairs(unlisted, held.concat(unlisted))).concat(paid).fold([], |all, f| if all.contains(f) { all } else { all.append(f) }))
 }
 
 base_reads : Try(Model.Kind, err) -> List(Model.Read)
@@ -687,7 +782,7 @@ creation = |scope, kinds, name, args, at| {
     })?.join()
     assets = held_assets({ ..scope, names: values.concat(scope.names) }, s)?.map(|h| { name: "${Model.variable(name)}.${h.label}", asset: h.asset })
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
-    Ok({ kind: name, slots: stored, assets, holds: [], stake: staking, claim, of: s.of })
+    Ok({ kind: name, slots: stored, assets, holds: [], stake: staking, claim, mark: mark(scope.source, s) })
 }
 
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)
@@ -702,6 +797,11 @@ statement = |scope, kinds, d, s| match s.what {
     }
     Becomes(from, to, args) => match kinds.find_first(|k| Model.variable(k.name) == to) {
         Ok(k) if d.state.map_ok(Model.variable) == Ok(from) => {
+            old = kinds.find_first(|x| Ok(x.name) == d.state)
+            tied = k.of.is_ok() or old.map_ok(|x| x.of.is_ok() or x.claim.is_ok()) == Ok(Bool.True)
+            if Model.variable(k.name) != from and tied {
+                return error(s.at, "`${from}` can't become `${to}`. States with claims, and those that belong to another one, stay of the same kind until they end.")
+            }
             c = creation(scope, kinds, k.name, args, s.at)?
             Ok(({ ..d, next: Become(c) }, scope))
         }

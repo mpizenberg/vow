@@ -48,6 +48,22 @@ Tighten :: [].{
         polys.append(Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1)))
     }
 
+    ## Whether every state of a kind is known to be well formed. Anyone can make one without claims.
+    is_checked : Model.Kind -> Bool
+    is_checked = |kind| kind.claim.is_ok() or kind.of.is_ok()
+
+    ## What is known without trusting the maker of a state that nothing checks. Its numbers may be
+    ## negative, so each becomes the difference of two quantities, which `seen` does to a goal.
+    certain : Model.Protocol, Model.Kind, Rule.Rule -> { known : List(Poly), seen : Poly -> Poly }
+    certain = |protocol, kind, r| if Tighten.is_checked(kind) {
+        { known: Tighten.known(protocol, kind, r), seen: |p| p }
+    } else {
+        chosen = r.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("hint:"))).map(|x| x.name)
+        doubtful = fields(kind).concat(chosen).join_map(|v| [v, "final ${v}"])
+        seen = |p| Poly.replace(p, doubtful.map(|v| { name: v, value: Poly.minus(Poly.named(v), Poly.named("${v} below zero")) }))
+        { known: Tighten.known(protocol, { ..kind, invariants: [] }, r).map(seen), seen }
+    }
+
     ## What facts say about numbers, as polynomials that are never negative.
     hypotheses : List(Model.Fact) -> List(Poly)
     hypotheses = |facts| facts.join_map(|f| numeric(f) ?? [])
@@ -75,9 +91,10 @@ invariants = |protocol, kind| {
     # An action that is absent has amounts of zero.
     none = protocol.deals.join_map(|x| x.params).join_map(|n| [n, "total ${n}"]).map(|name| { name, value: Poly.zero })
     divisors = protocol.deals.keep_if(|d| d.state == Ok(kind.name) or d.side == Ok(kind.name)).join_map(|d| {
+        mixed = protocol.deals.any(|x| x.action != d.action and Rule.together(x, d))
         parts = Rule.divisors(d).map(|p| Poly.replace(p, none)).join_map(Poly.factors)
         parts.map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).keep_if(|f| {
-            Tighten.hypotheses([f]).join_map(Poly.vars).all(|v| stored.contains(v)) and !Tighten.follows(implied(kind, d), f)
+            Tighten.hypotheses([f]).join_map(Poly.vars).all(|v| stored.contains(v)) and !Tighten.follows(implied(kind, d, mixed), f)
         })
     })
     unique(kind.invariants.concat(divisors))
@@ -86,8 +103,7 @@ invariants = |protocol, kind| {
 spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
 spending = |protocol, kind| {
     # What a well formed state never allows needs no code.
-    possible = |r| !Tighten.follows(Tighten.known(protocol, kind, r), Model.Fact.AtLeastZero(Poly.of(-1)))
-    rules = Rule.spending(protocol, kind)?.keep_if(possible).map_try(|r| {
+    rules = Rule.spending(protocol, kind)?.keep_if(|r| is_possible(protocol, kind, r)).map_try(|r| {
         kept = after(protocol, kind, r)
         missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
         match missing.find_first(|f| Tighten.hypotheses([f]).any(|p| Poly.vars(p).any(is_total))) {
@@ -102,17 +118,32 @@ spending = |protocol, kind| {
     Ok(merged(kind, rules))
 }
 
+is_possible : Model.Protocol, Model.Kind, Rule.Rule -> Bool
+is_possible = |protocol, kind, r| !Tighten.follows(Tighten.known(protocol, kind, r), Model.Fact.AtLeastZero(Poly.of(-1)))
+
 creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
 creating = |protocol, kind| {
-    rules = Rule.creating(protocol, kind)?
-    Ok(rules.map(|r| lean(protocol, kind, { ..r, facts: unique(r.facts.concat(kind.invariants).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) })))
+    Rule.creating(protocol, kind)?.map_try(|r| {
+        needed = { ..r, facts: unique(r.facts.concat(kind.invariants).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) }
+        if is_possible(protocol, kind, needed) {
+            Ok(lean(protocol, kind, needed))
+        } else {
+            at = protocol.deals.find_first(|d| r.actions.contains(d.action)).map_ok(|d| d.at) ?? { line: 1, col: 1 }
+            Err({ at, message: "`${r.name}` can never create a `${kind.name}`: it would break what is always true of one, or divide by zero later." })
+        }
+    })
 }
 
 # Proofs take the numbers in a datum to be at least zero.
 natural : Model.Kind -> List(Model.Fact)
-natural = |kind| kind.reads.map(|x| x.name)
-    .keep_if(|v| kind.fields.any(|f| v == "${Model.variable(kind.name)}.${f.name}" or v.starts_with("${Model.variable(kind.name)}.${f.name}.")))
-    .map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
+natural = |kind| fields(kind).map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
+
+# The names of the numbers in the datum of a state.
+fields : Model.Kind -> List(Str)
+fields = |kind| {
+    named = kind.fields.map(|f| "${Model.variable(kind.name)}.${f.name}")
+    kind.reads.map(|x| x.name).keep_if(|v| named.any(|f| v == f or v.starts_with("${f}.")))
+}
 
 # What a state says about time stays true once it is. So it must hold from the start of the
 # transaction that makes the state, and is known at the end of any later one.
@@ -186,18 +217,18 @@ numeric : Model.Fact -> Try(List(Poly), [NotNumeric])
 numeric = |f| match f {
     AtLeastZero(p) => Ok([p])
     IsZero(p) => Ok([p, Poly.negate(p)])
-    SameData(_, _) | Approved(_) => Err(NotNumeric)
+    _ => Err(NotNumeric)
 }
 
-# What using an action says about the state it uses: amounts are positive, and nothing can leave
-# that isn't there, nor claims return that don't exist.
-implied : Model.Kind, Model.Deal -> List(Poly)
-implied = |kind, d| {
+# What using an action says about the state it uses: amounts are positive, unless the action may be
+# absent from a mix, and nothing can leave that isn't there, nor claims return that don't exist.
+implied : Model.Kind, Model.Deal, Bool -> List(Poly)
+implied = |kind, d, mixed| {
     limits = d.moves.join_map(|m| {
         held = Poly.named(Rule.quantity(kind, m.asset))
         if m.into == (Ok(m.asset.key) == kind.claim) and m.amount.is_whole() { [Poly.minus(held, m.amount.num)] } else { [] }
     })
-    d.params.map(at_least_one).concat(limits).concat(Tighten.hypotheses(d.facts))
+    (if mixed { [] } else { d.params.map(at_least_one) }).concat(limits).concat(Tighten.hypotheses(d.facts))
 }
 
 at_least_one : Str -> Poly

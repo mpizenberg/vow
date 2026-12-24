@@ -3,6 +3,7 @@
 # The rules bound net changes, so a proof covers any number of actions in one transaction.
 
 import Elab
+import Expr
 import Example
 import Int
 import Model
@@ -15,6 +16,8 @@ import Tighten
 Promise :: [].{
     Verdict : [
         Proved,
+        # True of the states of this kind whose fields make sense, which nothing checks.
+        ProvedFor(Str),
         # Stated by the source, for readers.
         Assumed(Str),
         # Where the promise breaks, with numbers that show it if some were found, and the rule that
@@ -60,11 +63,37 @@ allowed_by = |r, hypotheses, goals| match settle(r.name, hypotheses, goals) {
     other => other
 }
 
-first_broken : List(Promise.Verdict) -> Promise.Verdict
-first_broken = |all| all.find_first(|v| match v {
-    Broken(_, _, _) => Bool.True
+# The verdict on several goals together.
+worst : List(Promise.Verdict) -> Promise.Verdict
+worst = |all| all.fold(Proved, |found, v| match (found, v) {
+    (Broken(_, _, _), _) | (_, Proved) => found
+    (ProvedFor(_), ProvedFor(_)) => found
+    _ => v
+})
+
+# Proves a goal without relying on the maker of a state that nothing checks, or else says so.
+sure : Model.Protocol, Model.Kind, Rule.Rule, List(Model.Fact) -> Promise.Verdict
+sure = |protocol, kind, r, goals| {
+    doubted = Tighten.certain(protocol, kind, r)
+    alone = settle(r.name, doubted.known, goals.map(|g| Model.Fact.map(g, doubted.seen)))
+    match alone {
+        Proved if Tighten.is_checked(kind) or !may_repeat(kind) => Proved
+        _ => conditional(kind, allowed_by(r, Tighten.known(protocol, kind, r), goals))
+    }
+}
+
+conditional : Model.Kind, Promise.Verdict -> Promise.Verdict
+conditional = |kind, verdict| match verdict {
+    Proved if !Tighten.is_checked(kind) => ProvedFor(kind.name)
+    _ => verdict
+}
+
+# Whether the fields of a state may name the same asset twice.
+may_repeat : Model.Kind -> Bool
+may_repeat = |kind| kind.shape.any(|f| match f {
+    Different(a, b) => [a.policy, b.policy].join_map(Expr.free).any(|n| !n.starts_with("param:"))
     _ => Bool.False
-}) ?? Proved
+})
 
 # ---- promises about every transaction ----
 
@@ -95,9 +124,9 @@ steps = |source, checked, excepted, e, at, goal| {
     kind = subject(source, protocol, e, at)?
     before = ratio_of(source, protocol, kind, e)?
     rules = Tighten.without(checked, excepted, kind)?
-    Ok(first_broken(rules.map(|r| {
+    Ok(worst(rules.map(|r| {
         after = Ratio.map(before, |p| ending(kind, r, p))
-        allowed_by(r, Tighten.known(protocol, kind, r), [goal(before, after)])
+        sure(protocol, kind, r, [goal(before, after)].concat([before, after].map(|x| Model.Fact.AtLeastZero(x.den))))
     })))
 }
 
@@ -121,7 +150,7 @@ keeps = |source, { protocol, spends, creates }, e, at| {
         hypotheses = Tighten.known(protocol, kind, r).concat(Tighten.hypotheses(facts))
         allowed_by(r, hypotheses, facts.map(|f| Model.Fact.map(f, |p| ending(kind, r, p))))
     })
-    Ok(first_broken(new.concat(old)))
+    Ok(worst(new.concat(old)))
 }
 
 never_both : Tighten.Checked, Str, Str, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
@@ -139,12 +168,18 @@ never_both = |{ protocol, spends, creates: _ }, a, b, at| {
     others = |p| Poly.replace(p, Poly.vars(p).drop_if(|v| claims.contains(v) or states.any(|s| v.starts_with(s))).map(|v| { name: v, value: Poly.named("other ${v}") }))
     starts_before = |from, until| Poly.minus(Poly.minus(Poly.named(until), Poly.named(from)), Poly.of(1))
     together = [starts_before("now.from", "other now.until"), starts_before("other now.from", "now.until")]
-    Ok(first_broken(x.rules.join_map(|r| y.rules.map(|s| {
+    Ok(worst(x.rules.join_map(|r| y.rules.map(|s| {
         hypotheses = Tighten.known(protocol, x.kind, r).concat(Tighten.known(protocol, y.kind, s).map(others)).concat(together)
+        doubted = Tighten.certain(protocol, x.kind, r).known.concat(Tighten.certain(protocol, y.kind, s).known.map(others)).concat(together)
+        goal = [Model.Fact.AtLeastZero(Poly.of(-1))]
         if r.name == s.name {
             Broken(r.name, [], Err(NoRule))
         } else {
-            settle("${r.name}, ${s.name}", hypotheses, [Model.Fact.AtLeastZero(Poly.of(-1))])
+            place = "${r.name}, ${s.name}"
+            match settle(place, doubted, goal) {
+                Proved => Proved
+                _ => conditional(if Tighten.is_checked(x.kind) { y.kind } else { x.kind }, settle(place, hypotheses, goal))
+            }
         }
     }))))
 }
@@ -208,7 +243,8 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
         known = Tighten.known(protocol, kind, { ..r, facts: [] })
         conditions_met = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
         checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
-            Approved(_) => Bool.True
+            # Whoever acts gives values that make sense.
+            Approved(_) | Real(_, _) | Different(_, _) => Bool.True
             # Seals only prove that the states are genuine.
             IsZero(p) => Poly.vars(p).any(|v| v.contains("seal of "))
             AtLeastZero(p) => Poly.vars(p).any(|v| v.contains("seal of "))
@@ -219,16 +255,16 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
             Stays | Turns(_) => after.map(|x| Model.Fact.AtLeastZero(x.value))
             _ => []
         }
-        first_broken([settle(r.name, conditions_met, room), settle(r.name, conditions_met.concat(window), checks.concat(holds))])
+        worst([settle(r.name, conditions_met, room), settle(r.name, conditions_met.concat(window), checks.concat(holds))])
     }
     (closes, stays) = (rules.keep_if(is_closing), rules.drop_if(is_closing))
     if returned.is_zero() or closes.is_empty() {
-        return Ok(first_broken(stays.map(|r| allows(r, []))))
+        return Ok(conditional(kind, worst(stays.map(|r| allows(r, [])))))
     }
     # Where returning the last claims needs a rule of its own, both together must cover everyone.
-    match first_broken(stays.map(|r| allows(r, [left]))) {
+    match worst(stays.map(|r| allows(r, [left]))) {
         Proved => Ok(Proved)
-        _ => Ok(first_broken(stays.map(|r| allows(r, [Poly.minus(left, Poly.of(1))])).concat(closes.map(|r| allows(r, [left, Poly.negate(left)])))))
+        _ => Ok(worst(stays.map(|r| allows(r, [Poly.minus(left, Poly.of(1))])).concat(closes.map(|r| allows(r, [left, Poly.negate(left)])))))
     }
 }
 

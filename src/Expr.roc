@@ -79,6 +79,15 @@ Expr := [
         Reject => []
     }
 
+    ## The expressions that every accepted transaction makes it read.
+    always : Expr.Formula -> List(Expr)
+    always = |formula| match formula {
+        Check(e) | Switch(e, _) => [e]
+        All(parts) => parts.join_map(Expr.always)
+        Each(xs, ys, _) => [xs, ys]
+        Reject => []
+    }
+
     ## Names of the free values, in order of appearance.
     free : Expr -> List(Str)
     free = |e| match e {

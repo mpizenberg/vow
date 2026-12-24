@@ -1,7 +1,7 @@
 protocol Dutch
 
 state Lot(seller: Party, asset: Asset, high: Int, low: Int, start: Time, length: Duration)
-  staked by seller
+  staked by seller, where high >= low
 
 buy by anyone, after start, before start + length
   caller -> seller : high - (high - low) * time since start / length asset, rounding for seller

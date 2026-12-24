@@ -453,7 +453,7 @@ moved = |scene, action, moves, number, e| {
     var $rounded = []
     var $i = 0.U64
     for m in moves {
-        n = round(m.amount, m.round, timely(number, e, m.into)) ? |_| { at: e.at, message: "I can't compute an amount of `${action}`." }
+        n = due(m.amount, m.round, m.into, number, e) ? |_| { at: e.at, message: "I can't compute an amount of `${action}`." }
         signed = if m.into { n } else { n.negate() }
         $value = Ledger.add($value, Ledger.set([], bytes_at(scene, m.asset.policy), bytes_at(scene, m.asset.name), signed))
         $rounded = $rounded.append(("${action}#${$i.to_str()}", n))
@@ -462,12 +462,20 @@ moved = |scene, action, moves, number, e| {
     Ok({ value: $value, rounded: $rounded })
 }
 
-# Time counts against whoever submits: they owe until the end of the window, and are owed until
-# its start.
-timely : (Str -> Try(Int, [Absent])), Syntax.Event, Bool -> (Str -> Try(Int, [Absent]))
-timely = |number, e, owes| |name| match e.window {
-    Ok(window) if name == "now" => Ok(Int.of_u64(if owes { window.until } else { window.from }))
+# An amount at one end of the interval in which a transaction is valid.
+timely : (Str -> Try(Int, [Absent])), Syntax.Event, [Start, End] -> (Str -> Try(Int, [Absent]))
+timely = |number, e, side| |name| match e.window {
+    Ok(window) if name == "now" => Ok(Int.of_u64(if side == End { window.until } else { window.from }))
     _ => number(name)
+}
+
+# Time counts against whoever submits: they owe the most that is due in the interval, and are owed
+# the least.
+due : Ratio, Model.Rounding, Bool, (Str -> Try(Int, [Absent])), Syntax.Event -> Try(Int, [Absent])
+due = |amount, way, owes, number, e| {
+    start = round(amount, way, timely(number, e, Start))?
+    end = round(amount, way, timely(number, e, End))?
+    Ok(if Int.is_lt(start, end) == owes { end } else { start })
 }
 
 approvals : Scene, Draft, List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
@@ -544,20 +552,20 @@ spend = |w, d, live, uses, e| {
         $d = gain($d, p.u.who, Ledger.negate(m.value))
         $amounts = m.rounded.fold($amounts, |all, (name, n)| add_number(all, name, n))
         for q in p.deal.payments {
-            n = round(q.amount, q.round, timely(number, e, Bool.True)) ? |_| { at: e.at, message: "I can't compute a payment of `${p.deal.action}`." }
+            n = due(q.amount, q.round, Bool.True, number, e) ? |_| { at: e.at, message: "I can't compute a payment of `${p.deal.action}`." }
             to = data_at(scene, q.to) ?? Data.B([])
             made : Try({ kind : Str, datum : Data }, [Nothing])
             made = match q.made {
                 Ok(c) => {
                     parts = stored(scene, c, number, e)?
-                    Ok({ kind: c.kind, datum: Data.Constr(0, [Data.B(bytes_at(scene, Expr.Free("${Model.variable(live.kind)}.id")))].concat(parts)) })
+                    Ok({ kind: c.kind, datum: datum_with([Data.B(bytes_at(scene, Expr.Free("${Model.variable(live.kind)}.id")))].concat(parts), c.mark) })
                 }
                 Err(_) => Err(Nothing)
             }
             value = Ledger.set([], bytes_at(scene, q.asset.policy), bytes_at(scene, q.asset.name), n)
-            $payments = match $payments.find_first_index(|x| x.to == to and x.made == made) {
+            $payments = match $payments.find_first_index(|x| x.whom == q.to and x.made == made) {
                 Ok(i) => $payments.update(i, |x| { ..x, value: Ledger.add(x.value, value) }) ?? $payments
-                Err(_) => $payments.append({ to, value, made })
+                Err(_) => $payments.append({ whom: q.to, to, value, made })
             }
         }
     }
@@ -699,13 +707,19 @@ filled = |source, type, path, choice, value| {
     }
 }
 
+datum_with : List(Data), Try(U64, [NoMark]) -> Data
+datum_with = |fields, mark| match mark {
+    Ok(k) => Data.Constr(k, fields)
+    Err(_) => Data.Array(fields)
+}
+
 # A state with the numbers of a counterexample.
 existing : World, Model.Kind, (Syntax.Type, Str -> List(Data)), (Str -> Int) -> Ledger.Input
 existing = |w, kind, fill, value| {
     own = Model.variable(kind.name)
     id = Blake2b.hash224("the state".to_utf8())
     fields = kind.fields.drop_if(|f| Ok(f.name) == kind.owner).join_map(|f| fill(f.type, "${own}.${f.name}"))
-    datum = if kind.of.is_ok() { Data.Constr(0, [Data.B(id)].concat(fields)) } else if kind.claim.is_ok() { Data.Array([Data.B(id)].concat(fields)) } else { Data.Array(fields) }
+    datum = datum_with(if kind.of.is_ok() or kind.claim.is_ok() { [Data.B(id)].concat(fields) } else { fields }, kind.mark)
     hash = find_script(w, kind.name).map_ok(|s| s.hash) ?? []
     owner = kind.owner.map_ok(|f| Ledger.Cred.Key(key_of("${own}.${f}"))).map_err(|_| NoStake)
     empty = { address: { pay: Ledger.Cred.Script(hash), stake: owner }, value: [], datum: Ok(datum), script: Err(NoScript) }
@@ -766,7 +780,7 @@ by_rule = |scene, kind, state, r, published, value, e| {
     paid = r.payments.map_with_index(|p, k| (p, k)).map_try(|(p, k)| {
         lines = p.lines.fold(Ledger.ada(3000000), |v, l| Ledger.set(v, bytes_at(scene, l.asset.policy), bytes_at(scene, l.asset.name), value(Rule.paid(k, l.asset))))
         datum = match p.made {
-            Ok(c) => Data.Constr(0, [Data.B(own_id)].concat(stored(scene, c, number, e)?))
+            Ok(c) => datum_with([Data.B(own_id)].concat(stored(scene, c, number, e)?), c.mark)
             Err(_) => Ledger.ref_data(state.ref)
         }
         Ok(("pay:${k.to_str()}", { address: address_of(data_at(scene, p.to) ?? Data.B([])), value: lines, datum: Ok(datum), script: Err(NoScript) }))
@@ -822,7 +836,7 @@ minting = |w, kind, id, case, hints| match find_script(w, kind) {
 stored : Scene, Model.Creation, (Str -> Try(Int, [Absent])), Syntax.Event -> Try(List(Data), Syntax.Error)
 stored = |scene, c, number, e| c.slots.map_try(|s| match s {
     Stored(x) => data_at(scene, x)
-    Computed(_, p) => Poly.evaluate(p, timely(number, e, Bool.True)).map_ok(|n| Data.I(n))
+    Computed(_, p) => Poly.evaluate(p, timely(number, e, End)).map_ok(|n| Data.I(n))
 }).map_err(|_| { at: e.at, message: "I can't build the new `${c.kind}`." })
 
 # The output of a new state that starts from `value`, and what its creator gains.
@@ -837,7 +851,7 @@ born = |scene, c, number, value, e| {
         Ok(l) if l.kind == c.kind => datum_slots(l.input.output).first()
         _ => Err(ListWasEmpty)
     }
-    identity = if c.claim.is_ok() or c.of.is_ok() { [old_id ?? Data.B(scene.next_id)] } else { [] }
+    identity = if c.claim.is_ok() or c.mark.is_ok() { [old_id ?? Data.B(scene.next_id)] } else { [] }
     reserve = if c.claim.is_ok() and old_id.is_err() {
         issued(script.kind, scene.next_id).fold([], |v, name| Ledger.add(v, Ledger.token(script.hash, name, Model.whole_supply)))
     } else {
@@ -846,7 +860,7 @@ born = |scene, c, number, value, e| {
     bare = {
         address: { pay: Ledger.Cred.Script(script.hash), stake: stake_at(scene, c.stake) },
         value: Ledger.add(Ledger.add(value, holds.value), reserve),
-        datum: Ok(if c.of.is_ok() { Data.Constr(0, identity.concat(fields)) } else { Data.Array(identity.concat(fields)) }),
+        datum: Ok(datum_with(identity.concat(fields), c.mark)),
         script: Err(NoScript),
     }
     if value.is_empty() {
