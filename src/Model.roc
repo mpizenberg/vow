@@ -59,12 +59,22 @@ Model :: [].{
         }
     }
 
-    Approval := [Signature(Expr), Credential(Expr), OutOf(U64, List(Model.Approval))].{
+    # `OutOf` needs that many different elements of a list to approve. Its last part turns an element
+    # into an approval.
+    Approval := [Signature(Expr), Credential(Expr), OutOf(U64, Expr, [Keys, Credentials, Addresses])].{
         is_eq : Model.Approval, Model.Approval -> Bool
         is_eq = |a, b| match (a, b) {
             (Signature(x), Signature(y)) | (Credential(x), Credential(y)) => x == y
-            (OutOf(n, xs), OutOf(m, ys)) => n == m and xs == ys
+            (OutOf(n, xs, a_kind), OutOf(m, ys, b_kind)) => n == m and xs == ys and a_kind == b_kind
             _ => Bool.False
+        }
+
+        ## The approval of one member of a group.
+        member : Expr, [Keys, Credentials, Addresses] -> Model.Approval
+        member = |e, group| match group {
+            Keys => Signature(e)
+            Credentials => Credential(e)
+            Addresses => Credential(Expr.field(e, 0))
         }
     }
 
@@ -107,6 +117,8 @@ Model :: [].{
         inputs : List(Syntax.Param),
         params : List(Str),
         choices : List(Str),
+        # Statements from outside, published next to the asset `holder`.
+        given : List({ name : Str, type : Syntax.Type, holder : Model.Asset }),
         facts : List(Model.Fact),
         moves : List(Model.Move),
         payments : List(Model.Payment),

@@ -89,11 +89,14 @@ number_token = |c| {
 }
 
 separated : Cursor, (Cursor -> Got(a)) -> Got(List(a))
-separated = |c, item| {
+separated = |c, item| separated_by(c, ",", item)
+
+separated_by : Cursor, Str, (Cursor -> Got(a)) -> Got(List(a))
+separated_by = |c, between, item| {
     (first, after) = item(c)?
     var $items = [first]
     var $c = after
-    while peek($c) == "," {
+    while peek($c) == between {
         (next, end) = item(skip($c))?
         $items = $items.append(next)
         $c = end
@@ -189,7 +192,7 @@ state : Cursor, Syntax.Pos -> Try(Syntax.State, Syntax.Error)
 state = |c, at| {
     (name, c1) = name_token(c, "the state's name")?
     (parts, c2) = if peek(c1) == "(" { fields(c1)? } else { ([], c1) }
-    var $s = { name, fields: parts, holds: [], staked: Err(Nobody), found: [], invariants: [], at }
+    var $s = { name, fields: parts, holds: [], staked: Err(Nobody), invariants: [], at }
     var $c = c2
     while token($c).kind != End {
         clause = if peek($c) == "," { skip($c) } else { $c }
@@ -205,18 +208,12 @@ state = |c, at| {
                 $s = { ..$s, staked: Ok(who) }
                 $c = end
             }
-            "found" => {
-                (_, c3) = word(skip(clause), "by")?
-                (items, end) = clause_list(c3)?
-                $s = { ..$s, found: items }
-                $c = end
-            }
             "where" => {
                 (items, end) = clause_list(skip(clause))?
                 $s = { ..$s, invariants: items }
                 $c = end
             }
-            _ => return fail(clause, "I expected `holds`, `staked by`, `found by` or `where` here.")
+            _ => return fail(clause, "I expected `holds`, `staked by` or `where` here.")
         }
     }
     Ok($s)
@@ -237,7 +234,7 @@ clause_list = |c| {
 }
 
 clause_words : List(Str)
-clause_words = ["holds", "staked", "found", "where", "before", "after", "alone", "rounding", "by"]
+clause_words = ["holds", "staked", "where", "before", "after", "alone", "rounding", "by"]
 
 vow : Cursor -> Try(Syntax.Vow, Syntax.Error)
 vow = |c| {
@@ -368,16 +365,9 @@ statement = |line| {
             (name, c1) = name_token(skip(c), "a name")?
             (_, c2) = word(c1, ":")?
             (type, c3) = type_exp(c2)?
-            (about, c4) = if peek(c3) == "(" { parenthesized(c3, exp)? } else { ([], c3) }
-            (_, c5) = word(c4, "from")?
-            (source, c6) = exp(c5)?
-            if peek(c6) == "," {
-                (_, c7) = word(skip(c6), "after")?
-                (since, end) = exp(c7)?
-                ok((Given(name, type, about, source, [since]), end))
-            } else {
-                ok((Given(name, type, about, source, []), c6))
-            }
+            (_, c4) = word(c3, "from")?
+            (source, end) = exp(c4)?
+            ok((Given(name, type, source), end))
         }
         _ => {
             second = peek(skip(c))
@@ -498,8 +488,11 @@ prefixed = |c| {
             if token(c).kind == Number {
                 (n, c1) = number_token(c)?
                 if peek(c1) == "of" {
-                    (_, c2) = word(skip(c1), "[")?
-                    (members, c3) = separated(c2, path)?
+                    if peek(skip(c1)) != "[" {
+                        (group, end) = path(skip(c1))?
+                        return Ok((Syntax.Exp.Listed(n.to_u64() ?? 0, group, at), end))
+                    }
+                    (members, c3) = separated(skip(skip(c1)), path)?
                     (_, end) = word(c3, "]")?
                     return Ok((Syntax.Exp.Quorum(n.to_u64() ?? 0, members, at), end))
                 }
@@ -558,22 +551,11 @@ use = |c| {
     (verb, c2) = name_token(c1, "an action")?
     (what, c3) = if verb == "creates" { name_token(c2, "a state")? } else { (verb, c2) }
     (args, c4) = if peek(c3) == "(" { parenthesized(c3, literal)? } else { ([], c3) }
-    (holding, c5) = if peek(c4) == "holding" {
-        (first, x) = literal(skip(c4))?
-        var $all = [first]
-        var $c = x
-        while peek($c) == "and" {
-            (next, y) = literal(skip($c))?
-            $all = $all.append(next)
-            $c = y
-        }
-        ($all, $c)
-    } else {
-        ([], c4)
-    }
+    (holding, c5) = if peek(c4) == "holding" { separated_by(skip(c4), "and", literal)? } else { ([], c4) }
     (on, c6) = label(c5, "on")?
-    (new, c7) = label(c6, "as")?
-    Ok(({ who, what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, on, label: new }, c7))
+    (facts, c8) = if peek(c6) == "given" { separated_by(skip(c6), "and", literal)? } else { ([], c6) }
+    (new, c7) = label(c8, "as")?
+    Ok(({ who, what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, facts, on, label: new }, c7))
 }
 
 label : Cursor, Str -> Got(Try(Str, [NoLabel]))
@@ -595,7 +577,7 @@ literal = |c| if peek(c) == "[" {
 } else if token(c).kind == Number {
     (n, c1) = number_token(c)?
     (d, c2) = if peek(c1) == "/" { number_token(skip(c1))? } else { (Int.one, c1) }
-    if token(c2).kind == Word and !["on", "as", "and"].contains(peek(c2)) {
+    if token(c2).kind == Word and !["on", "as", "and", "given"].contains(peek(c2)) {
         Ok((Syntax.Literal.Worth(n, d, peek(c2)), skip(c2)))
     } else {
         Ok((if d == Int.one { Syntax.Literal.Count(n) } else { Syntax.Literal.Part(n, d) }, c2))
@@ -626,6 +608,6 @@ expect {
 }
 
 expect match Parser.parse("protocol P\nstate S holds a b") {
-    Err(e) => e == { at: { line: 2, col: 17 }, message: "I expected `holds`, `staked by`, `found by` or `where` here." }
+    Err(e) => e == { at: { line: 2, col: 17 }, message: "I expected `holds`, `staked by` or `where` here." }
     Ok(_) => Bool.False
 }

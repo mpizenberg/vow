@@ -18,7 +18,7 @@ import Uplc
 Lower :: [].{
     # A way through a script, with what its redeemer must supply, by name:
     # `own` is the position of the state's input, `sign:k` of an approval, `pay:k` of a payment's
-    # output, `seed` of the input that names a new state, `new` of its output. Names that start with
+    # output, `ref:q` of what publishes the fact `q`, `seed` of the input that names a new state, `new` of its output. Names that start with
     # `arg:` are parts of typed parameters.
     Case : { rule : Rule.Rule, hints : List(Str) }
 
@@ -211,6 +211,8 @@ script = |protocol, params, done, kind| {
         } else if name.ends_with(".id") {
             # A state that takes the place of this one.
             Expr.as_bytes(Expr.Item(next_slots, 0))
+        } else if name.starts_with("fact:") {
+            Expr.fields(Expr.field(Expr.at(Expr.as_list(tx(1)), hint("ref:${after("fact:")}")), 1))
         } else if name.starts_with("arg:") {
             match shown(r, name) {
                 Ok(slot) => Expr.Item(if minting { Expr.Free("${own}.slots") } else { next_slots }, slot)
@@ -378,7 +380,22 @@ approved = |a, name| {
             # A script approves by running, which a withdrawal makes it do.
             Expr.same_data(Expr.Fst(Expr.at(Expr.as_map(tx(6)), hint(name))), cred),
         ])
-        OutOf(_, _) => Expr.Formula.Reject
+        OutOf(n, list, group) => {
+            who = |i| hint("${name}:who:${i.to_str()}")
+            # Members in increasing order are different members, and all negative positions mean the
+            # first one.
+            member = |i| {
+                rising = if i == 0.U64 { Expr.at_most(Expr.int(0), who(i)) } else { Expr.less(who(i - 1), who(i)) }
+                Expr.Formula.All([rising, approved(Model.Approval.member(Expr.at(list, who(i)), group), "${name}:${i.to_str()}")])
+            }
+            var $members = []
+            var $i = 0.U64
+            while $i < n {
+                $members = $members.append(member($i))
+                $i = $i + 1
+            }
+            Expr.Formula.All($members)
+        }
     }
 }
 

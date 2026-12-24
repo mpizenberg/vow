@@ -26,6 +26,13 @@ Syntax :: [].{
             _ => Bool.False
         }
 
+        ## Whether values take one slot. A list stores them as they are, and others as lists of slots.
+        is_plain : Syntax.Type -> Bool
+        is_plain = |t| match t {
+            Named(x) => ["Int", "Time", "Duration", "Party", "Owner", "Key", "Bytes"].contains(x)
+            ListOf(_, _) => Bool.True
+        }
+
         to_str : Syntax.Type -> Str
         to_str = |t| match t {
             Named(x) => x
@@ -43,7 +50,6 @@ Syntax :: [].{
         fields : List(Syntax.Param),
         holds : List(Syntax.Exp),
         staked : Try(Str, [Nobody]),
-        found : List(Syntax.Exp),
         invariants : List(Syntax.Exp),
         at : Syntax.Pos,
     }
@@ -74,7 +80,8 @@ Syntax :: [].{
         Ends(Str, Str),
         Require(Syntax.Exp),
         Define(Str, Syntax.Exp),
-        Given(Str, Syntax.Type, List(Syntax.Exp), Syntax.Exp, List(Syntax.Exp)),
+        # `given q: Quote from oracle`: what the holder of the token `oracle` publishes.
+        Given(Str, Syntax.Type, Syntax.Exp),
     ]
 
     End : [Party(Syntax.Exp), New(Str, List(Syntax.Arg))]
@@ -118,6 +125,8 @@ Syntax :: [].{
         who : Str,
         what : [Does(Str), Creates(Str, List(Syntax.Literal))],
         args : List(Syntax.Literal),
+        # What outside sources publish, for each `given` of the action.
+        facts : List(Syntax.Literal),
         on : Try(Str, [NoLabel]),
         label : Try(Str, [NoLabel]),
     }
@@ -142,13 +151,14 @@ Syntax :: [].{
         # Time since a past moment, always counted against whoever submits.
         Since(Syntax.Exp, Syntax.Pos),
         Apply(Str, List(Syntax.Exp), Syntax.Pos),
-        # `2 of [a, b, c]`
+        # `2 of [a, b, c]`, or `2 of owners` for a list.
         Quorum(U64, List(Syntax.Exp), Syntax.Pos),
+        Listed(U64, Syntax.Exp, Syntax.Pos),
     ].{
         pos : Syntax.Exp -> Syntax.Pos
         pos = |e| match e {
             Number(_) => { line: 0, col: 0 }
-            Name(_, p) | Dot(_, _, p) | Binary(_, _, _, p) | Total(_, p) | Final(_, p) | Since(_, p) | Apply(_, _, p) | Quorum(_, _, p) => p
+            Name(_, p) | Dot(_, _, p) | Binary(_, _, _, p) | Total(_, p) | Final(_, p) | Since(_, p) | Apply(_, _, p) | Quorum(_, _, p) | Listed(_, _, p) => p
             Not(x) => Syntax.Exp.pos(x)
         }
 
@@ -159,6 +169,7 @@ Syntax :: [].{
             Name(x, _) => [x]
             Dot(x, _, _) | Not(x) | Total(x, _) | Final(x, _) | Since(x, _) => Syntax.Exp.names(x)
             Binary(_, a, b, _) => Syntax.Exp.names(a).concat(Syntax.Exp.names(b))
+            Listed(_, x, _) => Syntax.Exp.names(x)
             Apply(_, args, _) | Quorum(_, args, _) => args.join_map(Syntax.Exp.names)
         }
 
@@ -173,6 +184,7 @@ Syntax :: [].{
             Final(x, _) => "final ${Syntax.Exp.show(x)}"
             Since(x, _) => "time since ${Syntax.Exp.show(x)}"
             Apply(f, args, _) => "${f}(${args.map(Syntax.Exp.show)->Str.join_with(", ")})"
+            Listed(n, x, _) => "${n.to_str()} of ${Syntax.Exp.show(x)}"
             Quorum(n, xs, _) => "${n.to_str()} of [${xs.map(Syntax.Exp.show)->Str.join_with(", ")}]"
         }
     }

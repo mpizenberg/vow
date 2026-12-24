@@ -178,15 +178,13 @@ can = |source, protocol, who, name, args, conditions, at| {
     allowed = if Syntax.Exp.show(who) == "anyone" {
         []
     } else {
-        match Elab.in_promise(source, protocol, kind.name, given, who)? {
-            Party(address) => [Elab.approval_by_party(address)]
-            Owner(cred) => [Model.Approval.Credential(cred)]
-            Key(hash) => [Model.Approval.Signature(hash)]
-            _ => return error(at, "`${Syntax.Exp.show(who)}` is not someone who can act.")
-        }
+        [Elab.approver(source, protocol, kind.name, who)?]
     }
     if asked.any(|x| !allowed.contains(x)) {
         return Ok(Broken("${name} also needs someone else's approval", []))
+    }
+    if !deal.given.is_empty() {
+        return Ok(Broken("${name} also needs a statement from outside", []))
     }
     # The exact amounts a wallet computes for one use.
     used = amounts(deal)

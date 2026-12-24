@@ -30,20 +30,11 @@ Elab :: [].{
     ## The meaning of an expression in a promise about a kind of state. `given` names the
     ## parameters of an action.
     in_promise : Syntax.Protocol, Model.Protocol, Str, List((Str, Str)), Syntax.Exp -> Try(Model.Val, Syntax.Error)
-    in_promise = |source, p, kind_name, given, e| {
-        params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
-        states = p.kinds.map(|k| (Model.variable(k.name), Model.Val.StateOf(k.name)))
-        own = match source.states.find_first(|s| s.name == kind_name) {
-            Ok(s) => state_fields(source, s)?.names
-            Err(_) => []
-        }
-        arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
-        eval({ source, names: arguments.concat(own).concat(states).concat(params.names), kind: Ok(kind_name), caller: "caller" }, e)
-    }
+    in_promise = |source, p, kind_name, given, e| eval(promise_scope(source, p, kind_name, given)?, e)
 
-    ## A party approves through the credential of its address.
-    approval_by_party : Expr -> Model.Approval
-    approval_by_party = |address| Model.Approval.Credential(Expr.field(address, 0))
+    ## Who a promise says can act.
+    approver : Syntax.Protocol, Model.Protocol, Str, Syntax.Exp -> Try(Model.Approval, Syntax.Error)
+    approver = |source, p, kind_name, e| approval(promise_scope(source, p, kind_name, [])?, e)
 }
 
 Scope : {
@@ -56,6 +47,18 @@ Scope : {
 
 error : Syntax.Pos, Str -> Try(_, Syntax.Error)
 error = |at, message| Err({ at, message })
+
+promise_scope : Syntax.Protocol, Model.Protocol, Str, List((Str, Str)) -> Try(Scope, Syntax.Error)
+promise_scope = |source, p, kind_name, given| {
+    params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
+    states = p.kinds.map(|k| (Model.variable(k.name), Model.Val.StateOf(k.name)))
+    own = match source.states.find_first(|s| s.name == kind_name) {
+        Ok(s) => state_fields(source, s)?.names
+        Err(_) => []
+    }
+    arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
+    Ok({ source, names: arguments.concat(own).concat(states).concat(params.names), kind: Ok(kind_name), caller: "caller" })
+}
 
 # ---- storage ----
 
@@ -311,7 +314,7 @@ eval = |scope, e| match e {
             error(at, "`time since` needs a moment.")
         }
     }
-    Quorum(_, _, at) => error(at, "A group of signers can only follow `by`.")
+    Quorum(_, _, at) | Listed(_, _, at) => error(at, "A group of signers can only follow `by`.")
     Not(inner) => error(Syntax.Exp.pos(inner), "`not` is not supported here. State the opposite condition.")
     Binary(op, a, b, at) => {
         if op == "and" {
@@ -370,10 +373,25 @@ approval : Scope, Syntax.Exp -> Try(Model.Approval, Syntax.Error)
 approval = |scope, e| match e {
     Quorum(n, members, _) => {
         parts = members.map_try(|m| approval(scope, m))?
-        Ok(Model.Approval.OutOf(n, parts))
+        keys = parts.join_map(|p| match p {
+            Signature(k) => [k]
+            _ => []
+        })
+        credentials = parts.join_map(|p| match p {
+            Signature(k) => [Expr.constr(0, [k])]
+            Credential(c) => [c]
+            OutOf(_, _, _) => []
+        })
+        Ok(if keys.len() == parts.len() { Model.Approval.OutOf(n, Expr.list_of(keys), Keys) } else { Model.Approval.OutOf(n, Expr.list_of(credentials), Credentials) })
+    }
+    Listed(n, group, at) => match eval(scope, group)? {
+        Items(list, Named("Key")) => Ok(Model.Approval.OutOf(n, list, Keys))
+        Items(list, Named("Owner")) => Ok(Model.Approval.OutOf(n, list, Credentials))
+        Items(list, Named("Party")) => Ok(Model.Approval.OutOf(n, list, Addresses))
+        _ => error(at, "`${Syntax.Exp.show(group)}` should be a list of Key, Owner or Party.")
     }
     _ => match eval(scope, e)? {
-        Party(address) => Ok(Elab.approval_by_party(address))
+        Party(address) => Ok(Model.Approval.member(address, Addresses))
         Owner(credential) => Ok(Model.Approval.Credential(credential))
         Key(hash) => Ok(Model.Approval.Signature(hash))
         _ => error(Syntax.Exp.pos(e), "`${Syntax.Exp.show(e)}` can't approve anything. It should be a Party, an Owner or a Key.")
@@ -471,15 +489,30 @@ deal = |base, kinds, a| {
             _ => "caller"
         },
     }
-    chosen = a.choices.map_try(|c| match eval(outer, c.from)? {
+    facts = a.body.map_try(|s| match s.what {
+        Given(name, type, from) => {
+            asset = match eval(outer, from)? {
+                AssetOf(x) => x
+                _ => return error(s.at, "`${Syntax.Exp.show(from)}` should be the asset that marks the source.")
+            }
+            output = Expr.Free("fact:${name}")
+            d = decode(base.source, type, |k| Expr.Item(Expr.as_list(Expr.field(Expr.Item(output, 2), 0)), k), name, s.at)?
+            held = { name: "fact:${name}", expr: Expr.Call(Prim.lookup_coin, [asset.policy, asset.name, Expr.as_value(Expr.Item(output, 1))]) }
+            Ok([{ name, type, holder: asset, val: d.val, reads: d.reads.append(held), genuine: Model.Fact.AtLeastZero(Poly.minus(Poly.named(held.name), Poly.of(1))) }])
+        }
+        _ => Ok([])
+    })?.join()
+    informed = { ..outer, names: facts.map(|f| (f.name, f.val)).concat(outer.names) }
+    chosen = a.choices.map_try(|c| match eval(informed, c.from)? {
         Items(list, type) => {
-            element = Expr.Call(Prim.un_list, [Expr.at(list, Expr.Free("hint:${c.name}"))])
-            d = decode(base.source, type, |k| Expr.Item(element, k), c.name, a.at)?
+            element = Expr.at(list, Expr.Free("hint:${c.name}"))
+            slot = |k| if Syntax.Type.is_plain(type) { element } else { Expr.Item(Expr.as_list(element), k) }
+            d = decode(base.source, type, slot, c.name, a.at)?
             Ok({ name: c.name, val: d.val, reads: d.reads })
         }
         _ => error(a.at, "`${Syntax.Exp.show(c.from)}` is not a list.")
     })?
-    scope = { ..outer, names: chosen.map(|c| (c.name, c.val)).concat(outer.names) }
+    scope = { ..informed, names: chosen.map(|c| (c.name, c.val)).concat(informed.names) }
     approvals = a.by.drop_if(|e| Syntax.Exp.show(e) == "anyone").map_try(|e| approval(scope, e))?
     moment = |e, sign| {
         t = number(scope, e)?
@@ -496,12 +529,13 @@ deal = |base, kinds, a| {
         inputs: a.params,
         params: amounts.map(|p| param_name(p.name)),
         choices: a.choices.map(|c| c.name),
-        facts: approvals.map(|p| Model.Fact.Approved(p)).concat(before).concat(after),
+        given: facts.map(|f| { name: f.name, type: f.type, holder: f.holder }),
+        facts: approvals.map(|p| Model.Fact.Approved(p)).concat(before).concat(after).concat(facts.map(|f| f.genuine)),
         moves: [],
         payments: [],
         next: Stay,
         creates: [],
-        reads: base_reads(own).concat(chosen.concat(given).join_map(|c| c.reads)),
+        reads: base_reads(own).concat(chosen.concat(given).join_map(|c| c.reads)).concat(facts.join_map(|f| f.reads)),
     }
     (finished, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
     Ok(finished)
@@ -561,7 +595,8 @@ statement = |scope, kinds, d, s| match s.what {
         }
         Ok(({ ..d, next }, scope))
     }
-    Given(_, _, _, _, _) => error(s.at, "Facts are not supported yet.")
+    # Read before the choices of an action, which may pick from it.
+    Given(_, _, _) => Ok((d, scope))
     Flow(f) => {
         from = holder(scope, f.from, s.at)?
         to = holder(scope, f.to, s.at)?

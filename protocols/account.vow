@@ -1,0 +1,22 @@
+protocol Account
+
+state Account(owners: List<Key, max 10>, agent: Key, budget: Money, spent: Int, period: Duration, renews: Time)
+  holds budget
+
+control by 2 of owners
+  account -> caller : rest
+  account ends as Moved
+
+spend(n) by agent, before renews
+  require spent + n <= budget.amount
+  account -> caller : n budget.asset
+  account becomes account(spent: spent + n)
+
+renew(n, start: Time) by agent, after start, after renews
+  require n <= budget.amount
+  account -> caller : n budget.asset
+  account becomes account(spent: n, renews: start + period)
+
+promise owned: 2 of owners can control
+promise limited: only control, spend, renew lower account.budget
+promise calm: never spend with renew
