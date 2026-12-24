@@ -228,7 +228,9 @@ assumptions = |syntax, checked| {
         _ => []
     }))
     shared = if pays { ["Another contract in the same transaction may count a payment of this protocol as its own"] } else { [] }
-    shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(facts)
+    # No script runs when these are created.
+    unchecked = checked.protocol.kinds.keep_if(|k| k.claim.is_err() and k.of.is_err()).map(|k| "Whoever locks assets in a new `${k.name}` chooses fields that make sense, because nothing checks them")
+    shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(unchecked).concat(facts)
 }
 
 hint_meaning : Str -> Str

@@ -36,6 +36,9 @@ roc build src/main.roc --specialize=no --output=vow
 - The Aiken versions in `bench` are written to be as cheap as possible: raw data, unchecked casts,
   positions in redeemers. They are not idiomatic. They make the same checks, which `verify` tests by
   comparing verdicts on altered transactions.
+- They are much cheaper than audited code. Filling an order costs 3,510 lovelace of work and 6,690 for
+  a reference to the script in Vow. The audited cardano-swaps v2 script, on the same trade, costs
+  25,578 and 44,805. It also keeps beacon tokens, which ours does not.
 - Most of a fee is the price of any transaction, 155,381 lovelace plus its bytes. The scripts' part is
   2 to 11% of a journey. A total that is 1% lower means scripts that are 5 to 25% cheaper.
 - `protocols` follow the Fallen Icarus contracts in purpose, not in every feature. They have no beacon
@@ -50,8 +53,7 @@ roc build src/main.roc --specialize=no --output=vow
 
 1. Eight protocols have no Aiken version to compare with: account, insurance, lending, regulated, and
    the four held-out ones.
-2. Published and audited contracts as a third column, where they have the same purpose.
-3. Elements of a list are not checked against their type: a menu can offer a price with a denominator
+2. Elements of a list are not checked against their type: a menu can offer a price with a denominator
    of zero. Only whoever wrote the menu is harmed.
-4. Regulated tokens follow our own roster, not CIP-113.
-5. Two states that turn into each other can't be compiled.
+3. Regulated tokens follow our own roster, not CIP-113.
+4. Two states that turn into each other can't be compiled.
