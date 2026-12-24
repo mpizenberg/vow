@@ -1,0 +1,16 @@
+exchange	n / price * (1 - fee) a	n / price * (1 + fee) a
+exchange	pool.a * pool.b / (Lp.supply * Lp.supply)	pool.a / Lp.supply
+exchange	pool.b / Lp.supply b, rounding for pool	pool.b / Lp.supply b, rounding for caller
+option	lapse by writer, after until	lapse by writer
+option	  where written.give == Exercise.supply	
+option	exercise(n) by anyone	exercise(n) by writer
+vault	pool.asset / Share.supply asset, rounding for pool	pool.asset / Share.supply asset, rounding for caller
+vault	n * Share.supply / pool.asset Share, rounding for pool	n Share
+lending	lent: lent - loan.debt	lent: lent
+lending	caller -> pool : owed asset	caller -> pool : loan.debt / 2 asset
+lending	, where time since since >= 0	
+lending	repay by loan.borrower	repay by oracle
+insurance	, pool.asset >= locked	
+insurance	expire by anyone, after	expire by policy.owner, after
+account	2 of owners can control	agent can control
+account	before renews	before start

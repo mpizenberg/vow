@@ -35,14 +35,14 @@ main! = |args| {
         # the kinds of states.
         ["versus", file, story, blueprint] => {
             text = read!(blueprint)?
-            ours = played!(file, story, [], |_, _, done| costs(done))?
-            theirs = played!(file, story, [text], |_, _, done| costs(done))?
+            ours = played!(file, story, [], |_, scripts, done| costs(scripts, done))?
+            theirs = played!(file, story, [text], |_, scripts, done| costs(scripts, done))?
             match (ours, theirs) {
                 (Ok(a), Ok(b)) => Ok(versus(a, b))
                 (Err(e), _) | (_, Err(e)) => Err(e)
             }
         }
-        # Every script execution, in the input format of `measure`, with the verdict it should give.
+        # The redeemers that each script takes.
         ["layout", file, story] => played!(file, story, [], layout)?
         # Every altered transaction must get the same verdict from both versions.
         ["attack", file, story, blueprint] => {
@@ -56,9 +56,11 @@ main! = |args| {
                 "line ${p.at.line.to_str()}\n  ${found.accepted->Str.join_with("\n  ")}"
             })->Str.join_with("\n")
         })?
+        # Every script execution, in the input format of `measure`, and what `measure` should answer.
         ["runs", file, story] => played!(file, story, [], runs)?
+        ["verdicts", file, story] => played!(file, story, [], verdicts)?
         _ => {
-            Stderr.line!("usage: vow rules PROTOCOL | vow play PROTOCOL JOURNEY | vow runs PROTOCOL JOURNEY") ? |_| Exit(2)
+            Stderr.line!("usage: vow check PROTOCOL | vow play PROTOCOL JOURNEY") ? |_| Exit(2)
             return Err(Exit(2))
         }
     }
@@ -102,8 +104,8 @@ played! = |file, story, blueprint, show| {
 check : Str -> Try(Str, Syntax.Error)
 check = |source| {
     syntax = Parser.parse(source)?
-    verdicts = Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?)?
-    Ok(verdicts.map(|v| match v.verdict {
+    judged = Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?)?
+    Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
         Assumed(text) => "${v.name}: assumed, ${text}"
         Broken(place, numbers) => {
@@ -151,6 +153,12 @@ report = |_, scripts, done| {
 runs : List(Data), List(Lower.Script), List(Play.Played) -> Str
 runs = |_, _, done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
 
+verdicts : List(Data), List(Lower.Script), List(Play.Played) -> Str
+verdicts = |_, _, done| done.join_map(|p| p.runs.map(|r| match r.outcome.result {
+    Ok(_) => "ok ${r.outcome.cost.cpu.to_str()} ${r.outcome.cost.mem.to_str()}"
+    Err(_) => "fail"
+}))->Str.join_with("\n")
+
 attack : List(Data), List(Lower.Script), List(Play.Played), Str, Str -> Str
 attack = |params, scripts, done, name, blueprint| {
     # The other scripts believe they are ours, so that both see the same transactions.
@@ -191,21 +199,32 @@ linked = |s, declared, params, others| {
 
 Cost : { line : U64, ok : Bool, fee : U64, cpu : U64, mem : U64 }
 
-costs : List(Play.Played) -> List(Cost)
-costs = |done| done.map(|p| {
-    line: p.at.line,
-    ok: Play.accepted(p) == !p.rejected,
-    fee: p.fee,
-    cpu: p.runs.fold(0, |n, r| n + r.outcome.cost.cpu),
-    mem: p.runs.fold(0, |n, r| n + r.outcome.cost.mem),
-})
+# What each transaction of a journey costs, and the size of all scripts.
+Costs : { steps : List(Cost), bytes : U64 }
 
-versus : List(Cost), List(Cost) -> Str
-versus = |ours, theirs| {
-    row = |a, b| {
-        mark = |c| if c.ok { "" } else { " (WRONG)" }
-        "line ${a.line.to_str()}: vow ${a.fee.to_str()}${mark(a)} (cpu ${a.cpu.to_str()}, mem ${a.mem.to_str()})  aiken ${b.fee.to_str()}${mark(b)} (cpu ${b.cpu.to_str()}, mem ${b.mem.to_str()})"
+costs : List(Lower.Script), List(Play.Played) -> Costs
+costs = |scripts, done| {
+    # States that belong to another one share its script.
+    codes = scripts.map(|s| s.code).fold([], |all, c| if all.contains(c) { all } else { all.append(c) })
+    {
+        steps: done.map(|p| {
+            line: p.at.line,
+            ok: Play.accepted(p) == !p.rejected,
+            fee: p.fee,
+            cpu: p.runs.fold(0, |n, r| n + r.outcome.cost.cpu),
+            mem: p.runs.fold(0, |n, r| n + r.outcome.cost.mem),
+        }),
+        bytes: codes.fold(0, |n, c| n + c.len()),
     }
-    total = |all| all.fold(0, |n, c| n + c.fee).to_str()
-    List.map2(ours, theirs, row).append("total: vow ${total(ours)}  aiken ${total(theirs)}")->Str.join_with("\n")
+}
+
+versus : Costs, Costs -> Str
+versus = |ours, theirs| {
+    side = |c| "${c.fee.to_str()}${if c.ok { "" } else { " (WRONG)" }} (cpu ${c.cpu.to_str()}, mem ${c.mem.to_str()})"
+    row = |a, b| "line ${a.line.to_str()}: vow ${side(a)}  aiken ${side(b)}${if a.fee > b.fee { "  MORE" } else { "" }}"
+    total = |all| {
+        sum = |f| all.steps.fold(0.U64, |n, c| n + f(c)).to_str()
+        "${sum(|c| c.fee)} ${sum(|c| c.cpu)} ${sum(|c| c.mem)} ${all.bytes.to_str()}"
+    }
+    List.map2(ours.steps, theirs.steps, row).append("total ${total(ours)} ${total(theirs)}")->Str.join_with("\n")
 }

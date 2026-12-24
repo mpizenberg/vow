@@ -1,0 +1,75 @@
+#!/bin/sh
+# Rebuilds everything, runs all tests and proofs, and compares Vow with Aiken.
+#
+# Needs Roc 0.1.0, Aiken 1.1.24 (or its path in AIKEN), rustup and Perl.
+cd "$(dirname "$0")" || exit 1
+aiken=${AIKEN:-aiken}
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+problems=0
+problem() { printf 'PROBLEM: %s\n' "$*"; problems=$((problems + 1)); }
+
+[ "$(roc version)" = "Roc compiler version 0.1.0" ] || problem "this is not Roc 0.1.0"
+case "$($aiken --version)" in *v1.1.24*) ;; *) problem "this is not Aiken 1.1.24" ;; esac
+
+echo "Building"
+# Without --specialize=no, Roc 0.1.0 miscompiles some programs (roc#13911).
+roc build src/main.roc --specialize=no --output="$out/vow" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
+(cd measure && cargo build --release --quiet) || exit 1
+(cd bench && $aiken build --trace-level silent > "$out/log" 2>&1) || { cat "$out/log"; exit 1; }
+measure=measure/target/release/measure
+
+echo "Testing modules"
+for file in $(grep -l '^expect' src/*.roc); do
+    roc test "$file" > "$out/log" 2>&1 || { tail -30 "$out/log"; problem "tests of $file fail"; }
+done
+
+echo "Proving, playing and attacking"
+: > "$out/table"
+for file in protocols/*.vow; do
+    name=$(basename "$file" .vow)
+    journey=protocols/$name.journey
+    "$out/vow" check "$file" > "$out/check" 2>&1 || problem "$name: $(cat "$out/check")"
+    grep -v ': proved$' "$out/check" | while read -r line; do echo "  $name $line"; done
+    grep -q 'NOT PROVED' "$out/check" && problem "$name breaks a promise"
+    "$out/vow" play "$file" "$journey" > "$out/play" 2>&1 || problem "$name: $(cat "$out/play")"
+    grep -q UNEXPECTED "$out/play" && problem "$name: $(grep UNEXPECTED "$out/play")"
+    "$out/vow" runs "$file" "$journey" | $measure | sed 's/^fail.*/fail/' > "$out/measured"
+    "$out/vow" verdicts "$file" "$journey" > "$out/verdicts"
+    cmp -s "$out/measured" "$out/verdicts" || problem "$name: the independent evaluator disagrees"
+    if [ ! -f "bench/validators/$name.ak" ]; then
+        problem "$name has no Aiken version"
+        continue
+    fi
+    "$out/vow" versus "$file" "$journey" bench/plutus.json > "$out/versus" 2>&1 || problem "$name: $(cat "$out/versus")"
+    grep -q WRONG "$out/versus" && problem "$name: $(grep WRONG "$out/versus")"
+    grep MORE "$out/versus" | while read -r line; do echo "  $name $line"; done
+    "$out/vow" attack "$file" "$journey" bench/plutus.json > "$out/attack"
+    grep -qv ' 0 disagreements$' "$out/attack" && problem "$name: $(grep -v ' 0 disagreements$' "$out/attack")"
+    tried=$(sed 's/.*: \([0-9]*\) attacks.*/\1/' "$out/attack" | awk '{ n += $1 } END { print n }')
+    lines() { grep -cv '^ *\(#.*\|//.*\)*$' "$1"; }
+    echo "$name $(tail -1 "$out/versus" | cut -d' ' -f2-) $(lines "$file") $(lines "bench/validators/$name.ak") $tried" >> "$out/table"
+done
+
+echo "Breaking protocols"
+while IFS='	' read -r name old new; do
+    OLD=$old NEW=$new perl -0pe 's/\Q$ENV{OLD}\E/$ENV{NEW}/g' "protocols/$name.vow" > "$out/$name.vow"
+    cmp -s "$out/$name.vow" "protocols/$name.vow" && problem "tests/broken.tsv: $name has no \`$old\`"
+    if "$out/vow" check "$out/$name.vow" > "$out/check" 2>&1; then
+        grep -q 'NOT PROVED' "$out/check" || problem "$name still passes with \`$new\` for \`$old\`"
+    fi
+done < tests/broken.tsv
+
+echo
+awk '
+    BEGIN { print "| Protocol | Fees, Vow | Aiken | Saved | CPU, Vow | Aiken | Memory, Vow | Aiken | Script bytes, Vow | Aiken | Lines, Vow | Aiken | Attacks |"
+            print "| --- |" " ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |" }
+    { printf "| %s | %d | %d | %.1f%% | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", $1, $2, $6, 100 * ($6 - $2) / $6, $3, $7, $4, $8, $5, $9, $10, $11, $12 }
+' "$out/table"
+echo
+awk '$2 >= $6 { print "PROBLEM: " $1 " costs more than Aiken"; n++ } $10 >= $11 { print "PROBLEM: " $1 " is longer than Aiken"; n++ } END { exit n > 0 }' "$out/table" || problems=$((problems + 1))
+if [ $problems -gt 0 ]; then
+    echo "$problems problems."
+    exit 1
+fi
+echo "Every target is met."
