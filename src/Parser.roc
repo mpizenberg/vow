@@ -550,7 +550,7 @@ event = |c| {
         (_, end) = word(z, ":")?
         (Ok({ from: from.to_u64() ?? 0, until: until.to_u64() ?? 0 }), end)
     } else {
-        (Err(Anytime), c1)
+        (Err(Anytime), if rejected and peek(c1) == ":" { skip(c1) } else { c1 })
     }
     (uses, c3) = separated(c2, use)?
     done(c3)?

@@ -93,7 +93,7 @@ The lines below an action are flows, changes and requirements:
 
 Value moves between the caller, a state and a named person. One end is the caller or a state. The
 amount is `n asset`, a `Money` such as `t.premium`, or `rest` for all that a state has left.
-`new pool(...)` creates a state.
+`new pool(...)` creates a state, and later flows of the same action reach it as `pool`.
 
 - Payments to a person go to their address, marked with the state that pays, so the same payment never
   counts twice for Vow. Another contract could still count it as its own.

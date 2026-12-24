@@ -16,3 +16,4 @@ account	2 of owners can control	agent can control
 account	before renews	before start
 exchange	remove(n) by anyone, alone	remove(n) by anyone
 account	start >= renews	start >= 1
+fund	caller -> basket : s stock	caller -> new basket : s stock

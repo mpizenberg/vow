@@ -1,0 +1,58 @@
+diff --git a/src/Gen.roc b/src/Gen.roc
+index 53e855a..4cf6680 100644
+--- a/src/Gen.roc
++++ b/src/Gen.roc
+@@ -30,7 +30,22 @@ Gen :: [].{
+             best = using(templates)
+             if best.fee < found.best.fee { { templates, best } } else { found }
+         })
+-        Uplc.Lam(context, chosen.best.term)
++        opened = chosen.templates.fold(chosen, |found, t| {
++            var $found = found
++            var $current = t
++            for wider in Share.opened(graph, t) {
++                extra = wider.holes.last() ?? 0
++                next = { ..$current, holes: $current.holes.append(extra), matches: $current.matches.map(|m| { ..m, args: m.args.append(extra) }) }
++                templates = $found.templates.map(|x| if x.id == t.id { next } else { x })
++                best = using(templates)
++                if best.fee < $found.best.fee {
++                    $found = { templates, best }
++                    $current = next
++                }
++            }
++            $found
++        })
++        Uplc.Lam(context, opened.best.term)
+     }
+ }
+ 
+diff --git a/src/Share.roc b/src/Share.roc
+index bbaf5bb..f1e0d0c 100644
+--- a/src/Share.roc
++++ b/src/Share.roc
+@@ -46,8 +46,25 @@ Share :: [].{
+         })
+         (final, found.sort_with(|x, y| if x.saved > y.saved { Before } else if x.saved < y.saved { After } else { Same }).map(|x| x.template))
+     }
++
++    ## The same template, given one more of the values it computes from the transaction alone. The
++    ## caller may know this value already.
++    opened : Graph, Share.Template -> List(Share.Template)
++    opened = |g, t| fixed_parts(g, t.holes, t.id).fold([], |all, p| if all.contains(p) { all } else { all.append(p) }).map(|p| {
++        { ..t, holes: t.holes.append(p), matches: t.matches.map(|m| { ..m, args: m.args.append(p) }) }
++    })
+ }
+ 
++# Whether an expression depends on what fills the holes.
++has_hole : Graph, List(U64), U64 -> Bool
++has_hole = |g, holes, i| holes.contains(i) or Graph.parts(Graph.node(g, i)).any(|p| has_hole(g, holes, p))
++
++fixed_parts : Graph, List(U64), U64 -> List(U64)
++fixed_parts = |g, holes, i| Graph.parts(Graph.node(g, i)).join_map(|p| {
++    here = if has_hole(g, holes, p) or Graph.parts(Graph.node(g, p)).is_empty() { [] } else { [p] }
++    here.concat(if holes.contains(p) { [] } else { fixed_parts(g, holes, p) })
++})
++
+ hole : U64 -> Graph.Node
+ hole = |i| Free("hole:${i.to_str()}")
+ 

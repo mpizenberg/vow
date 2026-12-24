@@ -391,7 +391,8 @@ solve = |sum| {
         }
     }
     var $hints = []
-    for u in $sum.unknown {
+    # Rounded amounts, which come last, only meet the bounds of their own flow.
+    for u in $sum.unknown.iter_rev() {
         exposed = $sum.nets.any(|n| Poly.mentions(n.amount, u)) or made_polys($sum).any(|p| Poly.mentions(p, u))
         match if tangled or exposed { Err(Stuck) } else { eliminate($sum.facts, u) } {
             Ok(facts) => {

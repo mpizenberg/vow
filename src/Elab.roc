@@ -832,6 +832,10 @@ flow = |scope, kinds, d, from, to, f, at| {
             }
             Ok({ ..given, payments: given.payments.append({ to: script_address(k, c), asset, amount, round, made: Err(Nothing) }) })
         }
+        Fresh(k, _) if given.creates.any(|c| c.kind == k) => {
+            name = Model.variable(k)
+            error(at, "`new ${name}` would create a second `${k}`. To put more in the first one, write `-> ${name}`.")
+        }
         Fresh(k, args) => {
             c = creation(scope, kinds, k, args, at)?
             onto({ ..given, creates: given.creates.append(c) }, k, Bool.True)
