@@ -4,6 +4,7 @@
 # are accepted. Neither has an evaluation order: reading something absent simply rejects the
 # transaction, whenever it happens.
 
+import Cek
 import Const
 import Data
 import Int
@@ -90,6 +91,64 @@ Expr := [
         Rest(x, k) => Expr.Rest(Expr.fill(x, value), k)
         Fst(x) => Expr.Fst(Expr.fill(x, value))
         Snd(x) => Expr.Snd(Expr.fill(x, value))
+    }
+
+    ## The value of an expression, given the free values and the script context.
+    compute : Expr, (Str -> Try(Const, [Absent])) -> Try(Const, [Absent])
+    compute = |e, value| match e {
+        Context => value("context")
+        Free(name) => value(name)
+        Lit(c) => Ok(c)
+        Call(f, args) => {
+            values = args.map_try(|x| Expr.compute(x, value))?
+            Cek.fold_builtin(f, values).map_err(|_| Absent)
+        }
+        Item(x, k) => match Expr.compute(x, value)? {
+            CList(_, items) => items.get(k).map_err(|_| Absent)
+            _ => Err(Absent)
+        }
+        Rest(x, k) => match Expr.compute(x, value)? {
+            CList(kind, items) if items.len() >= k => Ok(Const.CList(kind, items.drop_first(k)))
+            _ => Err(Absent)
+        }
+        Fst(x) => match Expr.compute(x, value)? {
+            CPair(a, _) => Ok(a)
+            _ => Err(Absent)
+        }
+        Snd(x) => match Expr.compute(x, value)? {
+            CPair(_, b) => Ok(b)
+            _ => Err(Absent)
+        }
+    }
+
+    ## Whether a formula accepts, by its meaning rather than by running a script.
+    holds : Expr.Formula, (Str -> Try(Const, [Absent])) -> Bool
+    holds = |formula, value| match formula {
+        Check(e) => Expr.compute(e, value) == Ok(Const.CBool(Bool.True))
+        All(parts) => parts.all(|p| Expr.holds(p, value))
+        Switch(e, branches) => {
+            branch = match Expr.compute(e, value) {
+                Ok(CInt(n)) if !n.is_negative() => n.to_u64() ?? branches.len()
+                Ok(CBool(b)) => if b { 1 } else { 0 }
+                _ => branches.len()
+            }
+            match branches.get(branch) {
+                Ok(b) => Expr.holds(b, value)
+                Err(_) => Bool.False
+            }
+        }
+        Each(xs, ys, body) => match (Expr.compute(xs, value), Expr.compute(ys, value)) {
+            (Ok(CList(_, items)), Ok(CList(_, plans))) => {
+                pairs = List.map2(items, plans, |x, y| (x, y))
+                items.len() <= plans.len() and pairs.all(|(x, y)| Expr.holds(body, |name| match name {
+                    "item" => Ok(x)
+                    "plan" => Ok(y)
+                    _ => value(name)
+                }))
+            }
+            _ => Bool.False
+        }
+        Reject => Bool.False
     }
 
     # ---- building ----

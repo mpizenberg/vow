@@ -212,15 +212,21 @@ Ledger :: [].{
     ## Bytes of the complete signed transaction.
     size : Ledger.Tx, List(Ledger.Units) -> U64
     size = |tx, units| {
-        # A signature is a 32-byte key and a 64-byte signature with CBOR headers. The wallet that
-        # pays the fee always signs.
-        signatures = tx.signers.len().max(1) * 101 + 5
+        # A signature is a 32-byte key and a 64-byte signature with CBOR headers.
+        signatures = Ledger.witnesses(tx).len().max(1) * 101 + 5
         redeemers = tx.redeemers.map_with_index(|(p, d), i| {
             spent = units.get(i) ?? { cpu: 0, mem: 0 }
             nat(nat([].concat([0x82, 0, 0, 0x82]), spent.mem), spent.cpu).len() + d.to_cbor().len() + (if purpose_index(tx, p) > 23 { 1 } else { 0 })
         }).sum()
         body(tx).len() + signatures + redeemers + (if tx.redeemers.is_empty() { 0 } else { 2 }) + 4
     }
+
+    ## Keys that must sign: those that own inputs and those that scripts ask for.
+    witnesses : Ledger.Tx -> List(List(U8))
+    witnesses = |tx| tx.inputs.fold(tx.signers, |keys, i| match i.output.address.pay {
+        Key(k) if !keys.contains(k) => keys.append(k)
+        _ => keys
+    })
 
     ## Lovelace the ledger charges, with the scripts carried by inputs and reference inputs.
     min_fee : Ledger.Tx, List(Ledger.Units) -> U64

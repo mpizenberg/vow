@@ -136,7 +136,7 @@ settle = |sum, name, amount, round, at_least| {
 add_moves : Sum, Str, List(Model.Move) -> Sum
 add_moves = |sum, action, moves| {
     var $sum = sum
-    var $i = 0
+    var $i = 0.U64
     for m in moves {
         (next, amount) = settle($sum, "${action}#${$i.to_str()}", m.amount, m.round, m.into)
         signed = if m.into { amount } else { Poly.negate(amount) }
@@ -163,7 +163,7 @@ rule = |kind, deals| {
     }
     # What each party must receive. The script reads what it does receive from the outputs.
     var $payments = []
-    var $k = 0
+    var $k = 0.U64
     for p in first.payments {
         (next, amount) = settle($sum, "pay#${$k.to_str()}", p.amount, p.round, Bool.True)
         $sum = next

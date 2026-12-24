@@ -17,6 +17,21 @@ Parser :: [].{
         blank = { name, params, types: [], states: [], claims: [], lets: [], actions: [], promises: [] }
         Lexer.blocks(all.drop_first(header.len())).fold_try(blank, declaration)
     }
+
+    journey : Str -> Try(Syntax.Journey, Syntax.Error)
+    journey = |source| {
+        lines = Lexer.blocks(Lexer.tokens(source)?).map(|b| start(b.head.concat(b.body.join())))
+        lines.fold_try({ givens: [], events: [] }, |j, c| if peek(c) == "given" {
+            (name, c1) = name_token(skip(c), "a parameter")?
+            (_, c2) = word(c1, "=")?
+            (value, end) = literal(c2)?
+            done(end)?
+            Ok({ ..j, givens: j.givens.append({ name, value, at: token(c).at }) })
+        } else {
+            e = event(c)?
+            Ok({ ..j, events: j.events.append(e) })
+        })
+    }
 }
 
 Cursor : { tokens : List(Lexer.Token), next : U64 }
@@ -512,6 +527,81 @@ path = |c| {
         $c = end
     }
     Ok(($e, $c))
+}
+
+# ---- journeys ----
+
+event : Cursor -> Try(Syntax.Event, Syntax.Error)
+event = |c| {
+    at = token(c).at
+    rejected = peek(c) == "rejected"
+    c1 = if rejected { skip(c) } else { c }
+    (window, c2) = if peek(c1) == "at" {
+        (from, x) = number_token(skip(c1))?
+        (_, y) = word(x, "to")?
+        (until, z) = number_token(y)?
+        (_, end) = word(z, ":")?
+        (Ok({ from: from.to_u64() ?? 0, until: until.to_u64() ?? 0 }), end)
+    } else {
+        (Err(Anytime), c1)
+    }
+    (uses, c3) = separated(c2, use)?
+    done(c3)?
+    Ok({ at, window, rejected, uses })
+}
+
+use : Cursor -> Got(Syntax.Use)
+use = |c| {
+    (who, c1) = name_token(c, "who acts")?
+    (verb, c2) = name_token(c1, "an action")?
+    (what, c3) = if verb == "creates" { name_token(c2, "a state")? } else { (verb, c2) }
+    (args, c4) = if peek(c3) == "(" { parenthesized(c3, literal)? } else { ([], c3) }
+    (holding, c5) = if peek(c4) == "holding" {
+        (first, x) = literal(skip(c4))?
+        var $all = [first]
+        var $c = x
+        while peek($c) == "and" {
+            (next, y) = literal(skip($c))?
+            $all = $all.append(next)
+            $c = y
+        }
+        ($all, $c)
+    } else {
+        ([], c4)
+    }
+    (on, c6) = label(c5, "on")?
+    (new, c7) = label(c6, "as")?
+    Ok(({ who, what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, on, label: new }, c7))
+}
+
+label : Cursor, Str -> Got(Try(Str, [NoLabel]))
+label = |c, keyword| if peek(c) == keyword {
+    (name, end) = name_token(skip(c), "a label")?
+    Ok((Ok(name), end))
+} else {
+    Ok((Err(NoLabel), c))
+}
+
+literal : Cursor -> Got(Syntax.Literal)
+literal = |c| if peek(c) == "[" {
+    if peek(skip(c)) == "]" {
+        return Ok((Syntax.Literal.Many([]), skip(skip(c))))
+    }
+    (items, c1) = separated(skip(c), literal)?
+    (_, end) = word(c1, "]")?
+    Ok((Syntax.Literal.Many(items), end))
+} else if token(c).kind == Number {
+    (n, c1) = number_token(c)?
+    (d, c2) = if peek(c1) == "/" { number_token(skip(c1))? } else { (Int.one, c1) }
+    if token(c2).kind == Word and !["on", "as", "and"].contains(peek(c2)) {
+        Ok((Syntax.Literal.Worth(n, d, peek(c2)), skip(c2)))
+    } else {
+        Ok((if d == Int.one { Syntax.Literal.Count(n) } else { Syntax.Literal.Part(n, d) }, c2))
+    }
+} else {
+    (name, c1) = name_token(c, "a value")?
+    (args, end) = if peek(c1) == "(" { parenthesized(c1, literal)? } else { ([], c1) }
+    Ok((Syntax.Literal.Called(name, args), end))
 }
 
 expect {

@@ -1,0 +1,701 @@
+# Plays a journey: builds each transaction as a wallet would, runs the scripts, adds up the fees.
+
+import Blake2b
+import Cek
+import Const
+import Data
+import Elab
+import Expr
+import Int
+import Kind
+import Ledger
+import Lower
+import Model
+import Poly
+import Ratio
+import Rule
+import Syntax
+import Uplc
+
+Play :: [].{
+    # One script execution, with its verdict.
+    Run : { kind : Str, purpose : Ledger.Purpose, code : List(U8), context : Data, outcome : Cek.Outcome }
+
+    Played : { at : Syntax.Pos, rejected : Bool, tx : Ledger.Tx, runs : List(Play.Run), fee : U64, size : U64 }
+
+    ## The slots of the parameters a journey gives.
+    params : Syntax.Protocol, Syntax.Journey -> Try(List(Data), Syntax.Error)
+    params = |source, journey| source.params.map_try(|p| match journey.givens.find_first(|g| g.name == p.name) {
+        Ok(g) => slots(source, p.type, g.value, g.at)
+        Err(_) => error(p.at, "The journey doesn't give `${p.name}`.")
+    }).map_ok(List.join)
+
+    play : Syntax.Protocol, Model.Protocol, List(Data), List(Lower.Script), Syntax.Journey -> Try(List(Play.Played), Syntax.Error)
+    play = |source, protocol, given, scripts, journey| {
+        world = { source, protocol, given, scripts, live: [], count: 0 }
+        journey.events.fold_try((world, []), |(w, done), e| {
+            (next, played) = event(w, e)?
+            Ok((next, done.append(played)))
+        }).map_ok(|(_, done)| done)
+    }
+
+    ## Whether every script accepts.
+    accepted : Play.Played -> Bool
+    accepted = |p| p.runs.all(|r| r.outcome.result.is_ok())
+}
+
+World : {
+    source : Syntax.Protocol,
+    protocol : Model.Protocol,
+    given : List(Data),
+    scripts : List(Lower.Script),
+    live : List({ label : Str, kind : Str, input : Ledger.Input }),
+    # Transactions so far, which makes references differ.
+    count : U64,
+}
+
+error : Syntax.Pos, Str -> Try(_, Syntax.Error)
+error = |at, message| Err({ at, message })
+
+# ---- names and literals ----
+
+key_of : Str -> List(U8)
+key_of = |name| Blake2b.hash224(name.to_utf8())
+
+wallet : Str -> Ledger.Address
+wallet = |name| { pay: Ledger.Cred.Key(key_of(name)), stake: Ok(Ledger.Cred.Key(key_of("${name}'s stake"))) }
+
+asset_of : Str -> (List(U8), List(U8))
+asset_of = |name| if name == "ada" { ([], []) } else { (key_of("${name}'s policy"), name.to_utf8()) }
+
+# Stores a literal the way a datum stores a value of the given type.
+slots : Syntax.Protocol, Syntax.Type, Syntax.Literal, Syntax.Pos -> Try(List(Data), Syntax.Error)
+slots = |source, type, value, at| {
+    asset = |name| {
+        (policy, token) = asset_of(name)
+        [Data.B(policy), Data.B(token)]
+    }
+    match (type, value) {
+        (ListOf(item, _), Many(items)) => {
+            all = items.map_try(|x| slots(source, item, x, at).map_ok(|s| Data.Array(s)))?
+            Ok([Data.Array(all)])
+        }
+        (Named("Int"), Count(n)) | (Named("Time"), Count(n)) | (Named("Duration"), Count(n)) => Ok([Data.I(n)])
+        (Named("Fraction"), Part(n, d)) => Ok([Data.I(n), Data.I(d)])
+        (Named("Fraction"), Count(n)) => Ok([Data.I(n), Data.I(Int.one)])
+        (Named("Party"), Called(who, [])) => Ok([Ledger.address_data(wallet(who))])
+        (Named("Owner"), Called(who, [])) => Ok([Ledger.Cred.to_data(Ledger.Cred.Key(key_of(who)))])
+        (Named("Key"), Called(who, [])) | (Named("Bytes"), Called(who, [])) => Ok([Data.B(key_of(who))])
+        (Named("Asset"), Called(name, [])) => Ok(asset(name))
+        (Named("Money"), Worth(n, _, name)) => Ok(asset(name).append(Data.I(n)))
+        (Named("Price"), Worth(n, d, name)) => Ok(asset(name).append(Data.I(n)).append(Data.I(d)))
+        (Named(record), Called(name, args)) if record == name => {
+            fields = source.types.find_first(|t| t.name == name).map_ok(|t| t.fields) ?? []
+            if fields.len() != args.len() {
+                return error(at, "`${name}` has ${fields.len().to_str()} fields.")
+            }
+            List.map2(fields, args, |f, x| (f, x)).map_try(|(f, x)| slots(source, f.type, x, at)).map_ok(List.join)
+        }
+        _ => error(at, "This value doesn't have the expected type.")
+    }
+}
+
+# ---- numbers ----
+
+# A state as the transaction finds it, with the choices made in the redeemer.
+Scene : { world : World, live : Try({ kind : Str, input : Ledger.Input }, [Nothing]), choices : List((Str, Int)), next_id : List(U8) }
+
+data_list : List(Data) -> Const
+data_list = |items| Const.CList(Kind.KData, items.map(|d| Const.CData(d)))
+
+datum_slots : Ledger.Output -> List(Data)
+datum_slots = |o| match o.datum {
+    Ok(Array(items)) => items
+    _ => []
+}
+
+find_script : World, Str -> Try(Lower.Script, [Missing])
+find_script = |w, kind| w.scripts.find_first(|s| s.kind.name == kind).map_err(|_| Missing)
+
+lookup : Scene, Str -> Try(Const, [Absent])
+lookup = |scene, name| {
+    after = |prefix| name.drop_prefix(prefix)
+    (own, slot_data, value) = match scene.live {
+        Ok(l) => (Model.variable(l.kind), datum_slots(l.input.output), l.input.output.value)
+        Err(_) => ("", [], [])
+    }
+    if name.starts_with("param:") {
+        slot = scene.world.given.get(U64.from_str(after("param:")) ?? 0) ? |_| Absent
+        Ok(Const.CData(slot))
+    } else if name.starts_with("hash:") {
+        s = find_script(scene.world, after("hash:")) ? |_| Absent
+        Ok(Const.CBytes(s.hash))
+    } else if name.starts_with("hint:") {
+        (_, n) = scene.choices.find_first(|(c, _)| c == after("hint:")) ? |_| Absent
+        Ok(Const.CInt(n))
+    } else if name == "${own}.slots" {
+        Ok(data_list(slot_data))
+    } else if name == "${own}.value" {
+        Ok(Const.CValue(value))
+    } else if name == "${own}.id" {
+        match slot_data.first() {
+            Ok(B(id)) => Ok(Const.CBytes(id))
+            _ => Err(Absent)
+        }
+    } else if name.ends_with(".id") {
+        Ok(Const.CBytes(scene.next_id))
+    } else {
+        Err(Absent)
+    }
+}
+
+data_at : Scene, Expr -> Try(Data, [Absent])
+data_at = |scene, e| match Expr.compute(e, |name| lookup(scene, name))? {
+    CData(d) => Ok(d)
+    _ => Err(Absent)
+}
+
+bytes_at : Scene, Expr -> List(U8)
+bytes_at = |scene, e| match Expr.compute(e, |name| lookup(scene, name)) {
+    Ok(CBytes(b)) => b
+    _ => []
+}
+
+number_at : Scene, List(Model.Read), List((Str, Int)), Str -> Try(Int, [Absent])
+number_at = |scene, reads, known, name| match known.find_first(|(n, _)| n == name) {
+    Ok((_, n)) => Ok(n)
+    # An action that is absent contributes nothing.
+    Err(_) if name.starts_with("total ") => Ok(Int.zero)
+    Err(_) => {
+        r = reads.find_first(|x| x.name == name) ? |_| Absent
+        match Expr.compute(r.expr, |n| lookup(scene, n))? {
+            CInt(n) => Ok(n)
+            _ => Err(Absent)
+        }
+    }
+}
+
+round : Ratio, Model.Rounding, (Str -> Try(Int, [Absent])) -> Try(Int, [Absent])
+round = |r, way, number| {
+    num = Poly.evaluate(r.num, number)?
+    den = Poly.evaluate(r.den, number)?
+    up = if way == Up { Int.minus(den, Int.one) } else { Int.zero }
+    (q, _) = Int.div_mod(Int.plus(num, up), den) ? |_| Absent
+    Ok(q)
+}
+
+# ---- drafts ----
+
+# A transaction under construction. Positions are only known once all inputs are.
+Draft : {
+    # A state's input, with the output that must sit at the same position.
+    states : List({ kind : Str, input : Ledger.Input, next : Try(Ledger.Output, [Gone]), case : U64, hints : List((Str, Hint)) }),
+    others : List((Str, Ledger.Output)),
+    mints : List({ kind : Str, name : List(U8), amount : Int, case : U64, hints : List((Str, Hint)) }),
+    # What each person gains, negative for what they give.
+    gains : List((Str, Ledger.Value)),
+    signers : List(List(U8)),
+    timed : { from : Bool, until : Bool },
+    live : List({ label : Str, kind : Str, output : Str }),
+}
+
+# `Position` of an output of the draft, by name.
+Hint : [Exactly(Int), Position(Str), Seed(Str), Signer(List(U8))]
+
+gain : Draft, Str, Ledger.Value -> Draft
+gain = |d, who, value| match d.gains.find_first_index(|(w, _)| w == who) {
+    Ok(i) => { ..d, gains: d.gains.update(i, |(w, v)| (w, Ledger.add(v, value))) ?? [] }
+    Err(_) => { ..d, gains: d.gains.append((who, value)) }
+}
+
+sign : Draft, List(U8) -> Draft
+sign = |d, key| if d.signers.contains(key) { d } else { { ..d, signers: d.signers.append(key) } }
+
+wallet_ref : World, Str -> Ledger.Ref
+wallet_ref = |w, who| { id: Blake2b.hash256("${who}'s coins ${w.count.to_str()}".to_utf8()), index: 0 }
+
+state_id : Ledger.Ref -> List(U8)
+state_id = |ref| Blake2b.hash224([ref.index.to_u8_wrap()].concat(ref.id))
+
+# Adds the lovelace an output needs, whatever its amounts become. Returns what was added.
+fund : Ledger.Output -> (Ledger.Output, Ledger.Value)
+fund = |o| {
+    widest = o.value.map(|(p, tokens)| (p, tokens.map(|(t, _)| (t, Int.of(Model.whole_supply)))))
+    least = Ledger.min_lovelace({ ..o, value: Ledger.set(widest, [], [], Int.of(5000000)) })
+    missing = Int.minus(Int.of_u64(least), Ledger.lovelace(o.value))
+    if missing.is_negative() or missing.is_zero() {
+        (o, [])
+    } else {
+        added = Ledger.set([], [], [], missing)
+        ({ ..o, value: Ledger.add(o.value, added) }, added)
+    }
+}
+
+event : World, Syntax.Event -> Try((World, Play.Played), Syntax.Error)
+event = |w, e| {
+    blank = { states: [], others: [], mints: [], gains: [], signers: [], timed: { from: Bool.False, until: Bool.False }, live: [] }
+    # Uses of the same state share its input.
+    groups = e.uses.fold([], |found, u| match (u.on, found.find_first_index(|g| g.on == u.on)) {
+        (Ok(_), Ok(i)) => found.update(i, |g| { ..g, uses: g.uses.append(u) }) ?? found
+        _ => found.append({ on: u.on, uses: [u] })
+    })
+    var $w = w
+    draft = groups.fold_try(blank, |d, g| match g.on {
+        Ok(label) => {
+            live = w.live.find_first(|l| l.label == label) ? |_| { at: e.at, message: "There is no state labelled `${label}`." }
+            spend(w, d, live, g.uses, e)
+        }
+        Err(_) => g.uses.fold_try(d, |acc, u| match u.what {
+            Creates(kind, holding) => create(w, acc, u, kind, holding, e.at)
+            Does(action) => open(w, acc, u, action, e.at)
+        })
+    })?
+    $w = { ..w, count: w.count + 1 }
+    (tx, outputs) = assemble(w, draft, e)?
+    played = run(w, draft, tx, e)
+    if e.rejected or !Play.accepted(played) {
+        return Ok((w, played))
+    }
+    id = Ledger.id(played.tx)
+    born = draft.live.map(|l| {
+        index = outputs.find_first_index(|n| n == l.output) ?? 0
+        blank_output = { address: wallet(""), value: [], datum: Err(NoDatum), script: Err(NoScript) }
+        { label: l.label, kind: l.kind, input: { ref: { id, index }, output: played.tx.outputs.get(index) ?? blank_output } }
+    })
+    spent = draft.states.map(|s| s.input.ref)
+    kept = $w.live.drop_if(|l| spent.contains(l.input.ref))
+    Ok(({ ..$w, live: kept.concat(born) }, played))
+}
+
+# A state that nobody's script has to approve.
+create : World, Draft, Syntax.Use, Str, List(Syntax.Literal), Syntax.Pos -> Try(Draft, Syntax.Error)
+create = |w, d, u, variable, holding, at| {
+    s = w.scripts.find_first(|x| Model.variable(x.kind.name) == variable) ? |_| { at, message: "There is no state called `${variable}`." }
+    if s.kind.fields.len() != u.args.len() {
+        return error(at, "`${s.kind.name}` has ${s.kind.fields.len().to_str()} fields.")
+    }
+    all = List.map2(s.kind.fields, u.args, |f, x| (f, x)).map_try(|(f, x)| slots(w.source, f.type, x, at))?.join()
+    value = holding.fold([], |v, h| match h {
+        Worth(n, _, name) => {
+            (policy, token) = asset_of(name)
+            Ledger.add(v, Ledger.set([], policy, token, n))
+        }
+        _ => v
+    })
+    bare = { address: { pay: Ledger.Cred.Script(s.hash), stake: Err(NoStake) }, value, datum: Ok(Data.Array(all)), script: Err(NoScript) }
+    scene = { world: w, live: Ok({ kind: s.kind.name, input: { ref: wallet_ref(w, u.who), output: bare } }), choices: [], next_id: [] }
+    (output, _) = fund({ ..bare, address: { ..bare.address, stake: stake_at(scene, s.kind.stake) } })
+    name = u.label ?? "unnamed"
+    Ok(gain({
+        ..d,
+        others: d.others.append((name, output)),
+        live: d.live.append({ label: name, kind: s.kind.name, output: name }),
+    }, u.who, Ledger.negate(output.value)))
+}
+
+stake_at : Scene, Expr -> Try(Ledger.Cred, [NoStake])
+stake_at = |scene, e| match data_at(scene, e) {
+    Ok(Constr(0, [Constr(0, [Constr(tag, [B(h)])])])) => Ok(if tag == 0 { Ledger.Cred.Key(h) } else { Ledger.Cred.Script(h) })
+    _ => Err(NoStake)
+}
+
+address_of : Data -> Ledger.Address
+address_of = |d| {
+    cred = |x| match x {
+        Constr(0, [B(h)]) => Ledger.Cred.Key(h)
+        Constr(_, [B(h)]) => Ledger.Cred.Script(h)
+        _ => Ledger.Cred.Key([])
+    }
+    match d {
+        Constr(_, [pay, Constr(0, [Constr(0, [stake])])]) => { pay: cred(pay), stake: Ok(cred(stake)) }
+        Constr(_, [pay, _]) => { pay: cred(pay), stake: Err(NoStake) }
+        _ => wallet("nobody")
+    }
+}
+
+# The numbers an action was given, under the names its amounts use.
+arguments : Model.Deal, Syntax.Use, Syntax.Pos -> Try({ numbers : List((Str, Int)), choices : List((Str, Int)) }, Syntax.Error)
+arguments = |deal, u, at| {
+    if u.args.len() != deal.params.len() + deal.choices.len() {
+        return error(at, "`${deal.action}` takes ${(deal.params.len() + deal.choices.len()).to_str()} arguments.")
+    }
+    counts = u.args.map(|x| match x {
+        Count(n) => n
+        _ => Int.zero
+    })
+    Ok({
+        numbers: List.map2(deal.params, counts, |p, n| (p, n)),
+        choices: List.map2(deal.choices, counts.drop_first(deal.params.len()), |c, n| (c, n)),
+    })
+}
+
+add_number : List((Str, Int)), Str, Int -> List((Str, Int))
+add_number = |all, name, n| match all.find_first_index(|(x, _)| x == name) {
+    Ok(i) => all.update(i, |(x, m)| (x, Int.plus(m, n))) ?? all
+    Err(_) => all.append((name, n))
+}
+
+# The value of moves into and out of a state, and the rounded amounts by name.
+moved : Scene, Str, List(Model.Move), (Str -> Try(Int, [Absent])), Syntax.Event -> Try({ value : Ledger.Value, rounded : List((Str, Int)) }, Syntax.Error)
+moved = |scene, action, moves, number, e| {
+    var $value = []
+    var $rounded = []
+    var $i = 0.U64
+    for m in moves {
+        n = round(m.amount, m.round, timely(number, e, m.into)) ? |_| { at: e.at, message: "I can't compute an amount of `${action}`." }
+        signed = if m.into { n } else { n.negate() }
+        $value = Ledger.add($value, Ledger.set([], bytes_at(scene, m.asset.policy), bytes_at(scene, m.asset.name), signed))
+        $rounded = $rounded.append(("${action}#${$i.to_str()}", n))
+        $i = $i + 1
+    }
+    Ok({ value: $value, rounded: $rounded })
+}
+
+# Time counts against whoever submits: they owe until the end of the window, and are owed until
+# its start.
+timely : (Str -> Try(Int, [Absent])), Syntax.Event, Bool -> (Str -> Try(Int, [Absent]))
+timely = |number, e, owes| |name| match e.window {
+    Ok(window) if name == "now" => Ok(Int.of_u64(if owes { window.until } else { window.from }))
+    _ => number(name)
+}
+
+approvals : Scene, Draft, List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
+approvals = |scene, d, facts| facts.fold({ draft: d, hints: [] }, |acc, f| match f {
+    Approved(Signature(key)) => match data_at(scene, key) {
+        Ok(B(h)) => { draft: sign(acc.draft, h), hints: acc.hints.append(("sign", Signer(h))) }
+        _ => acc
+    }
+    Approved(Credential(cred)) => match data_at(scene, cred) {
+        Ok(Constr(0, [B(h)])) => { draft: sign(acc.draft, h), hints: acc.hints.append(("sign", Signer(h))) }
+        _ => acc
+    }
+    _ => acc
+})
+
+spend : World, Draft, { label : Str, kind : Str, input : Ledger.Input }, List(Syntax.Use), Syntax.Event -> Try(Draft, Syntax.Error)
+spend = |w, d, live, uses, e| {
+    script = find_script(w, live.kind) ? |_| { at: e.at, message: "There is no script for `${live.kind}`." }
+    names = uses.map(|u| match u.what {
+        Does(a) => a
+        Creates(_, _) => ""
+    })
+    fits = |c| names.all(|n| c.rule.actions.contains(n))
+    index = script.spends.find_first_index(fits) ? |_| { at: e.at, message: "`${names->Str.join_with("` and `")}` can't happen together on `${live.label}`." }
+    case = script.spends.get(index) ? |_| { at: e.at, message: "no case" }
+    seed_id = state_id(live.input.ref)
+    base = { world: w, live: Ok({ kind: live.kind, input: live.input }), choices: [], next_id: seed_id }
+    planned = uses.map_try(|u| {
+        action = match u.what {
+            Does(a) => a
+            Creates(a, _) => a
+        }
+        deal = w.protocol.deals.find_first(|x| x.action == action) ? |_| { at: e.at, message: "There is no action `${action}`." }
+        args = arguments(deal, u, e.at)?
+        Ok({ u, deal, args })
+    })?
+    scene = { ..base, choices: planned.join_map(|p| p.args.choices) }
+    totals = planned.join_map(|p| p.args.numbers).fold([], |all, (name, n)| add_number(add_number(all, name, n), "total ${name}", n))
+    reads = case.rule.reads.concat(w.protocol.param_reads)
+    var $value = live.input.output.value
+    var $d = d
+    var $amounts = totals
+    var $payments = []
+    for p in planned {
+        number = |name| number_at(scene, reads, p.args.numbers.concat(totals), name)
+        m = moved(scene, p.deal.action, p.deal.moves, number, e)?
+        $value = Ledger.add($value, m.value)
+        $d = gain($d, p.u.who, Ledger.negate(m.value))
+        $amounts = m.rounded.fold($amounts, |all, (name, n)| add_number(all, name, n))
+        for q in p.deal.payments {
+            n = round(q.amount, q.round, timely(number, e, Bool.True)) ? |_| { at: e.at, message: "I can't compute a payment of `${p.deal.action}`." }
+            to = data_at(scene, q.to) ?? Data.B([])
+            value = Ledger.set([], bytes_at(scene, q.asset.policy), bytes_at(scene, q.asset.name), n)
+            $payments = match $payments.find_first_index(|x| x.to == to) {
+                Ok(i) => $payments.update(i, |x| { ..x, value: Ledger.add(x.value, value) }) ?? $payments
+                Err(_) => $payments.append({ to, value })
+            }
+        }
+    }
+    payer = uses.first().map_ok(|u| u.who) ?? ""
+    tag = Ok(Ledger.ref_data(live.input.ref))
+    var $hints = $amounts.map(|(name, n)| (name, Exactly(n))).concat(scene.choices.map(|(name, n)| (name, Exactly(n))))
+    var $k = 0.U64
+    pay = |draft, k, to, value| {
+        (output, _) = fund({ address: address_of(to), value, datum: tag, script: Err(NoScript) })
+        name = "pay:${k.to_str()} ${live.label}"
+        { draft: { ..draft, others: draft.others.append((name, output)) }, hint: ("pay:${k.to_str()}", Position(name)), output }
+    }
+    for p in $payments {
+        paid = pay($d, $k, p.to, p.value)
+        $d = gain(paid.draft, payer, Ledger.negate(paid.output.value))
+        $hints = $hints.append(paid.hint)
+        $k = $k + 1
+    }
+    signed = approvals(scene, $d, case.rule.facts)
+    $d = signed.draft
+    $hints = $hints.concat(signed.hints)
+    $d = { ..$d, timed: timing($d.timed, case.rule.facts) }
+    first_deal = planned.first() ? |_| { at: e.at, message: "nothing happens" }
+    stays = |output| {
+        next_label = first_deal.u.label ?? live.label
+        { output, next_label }
+    }
+    keep = |draft, next, case_index, hints| {
+        ..draft,
+        states: draft.states.append({ kind: live.kind, input: live.input, next, case: case_index, hints }),
+    }
+    own = ("own", Position("own ${live.label}"))
+    all_hints = $hints.append(own)
+    match first_deal.deal.next {
+        Stay => {
+            claim_left = match script.kind.claim {
+                Ok(_) => {
+                    id = bytes_at(scene, Expr.Free("${Model.variable(live.kind)}.id"))
+                    Ledger.amount($value, script.hash, id) == Int.of(Model.whole_supply)
+                }
+                Err(_) => Bool.False
+            }
+            closing = script.spends.find_first_index(|c| fits(c) and c.rule.name.starts_with("last "))
+            match closing {
+                Ok(last) if claim_left => {
+                    id = bytes_at(scene, Expr.Free("${Model.variable(live.kind)}.id"))
+                    whole = Ledger.token(script.hash, id, Model.whole_supply)
+                    left = Ledger.add($value, Ledger.negate(whole))
+                    burnt = { kind: live.kind, name: id, amount: Int.of(0 - Model.whole_supply), case: 0, hints: [] }
+                    Ok(gain({ ..keep($d, Err(Gone), last, all_hints), mints: $d.mints.append(burnt) }, payer, left))
+                }
+                _ => {
+                    next = stays({ ..live.input.output, value: $value })
+                    kept = keep($d, Ok(next.output), index, all_hints)
+                    Ok({ ..kept, live: kept.live.append({ label: next.next_label, kind: live.kind, output: "own ${live.label}" }) })
+                }
+            }
+        }
+        Become(c) => {
+            number = |name| number_at(scene, reads, first_deal.args.numbers.concat(totals), name)
+            made = born(scene, c, number, $value, e)?
+            draft = gain($d, payer, made.gained)
+            next = stays(made.output)
+            kept = keep(draft, Ok(next.output), index, all_hints)
+            minted = if c.claim.is_ok() and c.kind != live.kind {
+                [{ kind: c.kind, name: seed_id, amount: Int.of(Model.whole_supply), case: creation_case(w, c.kind, ""), hints: [("seed", Seed("own ${live.label}")), ("new", Position("own ${live.label}"))] }]
+            } else {
+                []
+            }
+            Ok({ ..kept, mints: kept.mints.concat(minted), live: kept.live.append({ label: next.next_label, kind: c.kind, output: "own ${live.label}" }) })
+        }
+        End(_, Err(_)) => Ok(gain(keep($d, Err(Gone), index, all_hints), payer, $value))
+        End(_, Ok(address)) => {
+            to = data_at(scene, address) ?? Data.B([])
+            name = "pay:${$k.to_str()} ${live.label}"
+            output = { address: address_of(to), value: $value, datum: tag, script: Err(NoScript) }
+            draft = { ..$d, others: $d.others.append((name, output)) }
+            Ok(keep(draft, Err(Gone), index, all_hints.append(("pay:${$k.to_str()}", Position(name)))))
+        }
+    }
+}
+
+timing : { from : Bool, until : Bool }, List(Model.Fact) -> { from : Bool, until : Bool }
+timing = |timed, facts| facts.fold(timed, |t, f| match f {
+    AtLeastZero(p) => { from: t.from or Poly.mentions(p, "now.from"), until: t.until or Poly.mentions(p, "now.until") }
+    _ => t
+})
+
+# The position of the creation rule for an action, or of the rule for states made by others.
+creation_case : World, Str, Str -> U64
+creation_case = |w, kind, action| {
+    mints = find_script(w, kind).map_ok(|s| s.mints) ?? []
+    mints.find_first_index(|c| if action == "" { c.rule.actions.is_empty() } else { c.rule.actions.contains(action) }) ?? 0
+}
+
+# The output of a new state that starts from `value`, and what its creator gains.
+born : Scene, Model.Creation, (Str -> Try(Int, [Absent])), Ledger.Value, Syntax.Event -> Try({ output : Ledger.Output, gained : Ledger.Value }, Syntax.Error)
+born = |scene, c, number, value, e| {
+    broken = { at: e.at, message: "I can't build the new `${c.kind}`." }
+    script = find_script(scene.world, c.kind) ? |_| broken
+    fields = c.slots.join_map(Elab.slots_of).map_try(|s| match s {
+        Stored(x) => data_at(scene, x)
+        Computed(r) => Poly.evaluate(r.num, timely(number, e, Bool.True)).map_ok(|n| Data.I(n))
+    }) ? |_| broken
+    holds = moved(scene, c.kind, c.holds, number, e)?
+    identity = if c.claim.is_ok() { [Data.B(scene.next_id)] } else { [] }
+    reserve = if c.claim.is_ok() { Ledger.token(script.hash, scene.next_id, Model.whole_supply) } else { [] }
+    bare = {
+        address: { pay: Ledger.Cred.Script(script.hash), stake: stake_at(scene, c.stake) },
+        value: Ledger.add(Ledger.add(value, holds.value), reserve),
+        datum: Ok(Data.Array(identity.concat(fields))),
+        script: Err(NoScript),
+    }
+    if value.is_empty() {
+        (output, added) = fund(bare)
+        Ok({ output, gained: Ledger.negate(Ledger.add(holds.value, added)) })
+    } else {
+        Ok({ output: bare, gained: Ledger.negate(holds.value) })
+    }
+}
+
+# An action that starts from nothing.
+open : World, Draft, Syntax.Use, Str, Syntax.Pos -> Try(Draft, Syntax.Error)
+open = |w, d, u, action, at| {
+    deal = w.protocol.deals.find_first(|x| x.action == action) ? |_| { at, message: "There is no action `${action}`." }
+    if deal.state.is_ok() {
+        return error(at, "Say which state `${action}` acts on, as in `${u.who} ${action}(...) on label`.")
+    }
+    args = arguments(deal, u, at)?
+    e = { at, window: Err(Anytime), rejected: Bool.False, uses: [u] }
+    ref = wallet_ref(w, u.who)
+    scene = { world: w, live: Err(Nothing), choices: args.choices, next_id: state_id(ref) }
+    number = |name| number_at(scene, w.protocol.param_reads, args.numbers, name)
+    signed = approvals(scene, d, deal.facts)
+    deal.creates.fold_try(signed.draft, |draft, c| {
+        made = born(scene, c, number, [], e)?
+        name = u.label ?? "unnamed"
+        minted = if c.claim.is_ok() {
+            [{ kind: c.kind, name: scene.next_id, amount: Int.of(Model.whole_supply), case: creation_case(w, c.kind, action), hints: signed.hints.concat([("seed", Seed(u.who)), ("new", Position(name))]) }]
+        } else {
+            []
+        }
+        Ok(gain({
+            ..draft,
+            others: draft.others.append((name, made.output)),
+            mints: draft.mints.concat(minted),
+            live: draft.live.append({ label: name, kind: c.kind, output: name }),
+        }, u.who, made.gained))
+    })
+}
+
+# ---- transactions ----
+
+purse : Int
+purse = Int.of(50000000)
+
+# Orders inputs and outputs, and turns names into positions.
+assemble : World, Draft, Syntax.Event -> Try((Ledger.Tx, List(Str)), Syntax.Error)
+assemble = |w, d, e| {
+    wallets = d.gains.map(|(who, change)| {
+        given = change.map(|(p, tokens)| (p, tokens.keep_if(|(_, n)| n.is_negative()))).drop_if(|(_, tokens)| tokens.is_empty())
+        value = Ledger.add(Ledger.negate(given), Ledger.set([], [], [], purse))
+        {
+            who,
+            input: { ref: wallet_ref(w, who), output: { address: wallet(who), value, datum: Err(NoDatum), script: Err(NoScript) } },
+            rest: Ledger.add(value, change),
+        }
+    })
+    ordered = Ledger.sorted({ ..Ledger.empty, inputs: d.states.map(|s| s.input).concat(wallets.map(|x| x.input)) }).inputs
+    spare = d.others.concat(wallets.map(|x| ("change ${x.who}", { ..x.input.output, value: x.rest })))
+    # A state's successor sits where its input does. The rest fills the gaps.
+    var $spare = spare
+    var $outputs = []
+    for i in ordered {
+        successor = d.states.find_first(|s| s.input.ref == i.ref).map_ok(|s| s.next)
+        match successor {
+            Ok(Ok(next)) => {
+                $outputs = $outputs.append((next_name(w, i.ref), next))
+            }
+            _ => match $spare.first() {
+                Ok(o) => {
+                    $outputs = $outputs.append(o)
+                    $spare = $spare.drop_first(1)
+                }
+                Err(_) => {
+                    if d.states.any(|s| s.next.is_ok()) {
+                        filler = { address: wallet("filler"), value: Ledger.ada(1000000), datum: Err(NoDatum), script: Err(NoScript) }
+                        $outputs = $outputs.append(("filler", filler))
+                    }
+                }
+            }
+        }
+    }
+    $outputs = $outputs.concat($spare)
+    names = $outputs.map(|(n, _)| n)
+    kinds = d.states.map(|s| s.kind).concat(d.mints.map(|m| m.kind)).fold([], |all, k| if all.contains(k) { all } else { all.append(k) })
+    references = kinds.map(|k| {
+        code = find_script(w, k).map_ok(|s| s.code) ?? []
+        holder = { address: wallet("scripts"), value: Ledger.ada(20000000), datum: Err(NoDatum), script: Ok(code) }
+        { ref: { id: Blake2b.hash256("${k}'s script".to_utf8()), index: 0 }, output: holder }
+    })
+    minted = d.mints.fold([], |v, m| {
+        policy = find_script(w, m.kind).map_ok(|s| s.hash) ?? []
+        Ledger.add(v, Ledger.set([], policy, m.name, m.amount))
+    })
+    window = e.window ?? { from: 0, until: 0 }
+    if (d.timed.from or d.timed.until) and e.window.is_err() {
+        return error(e.at, "This transaction needs a time, as in `at 1000 to 1100: ...`.")
+    }
+    signers = Ledger.sorted({ ..Ledger.empty, signers: d.signers }).signers
+    draft = {
+        ..Ledger.empty,
+        inputs: ordered,
+        references,
+        outputs: $outputs.map(|(_, o)| o),
+        mint: minted,
+        from: if d.timed.from { Ok(window.from) } else { Err(Unbounded) },
+        until: if d.timed.until { Ok(window.until) } else { Err(Unbounded) },
+        signers,
+        fee: 200000,
+    }
+    input_index = |ref| ordered.find_first_index(|i| i.ref == ref) ?? 0
+    position = |h| Int.of_u64(match h {
+        Exactly(_) => 0
+        Position(name) => match d.states.find_first(|s| next_name(w, s.input.ref) == name) {
+            Ok(s) => input_index(s.input.ref)
+            Err(_) => names.find_first_index(|n| n == name) ?? 0
+        }
+        Seed(name) => match d.states.find_first(|s| next_name(w, s.input.ref) == name) {
+            Ok(s) => input_index(s.input.ref)
+            Err(_) => input_index(wallet_ref(w, name))
+        }
+        Signer(key) => signers.find_first_index(|k| k == key) ?? 0
+    })
+    fill = |case, hints| case.hints.map(|name| match hints.find_first(|(n, _)| n == name) {
+        Ok((_, Exactly(n))) => n
+        Ok((_, h)) => position(h)
+        Err(_) => Int.zero
+    })
+    plan = |cases, index, hints| match cases.get(index) {
+        Ok(case) => Lower.redeemer(cases, index, fill(case, hints))
+        Err(_) => Data.I(Int.zero)
+    }
+    cases_of = |kind| match find_script(w, kind) {
+        Ok(s) => s
+        Err(_) => {
+            crash "no script"
+        }
+    }
+    spends = d.states.map(|s| (Ledger.Purpose.Spend(s.input.ref), plan(cases_of(s.kind).spends, s.case, s.hints)))
+    mints = kinds.keep_if(|k| d.mints.any(|m| m.kind == k)).map(|k| {
+        s = cases_of(k)
+        own = d.mints.keep_if(|m| m.kind == k).sort_with(|a, b| Ledger.byte_order(a.name, b.name))
+        index = minted.find_first_index(|(p, _)| p == s.hash) ?? 0
+        plans = own.map(|m| if m.amount.is_negative() { Data.I(Int.zero) } else { plan(s.mints, m.case, m.hints) })
+        (Ledger.Purpose.Mint(s.hash), Data.Array([Data.I(Int.of_u64(index))].concat(plans)))
+    })
+    Ok((Ledger.sorted({ ..draft, redeemers: spends.concat(mints) }), names))
+}
+
+next_name : World, Ledger.Ref -> Str
+next_name = |w, ref| "own ${w.live.find_first(|l| l.input.ref == ref).map_ok(|l| l.label) ?? ""}"
+
+run : World, Draft, Ledger.Tx, Syntax.Event -> Play.Played
+run = |w, d, tx, e| {
+    kind_of = |purpose| match purpose {
+        Spend(ref) => d.states.find_first(|s| s.input.ref == ref).map_ok(|s| s.kind) ?? ""
+        Mint(policy) => w.scripts.find_first(|s| s.hash == policy).map_ok(|s| s.kind.name) ?? ""
+        Withdraw(_) => ""
+    }
+    runs = |t| t.redeemers.map(|(purpose, _)| {
+        kind = kind_of(purpose)
+        code = find_script(w, kind).map_ok(|s| s.code) ?? []
+        program = Uplc.from_script(code) ?? Uplc.Error
+        context = Ledger.context(t, purpose)
+        { kind, purpose, code, context, outcome: Cek.run_script(program, context) }
+    })
+    units = |rs| rs.map(|r| { cpu: r.outcome.cost.cpu, mem: r.outcome.cost.mem })
+    fee = Ledger.min_fee(tx, units(runs(tx)))
+    # The first person who gains or gives pays the fee out of their change.
+    payer = d.gains.first().map_ok(|(who, _)| wallet(who)) ?? wallet("")
+    index = tx.outputs.find_last_index(|o| o.address == payer and o.datum.is_err()) ?? 0
+    paid = { ..tx, fee, outputs: tx.outputs.update(index, |o| { ..o, value: Ledger.add(o.value, Ledger.ada(0 - fee.to_i128())) }) ?? tx.outputs }
+    final = runs(paid)
+    { at: e.at, rejected: e.rejected, tx: paid, runs: final, fee, size: Ledger.size(paid, units(final)) }
+}

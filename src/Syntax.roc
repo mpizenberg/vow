@@ -101,6 +101,35 @@ Syntax :: [].{
         Assumes(Str),
     ]
 
+    # A story of transactions, for tests and measurements.
+    Journey : { givens : List({ name : Str, value : Syntax.Literal, at : Syntax.Pos }), events : List(Syntax.Event) }
+
+    Event : {
+        at : Syntax.Pos,
+        # The interval of time in which the transaction is valid.
+        window : Try({ from : U64, until : U64 }, [Anytime]),
+        # The scripts must refuse this transaction.
+        rejected : Bool,
+        uses : List(Syntax.Use),
+    }
+
+    Use : {
+        who : Str,
+        what : [Does(Str), Creates(Str, List(Syntax.Literal))],
+        args : List(Syntax.Literal),
+        on : Try(Str, [NoLabel]),
+        label : Try(Str, [NoLabel]),
+    }
+
+    Literal := [
+        Count(Int),
+        Part(Int, Int),
+        # `3/2 Gold`, or `5 Gold` with a denominator of one.
+        Worth(Int, Int, Str),
+        Called(Str, List(Syntax.Literal)),
+        Many(List(Syntax.Literal)),
+    ]
+
     Exp := [
         Number(Int),
         Name(Str, Syntax.Pos),
