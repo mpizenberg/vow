@@ -86,7 +86,7 @@ Expr := [
     fill = |e, value| match e {
         Free(name) => value(name)
         Context | Lit(_) => e
-        Call(f, args) => Expr.Call(f, args.map(|x| Expr.fill(x, value)))
+        Call(f, args) => Expr.call(f, args.map(|x| Expr.fill(x, value)))
         Item(x, k) => Expr.Item(Expr.fill(x, value), k)
         Rest(x, k) => Expr.Rest(Expr.fill(x, value), k)
         Fst(x) => Expr.Fst(Expr.fill(x, value))
@@ -162,6 +162,20 @@ Expr := [
     data : Data -> Expr
     data = |d| Expr.Lit(Const.CData(d))
 
+    ## A call, or what it gives when that is known already.
+    call : U64, List(Expr) -> Expr
+    call = |f, args| {
+        constants = args.join_map(|x| match x {
+            Lit(c) => [c]
+            _ => []
+        })
+        match (Cek.fold_builtin(f, constants), args) {
+            (Ok(c), _) if constants.len() == args.len() => Expr.Lit(c)
+            (_, [Call(g, [x])]) if undoes.contains((f, g)) => x
+            _ => Expr.Call(f, args)
+        }
+    }
+
     ## Field `k` of a constructor.
     field : Expr, U64 -> Expr
     field = |d, k| Expr.Item(Expr.fields(d), k)
@@ -173,38 +187,19 @@ Expr := [
     tag = |d| Expr.Fst(Expr.Call(Prim.un_constr, [d]))
 
     as_int : Expr -> Expr
-    as_int = |d| match d {
-        Call(f, [x]) if f == Prim.i_data => x
-        Lit(CData(I(n))) => Expr.Lit(Const.CInt(n))
-        _ => Expr.Call(Prim.un_i, [d])
-    }
+    as_int = |d| Expr.call(Prim.un_i, [d])
 
     as_bytes : Expr -> Expr
-    as_bytes = |d| match d {
-        Call(f, [x]) if f == Prim.b_data => x
-        Lit(CData(B(b))) => Expr.Lit(Const.CBytes(b))
-        _ => Expr.Call(Prim.un_b, [d])
-    }
+    as_bytes = |d| Expr.call(Prim.un_b, [d])
 
     from_int : Expr -> Expr
-    from_int = |n| match n {
-        Call(f, [x]) if f == Prim.un_i => x
-        Lit(CInt(k)) => Expr.Lit(Const.CData(Data.I(k)))
-        _ => Expr.Call(Prim.i_data, [n])
-    }
+    from_int = |n| Expr.call(Prim.i_data, [n])
 
     from_bytes : Expr -> Expr
-    from_bytes = |b| match b {
-        Call(f, [x]) if f == Prim.un_b => x
-        Lit(CBytes(k)) => Expr.Lit(Const.CData(Data.B(k)))
-        _ => Expr.Call(Prim.b_data, [b])
-    }
+    from_bytes = |b| Expr.call(Prim.b_data, [b])
 
     as_list : Expr -> Expr
-    as_list = |d| match d {
-        Call(f, [x]) if f == Prim.list_data => x
-        _ => Expr.Call(Prim.un_list, [d])
-    }
+    as_list = |d| Expr.call(Prim.un_list, [d])
 
     as_map : Expr -> Expr
     as_map = |d| Expr.Call(Prim.un_map, [d])
@@ -262,3 +257,7 @@ Expr := [
     empty_list : Expr -> Expr.Formula
     empty_list = |list| Expr.Formula.Check(Expr.Call(Prim.null_list, [list]))
 }
+
+# Conversions that cancel each other.
+undoes : List((U64, U64))
+undoes = [(Prim.un_i, Prim.i_data), (Prim.i_data, Prim.un_i), (Prim.un_b, Prim.b_data), (Prim.b_data, Prim.un_b), (Prim.un_list, Prim.list_data)]

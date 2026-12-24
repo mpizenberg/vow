@@ -29,6 +29,7 @@ context = 18446744073709551615
 Value := [
     Known(Expr),
     Function(U64, Uplc, List((U64, Value))),
+    Delayed(Uplc, List((U64, Value))),
     # A builtin with the arguments it has so far.
     Primitive(U64, List(Expr)),
     # A function that receives itself is a loop. It takes a list to go through and one to follow.
@@ -60,14 +61,20 @@ eval = |term, env, then| match term {
     }
     Lam(x, body) => then(Function(x, body, env))
     App(f, a) => eval(f, env, |g| eval(a, env, |v| apply(g, v, then)))
-    Force(t) => eval(t, env, then)
+    Delay(t) => then(Delayed(t, env))
+    Force(t) => eval(t, env, |v| match v {
+        Delayed(body, inner) => eval(body, inner, then)
+        _ => then(v)
+    })
     Const(c) => then(Known(Expr.Lit(c)))
     Builtin(f) => then(Primitive(f, []))
     Case(on, branches) => eval(on, env, |v| match v {
+        # The checks that gave this unit went well.
+        Known(Lit(CUnit)) => eval(branches.first() ?? Uplc.Error, env, then)
         Known(e) => choose(e, branches, env, then)
         _ => Reject
     })
-    Delay(_) | Constr(_, _) | Error => Reject
+    Constr(_, _) | Error => Reject
 }
 
 apply : Value, Value, (Value -> Tree) -> Tree

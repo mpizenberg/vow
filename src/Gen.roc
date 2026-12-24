@@ -2,69 +2,121 @@
 #
 # Every value is computed at most once on each path, at the point where it is first needed.
 # Lists and pairs are taken apart with `case`, which yields all parts for the price of one step.
+# What several branches compute, or one path computes with different parts, becomes a function when
+# this lowers the fees.
 
 import Const
+import Estimate
 import Expr
+import Graph
 import Int
 import Prim
+import Share
 import Uplc
 
 Gen :: [].{
     script : Expr.Formula -> Uplc
     script = |formula| {
-        start = { known: [{ expr: Expr.Context, name: 0 }], binds: [], next: 1, finish: unit }
-        Uplc.Lam(0, hoist(tidy(emit(start, [formula]))))
+        (bare, goals) = Graph.goals(Graph.empty, formula)
+        (graph, candidates) = Share.templates(bare, goals)
+        using = |templates| {
+            names = learn(graph, Graph.nothing(graph), Context, context)
+            start = { graph, names, functions: [], templates, blocks: [], binds: [], next: context + 1, finish: unit }
+            (term, next) = emit(start, goals)
+            hoist(tidy(term, next))
+        }
+        chosen = candidates.fold({ templates: [], best: using([]) }, |found, t| {
+            templates = found.templates.append(t)
+            best = using(templates)
+            if best.fee < found.best.fee { { templates, best } } else { found }
+        })
+        Uplc.Lam(context, chosen.best.term)
     }
 }
 
+# The variable that holds the script's argument.
+context : U64
+context = 1
+
 Bind : [
     Let(U64, Uplc),
-    Pair(U64, U64, Uplc),
-    Cons(U64, U64, Uplc),
+    # Both parts of a pair, or the first element and the rest of a list.
+    Parts(U64, U64, Uplc),
 ]
 
-# `finish` is what a path does once all its checks have passed.
-State : { known : List({ expr : Expr, name : U64 }), binds : List(Bind), next : U64, finish : Uplc }
+State : {
+    graph : Graph,
+    # The variable that holds each expression, or 0.
+    names : List(U64),
+    # Templates that are functions already, and those that become one where they first save something.
+    functions : List({ template : Share.Template, name : U64 }),
+    templates : List(Share.Template),
+    binds : List(Bind),
+    # Goals that several branches share, as functions that fail or give a unit.
+    blocks : List({ goal : Graph.Goal, name : U64 }),
+    next : U64,
+    # What a path does once all its checks have passed.
+    finish : Uplc,
+}
 
 unit : Uplc
 unit = Uplc.Const(Const.CUnit)
 
-emit : State, List(Expr.Formula) -> Uplc
+learn : Graph, List(U64), Graph.Node, U64 -> List(U64)
+learn = |graph, names, node, name| match Graph.find(graph, node) {
+    Ok(i) => names.set(i, name) ?? names
+    Err(_) => names
+}
+
+demand_of : State, List(Graph.Goal) -> Graph.Demand
+demand_of = |state, goals| Graph.want_goals(state.graph, state.names, Graph.nothing(state.graph), goals)
+
+is_wanted : Graph.Demand, U64 -> Bool
+is_wanted = |demand, i| (demand.get(i) ?? 0) > 0
+
+# Checks everything that is left to do. Also gives the first variable that is still free.
+emit : State, List(Graph.Goal) -> (Uplc, U64)
 emit = |state, todo| match todo {
-    [] => state.finish
-    [All(parts), .. as rest] => emit(state, order(parts.concat(rest)))
-    [Reject, ..] => Uplc.Error
+    [] => (state.finish, state.next)
+    [Reject, ..] => (Uplc.Error, state.next)
+    [goal, .. as rest] if state.blocks.any(|b| b.goal == goal) => {
+        name = state.blocks.find_first(|b| b.goal == goal).map_ok(|b| b.name) ?? 0
+        (then, next) = emit(state, rest)
+        (Uplc.Case(Uplc.Force(Uplc.Var(name)), [then]), next)
+    }
     [Switch(on, branches), .. as rest] => {
-        futures = branches.map(|b| order([b].concat(rest)))
-        prepared = share(state, futures)
-        (after, scrutinee) = need(prepared, on, futures.join())
-        inner = { ..after, binds: [] }
-        wrap(after.binds, Uplc.Case(scrutinee, futures.map(|f| emit(inner, f))))
+        always = shared_checks(branches)
+        if !always.is_empty() {
+            others = branches.map(|b| b.drop_if(|goal| is_among(goal, always)))
+            return emit(state, always.append(Switch(on, others)).concat(rest))
+        }
+        futures = branches.map(|b| Graph.ordered(b.concat(rest)))
+        prepared = define_blocks(define_shared(share({ ..state, binds: [] }, futures), futures), futures)
+        (after, scrutinee) = need(prepared, on, demand_of(prepared, futures.join()))
+        (terms, next) = futures.fold(([], after.next), |(done, free), f| {
+            (one, following) = emit({ ..after, binds: [], next: free }, f)
+            (done.append(one), following)
+        })
+        (wrap(after.binds, Uplc.Case(scrutinee, terms)), next)
     }
     [Each(xs, ys, body), .. as rest] => {
-        prepared = share({ ..state, binds: [] }, [[Expr.Formula.Check(xs), Expr.Formula.Check(ys)]])
-        (one, items) = need(prepared, xs, [Expr.Formula.Check(ys)].concat(rest))
-        (after, plans) = need(one, ys, rest)
+        later = demand_of(state, rest)
+        (one, items) = need({ ..state, binds: [] }, xs, Graph.want(state.graph, state.names, later, ys))
+        (after, plans) = need(one, ys, later)
         name = |k| Uplc.Var(after.next + k)
         again = apply(name(0), [name(0), name(4), name(6)])
-        inner = {
-            known: after.known
-                .append({ expr: Expr.Free("item"), name: after.next + 3 })
-                .append({ expr: Expr.Free("plan"), name: after.next + 5 }),
-            binds: [],
-            next: after.next + 7,
-            finish: again,
-        }
-        step = Uplc.Case(name(2), [lambda([after.next + 5, after.next + 6], emit(inner, [body]))])
-        done = emit({ ..after, binds: [] }, rest)
+        known = learn(after.graph, learn(after.graph, after.names, Free("item"), after.next + 3), Free("plan"), after.next + 5)
+        inner = { ..after, names: known, binds: [], next: after.next + 7, finish: again }
+        (turn, free) = emit(inner, body)
+        step = Uplc.Case(name(2), [lambda([after.next + 5, after.next + 6], turn)])
+        (done, next) = emit({ ..after, binds: [], next: free }, rest)
         loop = lambda([after.next, after.next + 1, after.next + 2], Uplc.Case(name(1), [lambda([after.next + 3, after.next + 4], step), done]))
-        wrap(after.binds, Uplc.App(Uplc.Lam(after.next, apply(name(0), [name(0), items, plans])), loop))
+        (wrap(after.binds, Uplc.App(Uplc.Lam(after.next, apply(name(0), [name(0), items, plans])), loop)), next)
     }
     [Check(e), .. as rest] => {
-        fresh = { ..state, binds: [] }
-        (after, test) = check(fresh, e, rest)
-        inner = { ..after, binds: [] }
-        wrap(after.binds, Uplc.Case(test.on, test.failing.append(emit(inner, rest))))
+        (after, on, failing) = check({ ..state, binds: [] }, e, demand_of(state, rest))
+        (then, next) = emit({ ..after, binds: [] }, rest)
+        (wrap(after.binds, Uplc.Case(on, List.repeat(Uplc.Error, failing).append(then))), next)
     }
 }
 
@@ -74,176 +126,181 @@ apply = |f, args| args.fold(f, |t, arg| Uplc.App(t, arg))
 lambda : List(U64), Uplc -> Uplc
 lambda = |names, body| names.fold_rev(body, |x, t| Uplc.Lam(x, t))
 
-# Unconditional checks come first, so that what they compute is available to every branch.
-order : List(Expr.Formula) -> List(Expr.Formula)
-order = |todo| {
-    flat = todo.join_map(flatten)
-    of_rank = |k| flat.keep_if(|f| k == match f {
-        Switch(_, _) => 1
-        Each(_, _, _) => 2
-        _ => 0
+# The checks that every branch makes.
+shared_checks : List(List(Graph.Goal)) -> List(Graph.Goal)
+shared_checks = |branches| match branches {
+    [first, .. as others] => first.keep_if(|goal| others.all(|o| is_among(goal, o)))
+    [] => []
+}
+
+is_among : Graph.Goal, List(Graph.Goal) -> Bool
+is_among = |goal, list| match goal {
+    Check(e) => list.any(|g| match g {
+        Check(x) => x == e
+        _ => Bool.False
     })
-    of_rank(0.U64).concat(of_rank(1)).concat(of_rank(2))
+    _ => Bool.False
 }
 
-flatten : Expr.Formula -> List(Expr.Formula)
-flatten = |f| match f {
-    All(parts) => parts.join_map(flatten)
-    _ => [f]
-}
-
-# A test as a `case` whose last branch means success.
-check : State, Expr, List(Expr.Formula) -> (State, { on : Uplc, failing : List(Uplc) })
-check = |state, e, rest| match e {
-    Call(f, [x, Lit(CInt(n))]) if f == Prim.eq_int and Int.is_gte(n, Int.zero) and Int.is_lt(n, Int.of(4)) => {
-        (after, on) = need(state, x, rest)
-        (after, { on, failing: List.repeat(Uplc.Error, n.to_u64() ?? 0) })
+# A test as a `case`, and how many failing branches come before the one that means success.
+check : State, U64, Graph.Demand -> (State, Uplc, U64)
+check = |state, e, later| {
+    (tested, failing) = match Graph.node(state.graph, e) {
+        Call(f, [x, n]) if f == Prim.eq_int => match Graph.constant(state.graph, n) {
+            Ok(CInt(k)) if Int.is_gte(k, Int.zero) and Int.is_lt(k, Int.of(4)) => (x, k.to_u64() ?? 0)
+            _ => (e, 1)
+        }
+        Call(f, [x]) if f == Prim.null_list => (x, 1)
+        _ => (e, 1)
     }
-    Call(f, [x]) if f == Prim.null_list => {
-        (after, on) = need(state, x, rest)
-        (after, { on, failing: [Uplc.Error] })
-    }
-    _ => {
-        (after, on) = need(state, e, rest)
-        (after, { on, failing: [Uplc.Error] })
-    }
+    (after, on) = need(state, tested, later)
+    (after, on, failing)
 }
 
 # Computes once, before a switch, what every branch would compute anyway.
-share : State, List(List(Expr.Formula)) -> State
+share : State, List(List(Graph.Goal)) -> State
 share = |state, futures| {
-    start = { ..state, binds: [] }
-    certain = futures.map(|f| f.keep_if(|x| match x {
+    certain = futures.map(|f| demand_of(state, f.keep_if(|goal| match goal {
         Check(_) => Bool.True
         _ => Bool.False
-    }).join_map(formula_exprs))
-    match certain {
-        [first, .. as others] => {
-            all = futures.join()
-            var $state = start
-            for e in first {
-                if others.all(|other| other.any(|x| contains(x, e))) and worth_naming(e) {
-                    (after, _) = need($state, e, all.append(Expr.Formula.Check(e)))
-                    $state = after
-                }
-            }
-            $state
-        }
-        [] => start
-    }
+    })))
+    later = demand_of(state, futures.join())
+    # Parts have smaller numbers, so they come first.
+    state.names.map_with_index(|_, i| i).keep_if(|i| certain.all(|d| is_wanted(d, i)) and worth_naming(state.graph, i)).fold(state, |s, i| {
+        (after, _) = need(s, i, later)
+        after
+    })
 }
 
-# Every distinct expression inside a formula, inner ones first.
-formula_exprs : Expr.Formula -> List(Expr)
-formula_exprs = |f| {
-    collect = |found, e| {
-        if found.contains(e) { found } else { Expr.children(e).fold(found, |acc, x| gather(acc, x)).append(e) }
-    }
-    match f {
-        Check(e) => collect([], e)
-        Switch(e, branches) => branches.fold(collect([], e), |acc, b| formula_exprs(b).fold(acc, gather))
-        All(parts) => parts.fold([], |acc, p| formula_exprs(p).fold(acc, gather))
-        Each(xs, ys, body) => formula_exprs(body).fold(gather(collect([], xs), ys), gather)
-        Reject => []
-    }
-}
-
-gather : List(Expr), Expr -> List(Expr)
-gather = |found, e| if found.contains(e) { found } else { Expr.children(e).fold(found, gather).append(e) }
-
-contains : Expr, Expr -> Bool
-contains = |e, wanted| e == wanted or Expr.children(e).any(|x| contains(x, wanted))
-
-# How many distinct places in the remaining work use an expression.
-uses : List(Expr.Formula), Expr -> U64
-uses = |todo, wanted| {
-    all = todo.fold([], |acc, f| formula_exprs(f).fold(acc, gather))
-    direct = todo.fold(0, |n, f| n + root_uses(f, wanted))
-    all.fold(direct, |n, e| n + Expr.children(e).count_if(|x| x == wanted))
-}
-
-root_uses : Expr.Formula, Expr -> U64
-root_uses = |f, wanted| match f {
-    Check(e) => if e == wanted { 1 } else { 0 }
-    Switch(e, branches) => branches.fold(if e == wanted { 1 } else { 0 }, |n, b| n + root_uses(b, wanted))
-    All(parts) => parts.fold(0, |n, p| n + root_uses(p, wanted))
-    Each(xs, ys, body) => [xs, ys].count_if(|e| e == wanted) + root_uses(body, wanted)
-    Reject => 0
-}
-
-worth_naming : Expr -> Bool
-worth_naming = |e| match e {
+worth_naming : Graph, U64 -> Bool
+worth_naming = |graph, i| match Graph.node(graph, i) {
     Context => Bool.False
-    Lit(CBytes(b)) => b.len() > 3
-    Lit(CData(_)) => Bool.True
-    Lit(_) => Bool.False
+    Lit(_) => match Graph.constant(graph, i) {
+        Ok(CBytes(b)) => b.len() > 3
+        Ok(CData(_)) => Bool.True
+        _ => Bool.False
+    }
     _ => Bool.True
 }
 
-find : State, Expr -> Try(Uplc, [Unknown])
-find = |state, e| match state.known.find_last(|k| k.expr == e) {
-    Ok(k) => Ok(Uplc.Var(k.name))
-    Err(_) => Err(Unknown)
+find : State, U64 -> Try(Uplc, [Unknown])
+find = |state, i| match state.names.get(i) {
+    Ok(name) if name > 0 => Ok(Uplc.Var(name))
+    _ => Err(Unknown)
 }
 
+arguments : Share.Template, U64 -> Try(List(U64), [Different])
+arguments = |template, i| template.matches.find_first(|m| m.id == i).map_ok(|m| m.args).map_err(|_| Different)
+
 # The term for an expression, binding whatever later work can reuse.
-need : State, Expr, List(Expr.Formula) -> (State, Uplc)
-need = |state, e, rest| {
-    match find(state, e) {
+need : State, U64, Graph.Demand -> (State, Uplc)
+need = |state, i, later| {
+    match find(state, i) {
         Ok(v) => return (state, v)
         Err(_) => {}
     }
-    match e {
-        Context => (state, Uplc.Var(0))
-        Free(name) => {
-            crash "nothing provides `${name}`"
+    match state.functions.find_last(|f| arguments(f.template, i).is_ok()) {
+        Ok(f) => {
+            args = arguments(f.template, i) ?? []
+            (after, term) = need_all(state, Uplc.Var(f.name), args, later)
+            return name_if_reused(after, i, if args.is_empty() { Uplc.Force(term) } else { term }, later)
         }
-        Item(list, k) => walk(state, list, k, rest)
-        Rest(list, k) => {
-            if k == 0 {
-                need(state, list, rest)
-            } else {
-                (from, start) = nearest(state, list, k)
-                (after, base) = need(state, start, rest)
-                name_if_reused(after, e, drop(k - from, base), rest)
-            }
-        }
-        Fst(p) | Snd(p) => {
-            (after, pair) = need(state, p, rest)
-            bound = {
-                ..after,
-                known: after.known
-                    .append({ expr: Expr.Fst(p), name: after.next })
-                    .append({ expr: Expr.Snd(p), name: after.next + 1 }),
-                binds: after.binds.append(Pair(after.next, after.next + 1, pair)),
-                next: after.next + 2,
-            }
-            (bound, Uplc.Var(if e == Expr.Fst(p) { after.next } else { after.next + 1 }))
-        }
-        Lit(c) => name_if_reused(state, e, Uplc.Const(c), rest)
-        Call(f, args) => {
-            var $state = state
-            var $term = forced(f)
-            var $i = 0
-            for arg in args {
-                # Later arguments of the same call are work still to be done.
-                siblings = args.drop_first($i + 1).map(|x| Expr.Formula.Check(x))
-                (after, t) = need($state, arg, siblings.concat(rest))
-                $state = after
-                $term = Uplc.App($term, t)
-                $i = $i + 1
-            }
-            name_if_reused($state, e, $term, rest)
-        }
+        Err(_) => {}
+    }
+    match state.templates.find_first(|t| arguments(t, i).is_ok() and t.matches.any(|m| m.id != i and is_wanted(later, m.id))) {
+        Ok(t) => need(define(state, t), i, later)
+        Err(_) => need_inline(state, i, later)
     }
 }
 
-name_if_reused : State, Expr, Uplc, List(Expr.Formula) -> (State, Uplc)
-name_if_reused = |state, e, term, rest| {
-    if worth_naming(e) and uses(rest, e) > 0 {
+need_inline : State, U64, Graph.Demand -> (State, Uplc)
+need_inline = |state, i, later| match Graph.node(state.graph, i) {
+    Context => (state, Uplc.Var(context))
+    Free(name) => {
+        crash "nothing provides `${name}`"
+    }
+    Lit(_) => name_if_reused(state, i, Uplc.Const(Graph.constant(state.graph, i) ?? Const.CUnit), later)
+    Item(list, k) => walk(state, list, k, later)
+    Rest(list, k) => {
+        (from, start) = nearest(state, list, k)
+        (after, base) = need(state, start, later)
+        name_if_reused(after, i, drop(k - from, base), later)
+    }
+    Fst(p) => take_apart(state, p, Bool.True, later)
+    Snd(p) => take_apart(state, p, Bool.False, later)
+    Call(f, args) => {
+        (after, term) = need_all(state, forced(f), args, later)
+        name_if_reused(after, i, term, later)
+    }
+}
+
+take_apart : State, U64, Bool, Graph.Demand -> (State, Uplc)
+take_apart = |state, pair, first, later| {
+    (after, term) = need(state, pair, later)
+    names = learn(after.graph, learn(after.graph, after.names, Fst(pair), after.next), Snd(pair), after.next + 1)
+    bound = { ..after, names, binds: after.binds.append(Parts(after.next, after.next + 1, term)), next: after.next + 2 }
+    (bound, Uplc.Var(if first { after.next } else { after.next + 1 }))
+}
+
+# A function applied to arguments.
+need_all : State, Uplc, List(U64), Graph.Demand -> (State, Uplc)
+need_all = |state, function, args, later| {
+    var $state = state
+    var $term = function
+    var $i = 0
+    for arg in args {
+        # Later arguments of the same call are work still to be done.
+        demand = args.drop_first($i + 1).fold(later, |d, x| Graph.want($state.graph, $state.names, d, x))
+        (after, t) = need($state, arg, demand)
+        $state = after
+        $term = Uplc.App($term, t)
+        $i = $i + 1
+    }
+    ($state, $term)
+}
+
+# Defines before a switch the functions that several of its branches use.
+define_shared : State, List(List(Graph.Goal)) -> State
+define_shared = |state, futures| {
+    demands = futures.map(|f| demand_of(state, f))
+    state.templates.fold(state, |s, t| {
+        wanted = |d| t.matches.any(|m| is_wanted(d, m.id) and find(s, m.id).is_err())
+        if demands.count_if(wanted) > 1 { define(s, t) } else { s }
+    })
+}
+
+# The same for goals that need branches of their own.
+define_blocks : State, List(List(Graph.Goal)) -> State
+define_blocks = |state, futures| futures.join().fold(state, |s, goal| match goal {
+    Switch(_, _) if s.blocks.all(|b| b.goal != goal) and futures.count_if(|f| f.contains(goal)) > 1 => {
+        (body, next) = emit({ ..s, binds: [], next: s.next + 1, finish: unit }, [goal])
+        { ..s, blocks: s.blocks.append({ goal, name: s.next }), binds: s.binds.append(Let(s.next, Uplc.Delay(body))), next }
+    }
+    _ => s
+})
+
+define : State, Share.Template -> State
+define = |state, template| {
+    n = template.holes.len()
+    params = template.holes.map_with_index(|_, k| state.next + 1 + k)
+    outside = { ..state, templates: state.templates.drop_if(|t| t.id == template.id) }
+    known = List.map2(template.holes, params, |h, name| (h, name)).fold(state.names, |names, (h, name)| names.set(h, name) ?? names)
+    (after, term) = need_inline({ ..outside, names: known, binds: [], next: state.next + 1 + n }, template.id, Graph.nothing(state.graph))
+    body = wrap(after.binds, term)
+    {
+        ..outside,
+        functions: outside.functions.append({ template, name: state.next }),
+        binds: outside.binds.append(Let(state.next, if n == 0 { Uplc.Delay(body) } else { lambda(params, body) })),
+        next: after.next,
+    }
+}
+
+name_if_reused : State, U64, Uplc, Graph.Demand -> (State, Uplc)
+name_if_reused = |state, i, term, later| {
+    if worth_naming(state.graph, i) and is_wanted(later, i) {
         bound = {
             ..state,
-            known: state.known.append({ expr: e, name: state.next }),
+            names: state.names.set(i, state.next) ?? state.names,
             binds: state.binds.append(Let(state.next, term)),
             next: state.next + 1,
         }
@@ -274,13 +331,13 @@ drop = |k, list| {
 }
 
 # The longest prefix of `list` already dropped, at most `k` elements.
-nearest : State, Expr, U64 -> (U64, Expr)
+nearest : State, U64, U64 -> (U64, U64)
 nearest = |state, list, k| {
     var $j = k
     while $j > 0 {
-        tail = Expr.Rest(list, $j)
-        if state.known.any(|x| x.expr == tail) {
-            return ($j, tail)
+        match Graph.find(state.graph, Rest(list, $j)) {
+            Ok(i) if find(state, i).is_ok() => return ($j, i)
+            _ => {}
         }
         $j = $j - 1
     }
@@ -288,15 +345,14 @@ nearest = |state, list, k| {
 }
 
 # Walks down a list to element `k`, stopping at every element that later work needs.
-walk : State, Expr, U64, List(Expr.Formula) -> (State, Uplc)
-walk = |state, list, k, rest| {
+walk : State, U64, U64, Graph.Demand -> (State, Uplc)
+walk = |state, list, k, later| {
     (from, start) = nearest(state, list, k)
-    (after, base) = need(state, start, rest)
-    wanted = rest.fold([], |acc, f| formula_exprs(f).fold(acc, |found, x| match x {
-        Item(l, i) if l == list and i >= from and i < k => found.append(i)
-        _ => found
-    }))
-    stops = |i| i == k or wanted.contains(i)
+    (after, base) = need(state, start, later)
+    stops = |j| j == k or match Graph.find(state.graph, Item(list, j)) {
+        Ok(i) => is_wanted(later, i)
+        Err(_) => Bool.False
+    }
     var $state = after
     var $list = base
     var $at = from
@@ -313,10 +369,8 @@ walk = |state, list, k, rest| {
         tail = head + 1
         $state = {
             ..$state,
-            known: $state.known
-                .append({ expr: Expr.Item(list, $next), name: head })
-                .append({ expr: Expr.Rest(list, $next + 1), name: tail }),
-            binds: $state.binds.append(Cons(head, tail, drop($next - $at, $list))),
+            names: learn($state.graph, learn($state.graph, $state.names, Item(list, $next), head), Rest(list, $next + 1), tail),
+            binds: $state.binds.append(Parts(head, tail, drop($next - $at, $list))),
             next: tail + 1,
         }
         if $next == k {
@@ -333,48 +387,111 @@ wrap = |binds, body| {
     for bind in binds.iter_rev() {
         $t = match bind {
             Let(x, value) => Uplc.App(Uplc.Lam(x, $t), value)
-            Pair(x, y, value) => Uplc.Case(value, [Uplc.Lam(x, Uplc.Lam(y, $t))])
-            Cons(x, y, value) => Uplc.Case(value, [Uplc.Lam(x, Uplc.Lam(y, $t))])
+            Parts(x, y, value) => Uplc.Case(value, [Uplc.Lam(x, Uplc.Lam(y, $t))])
         }
     }
     $t
 }
 
-# Undoes names that turned out to be used at most once.
-tidy : Uplc -> Uplc
-tidy = |term| match term {
-    App(Lam(x, body), value) => {
-        inner = tidy(body)
-        match occurrences(inner, x) {
-            0 => inner
-            1 => replace(inner, x, tidy(value))
-            _ => Uplc.App(Uplc.Lam(x, inner), tidy(value))
-        }
-    }
-    App(f, a) => Uplc.App(tidy(f), tidy(a))
-    Lam(x, body) => Uplc.Lam(x, tidy(body))
-    Case(on, branches) => Uplc.Case(tidy(on), branches.map(tidy))
-    _ => term
+# Undoes names that turned out to be used at most once. The variables are all smaller than `next`.
+tidy : Uplc, U64 -> Uplc
+tidy = |term, next| {
+    unused = { uses: List.repeat(0, next), depths: List.repeat(0, next), values: List.repeat(Err(Kept), next) }
+    (kept, usage) = count(unused, 0, term)
+    inline(kept, usage.values)
 }
 
-# Binds once each long constant that the script repeats. A name costs three steps, and a byte costs
-# as much as two.
-hoist : Uplc -> Uplc
-hoist = |term| {
-    var $term = term
-    var $name = 1000000.U64
-    for (c, n) in constants(term, []) {
-        bytes = match c {
-            CBytes(b) => b.len()
-            CData(d) => d.to_cbor().len()
-            _ => 0
+# For each variable: how often it is used, inside how many functions it is bound, and its value if
+# that should take its place.
+Usage : { uses : List(U64), depths : List(U64), values : List(Try(Uplc, [Kept])) }
+
+# Drops what is never used, and finds what is used once.
+count : Usage, U64, Uplc -> (Uplc, Usage)
+count = |usage, depth, term| match term {
+    Var(x) => {
+        # A function may run several times, so what it uses from outside counts twice.
+        more = if depth > (usage.depths.get(x) ?? 0) { 2 } else { 1 }
+        (term, { ..usage, uses: usage.uses.update(x, |n| n + more) ?? usage.uses })
+    }
+    App(Lam(x, body), value) => {
+        (rest, after) = count({ ..usage, depths: usage.depths.set(x, depth) ?? usage.depths }, depth, body)
+        uses = after.uses.get(x) ?? 0
+        if uses == 0 {
+            return (rest, after)
         }
-        if n > 1 and (n - 1) * bytes > 4 {
-            $term = Uplc.App(Uplc.Lam($name, name_constant($term, c, $name)), Uplc.Const(c))
-            $name = $name + 1
+        (kept, last) = count(after, depth + depth_of(value), value)
+        if uses == 1 and parameters(value) < 2 {
+            (rest, { ..last, values: last.values.set(x, Ok(kept)) ?? last.values })
+        } else {
+            (Uplc.App(Uplc.Lam(x, rest), kept), last)
         }
     }
-    $term
+    App(f, a) => {
+        (function, after) = count(usage, depth, f)
+        (arg, last) = count(after, depth, a)
+        (Uplc.App(function, arg), last)
+    }
+    Lam(x, body) => {
+        (rest, after) = count({ ..usage, depths: usage.depths.set(x, depth) ?? usage.depths }, depth, body)
+        (Uplc.Lam(x, rest), after)
+    }
+    Delay(body) => {
+        (rest, after) = count(usage, depth, body)
+        (Uplc.Delay(rest), after)
+    }
+    Force(body) => {
+        (rest, after) = count(usage, depth, body)
+        (Uplc.Force(rest), after)
+    }
+    Case(on, branches) => {
+        (scrutinee, after) = count(usage, depth, on)
+        (terms, last) = branches.fold(([], after), |(done, acc), b| {
+            (one, following) = count(acc, depth, b)
+            (done.append(one), following)
+        })
+        (Uplc.Case(scrutinee, terms), last)
+    }
+    Const(_) | Builtin(_) | Error | Constr(_, _) => (term, usage)
+}
+
+depth_of : Uplc -> U64
+depth_of = |value| match value {
+    Lam(_, _) | Delay(_) => 1
+    _ => 0
+}
+
+parameters : Uplc -> U64
+parameters = |term| match term {
+    Lam(_, body) => 1 + parameters(body)
+    _ => 0
+}
+
+inline : Uplc, List(Try(Uplc, [Kept])) -> Uplc
+inline = |term, values| match term {
+    Var(x) => match values.get(x) {
+        Ok(Ok(value)) => inline(value, values)
+        _ => term
+    }
+    Lam(x, body) => Uplc.Lam(x, inline(body, values))
+    Delay(body) => Uplc.Delay(inline(body, values))
+    Force(body) => match inline(body, values) {
+        Delay(now) => now
+        other => Uplc.Force(other)
+    }
+    App(f, a) => Uplc.App(inline(f, values), inline(a, values))
+    Case(on, branches) => Uplc.Case(inline(on, values), branches.map(|b| inline(b, values)))
+    Const(_) | Builtin(_) | Error | Constr(_, _) => term
+}
+
+# Binds once each constant that the script repeats, if this lowers the fees.
+hoist : Uplc -> { term : Uplc, fee : U64 }
+hoist = |term| {
+    hoisted = constants(term, []).fold({ term, name: 1000000.U64 }, |found, (c, n)| if Estimate.gains_name(c, n) {
+        { term: Uplc.App(Uplc.Lam(found.name, name_constant(found.term, c, found.name)), Uplc.Const(c)), name: found.name + 1 }
+    } else {
+        found
+    }).term
+    { term: hoisted, fee: Estimate.fee(hoisted) }
 }
 
 constants : Uplc, List((Const, U64)) -> List((Const, U64))
@@ -400,26 +517,4 @@ name_constant = |term, c, name| match term {
     Case(on, branches) => Uplc.Case(name_constant(on, c, name), branches.map(|b| name_constant(b, c, name)))
     Constr(tag, args) => Uplc.Constr(tag, args.map(|a| name_constant(a, c, name)))
     Var(_) | Builtin(_) | Error => term
-}
-
-occurrences : Uplc, U64 -> U64
-occurrences = |term, x| match term {
-    Var(y) => if x == y { 1 } else { 0 }
-    Lam(_, body) | Delay(body) | Force(body) => occurrences(body, x)
-    App(f, a) => occurrences(f, x) + occurrences(a, x)
-    Case(on, branches) => branches.fold(occurrences(on, x), |n, b| n + occurrences(b, x))
-    Constr(_, args) => args.fold(0, |n, a| n + occurrences(a, x))
-    Const(_) | Builtin(_) | Error => 0
-}
-
-replace : Uplc, U64, Uplc -> Uplc
-replace = |term, x, value| match term {
-    Var(y) => if x == y { value } else { term }
-    Lam(y, body) => Uplc.Lam(y, replace(body, x, value))
-    Delay(body) => Uplc.Delay(replace(body, x, value))
-    Force(body) => Uplc.Force(replace(body, x, value))
-    App(f, a) => Uplc.App(replace(f, x, value), replace(a, x, value))
-    Case(on, branches) => Uplc.Case(replace(on, x, value), branches.map(|b| replace(b, x, value)))
-    Constr(tag, args) => Uplc.Constr(tag, args.map(|a| replace(a, x, value)))
-    Const(_) | Builtin(_) | Error => term
 }

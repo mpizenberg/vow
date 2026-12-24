@@ -426,26 +426,33 @@ quantities = |kind, param_reads, rule| {
 
 fact : Quantities, Model.Fact, U64 -> Expr.Formula
 fact = |q, f, i| {
-    compare = |build, p| {
-        a = build(p)
-        b = build((q.through_finals)(p))
-        cost = |x| Expr.exprs(x).fold(0, |n, e| n + size(e))
-        if cost(a) < cost(b) { a } else { b }
-    }
+    # Ways to compare the parts of `p` that have opposite signs. The sign of a net change is unknown,
+    # so its terms can go on either side.
     sides = |p| {
-        positive = { terms: p.terms.keep_if(|t| !t.factor.is_negative()) }
-        negative = Poly.negate({ terms: p.terms.keep_if(|t| t.factor.is_negative()) })
-        (Lower.arrange(positive, q.read), Lower.arrange(negative, q.read))
+        signed = |x| {
+            positive = { terms: x.terms.keep_if(|t| !t.factor.is_negative()) }
+            (positive, Poly.minus(positive, x))
+        }
+        moved = Poly.vars(p).keep_if(|v| v.starts_with(Rule.net(""))).map(|v| {
+            with_net = { terms: p.terms.keep_if(|t| t.vars.contains(v)) }
+            (Poly.minus(p, with_net), (q.through_finals)(Poly.negate(with_net)))
+        })
+        [signed((q.through_finals)(p)), signed(p)].concat(moved)
     }
+    shortest = |options| {
+        cost = |x| Expr.exprs(x).fold(0, |n, e| n + size(e))
+        options.fold(Expr.Formula.Reject, |best, x| match best {
+            Reject => x
+            _ => if cost(x) < cost(best) { x } else { best }
+        })
+    }
+    arranged = |p| Lower.arrange(p, q.read)
     match f {
-        AtLeastZero(p) => compare(|x| {
-            (more, less) = sides(x)
-            Expr.at_most(less, more)
-        }, p)
-        IsZero(p) => compare(|x| {
-            (a, b) = sides(x)
-            Expr.same_int(a, b)
-        }, p)
+        AtLeastZero(p) => shortest(sides(p).join_map(|(more, less)| {
+            strict = Poly.minus(less, Poly.of(1))
+            [Expr.at_most(arranged(less), arranged(more))].concat(if strict.terms.len() < less.terms.len() { [Expr.less(arranged(strict), arranged(more))] } else { [] })
+        }))
+        IsZero(p) => shortest(sides(p).map(|(a, b)| Expr.same_int(arranged(a), arranged(b))))
         SameData(a, b) => Expr.same_data(a, b)
         Approved(a) => approved(a, "sign:${i.to_str()}")
     }
@@ -492,7 +499,7 @@ spending = |kind, param_reads, rule| {
         amount = if c.amount == Poly.named(Rule.net(c.asset.key)) {
             lookup(c.asset, Expr.as_value(Expr.field(next_output, 1)))
         } else {
-            Expr.add(lookup(c.asset, own_value), Lower.arrange(c.amount, q.read))
+            Lower.arrange(Poly.plus(Poly.named("held"), c.amount), |name| if name == "held" { lookup(c.asset, own_value) } else { (q.read)(name) })
         }
         Expr.Call(Prim.insert_coin, [c.asset.policy, c.asset.name, amount, v])
     })
@@ -520,13 +527,13 @@ spending = |kind, param_reads, rule| {
         Ok(claim) => {
             returned = rule.changes.find_first(|c| c.asset.key == claim).map_ok(|c| c.amount) ?? Poly.zero
             held = if Poly.is_zero(returned) { claims_in(own_value) } else { Expr.add(claims_in(own_value), Lower.arrange(returned, q.read)) }
-            Expr.same_int(minted_claims, Expr.subtract(Expr.int(0), held))
+            burnt(minted_claims, held)
         }
         Err(_) => Expr.Formula.All([])
     }
     # So would seals.
     unsealed = match kind.seal {
-        Ok(seal) => [Expr.same_int(lookup(seal, Expr.as_value(tx(4))), Expr.int(0 - Model.whole_supply))]
+        Ok(seal) => [burnt(lookup(seal, Expr.as_value(tx(4))), Expr.int(Model.whole_supply))]
         Err(_) => []
     }
     next = match rule.next {
@@ -541,11 +548,14 @@ spending = |kind, param_reads, rule| {
         Ends(Ok(address)) => Expr.Formula.All([everything_to(address), forgotten].concat(unsealed))
         Ends(Err(_)) => Expr.Formula.All([forgotten].concat(unsealed))
         # The whole supply disappears, so no claim remains.
-        Closes(_) => Expr.Formula.All([Expr.same_int(minted_claims, Expr.int(0 - Model.whole_supply))].concat(unsealed))
+        Closes(_) => Expr.Formula.All([burnt(minted_claims, Expr.int(Model.whole_supply))].concat(unsealed))
         Appears(_) => Expr.Formula.Reject
     }
     Expr.Formula.All(rule.facts.map_with_index(|f, i| fact(q, f, i)).concat(paid).append(next))
 }
+
+burnt : Expr, Expr -> Expr.Formula
+burnt = |minted, amount| Expr.same_int(Expr.add(minted, amount), Expr.int(0))
 
 # The whole output of a state that takes the place of this one.
 turned : Model.Kind, Quantities, Expr, Model.Creation -> Expr
