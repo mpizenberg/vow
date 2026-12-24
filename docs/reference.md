@@ -1,0 +1,163 @@
+# The Vow language
+
+A protocol says what exists, who may do what, and what must stay true. The compiler makes the
+scripts. This page is the whole language: six concepts and the few words that refine them.
+
+```
+protocol Vault(asset: Asset)
+
+state Pool holds asset
+claim Share of Pool
+
+open(n) by anyone
+  caller -> new pool : n asset
+  pool -> caller : n Share
+
+deposit(n) by anyone
+  caller -> pool : n asset
+  pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
+
+redeem(s) by anyone
+  caller -> pool : s Share
+  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
+
+promise fair: never lowers pool.asset / Share.supply
+promise exit: anyone can redeem(s) when s * pool.asset >= Share.supply
+```
+
+## One moment
+
+Everything in a transaction happens at once, so there is no order and no "then".
+
+| Written | Means |
+| --- | --- |
+| `pool.asset` | the amount before the transaction |
+| `total sellA.n` | the sum over all uses of an action in this transaction |
+| `final pool.asset` | the amount after the transaction |
+| `total loan.debt` | the sum over all states that belong to the same one |
+
+Any number of people can act on the same state in one transaction. What they do adds up, and the
+script checks the sum.
+
+## State
+
+`state Loan(borrower: Owner, debt: Int) of Pool holds pledge, staked by borrower, where debt >= 0`
+
+A state has fields and holds assets, always exactly. The parts after the fields are optional:
+
+- `of Pool`: only actions on this `Pool` create and end the state.
+- `staked by borrower`: who decides on the delegation and votes of its ada. Default: nobody.
+- `where`: conditions that are true whenever the state exists. They are checked where an action could
+  break them, and known everywhere else.
+
+An action refers to a state by its name in lower case: `loan.pledge`, `loan.debt`. Inside an action
+on `loan`, `debt` is enough.
+
+## Claim
+
+`claim Share of Pool`
+
+A token that the state issues and takes back, in any quantity. It is created when it flows out of the
+state and destroyed when it flows back. `Share.supply` is how much is out. Whoever returns a claim
+owned it, so `by anyone` is often enough.
+
+A state without a claim proves nothing about who made it: anyone can lock assets in it, as with an
+order or an escrow. The compiler refuses promises that would rely on its origin.
+
+## Action
+
+`exercise(n) by anyone, before until`
+
+- **Who:** `by anyone`, `by owner`, `by 2 of [a, b, c]`, `by 2 of owners`. An `Owner` is a key or a
+  script, a `Party` is an address that also says where to pay, and a `Key` can only sign.
+- **When:** `before t`, `after t`. The transaction's validity must lie entirely on that side.
+- **Parameters:** `n` is a whole number. Others have a type: `until: Time`. `t in menu` picks an
+  element of a list.
+- `alone`: nobody else uses the state in this transaction.
+
+The lines below an action are flows, changes and requirements:
+
+| Line | Effect |
+| --- | --- |
+| `caller -> pool : n asset` | a flow |
+| `pool becomes pool(lent: lent + n)` | new fields. Those not mentioned stay |
+| `listed becomes written(writer, ...)` | the state turns into another kind |
+| `loan ends as Repaid` | the state disappears, with a name for how |
+| `require n <= limit` | a condition |
+| `let x = ...` | a name. At the top level it can take parameters |
+| `given q: Quote from oracle` | a fact |
+
+## Flow
+
+`from -> to : amount`
+
+Value moves between the caller, a state and a named person. One end is the caller or a state. The
+amount is `n asset`, a `Money` such as `t.premium`, or `rest` for all that a state has left.
+`new pool(...)` creates a state.
+
+- Payments to a person go to their address, marked with the state that pays, so the same payment never
+  counts twice for Vow. Another contract could still count it as its own.
+- Every flow is at least 1, and a division must say who gains the remainder: `rounding for pool`.
+- Payments are "at least": anyone can pay more than they owe, never less.
+- Amounts of ada include the deposit that the ledger asks of every output.
+
+## Fact
+
+`given quote: Quote from oracle`
+
+What the holder of a token publishes, read without spending it. `oracle` is the token's `Asset`, and
+`Quote` a declared type such as `type Quote(price: Ratio, at: Time)`. A fact says who stated
+something, not that it is true.
+
+There is no current time. `time since quote.at` is counted against whoever submits the transaction:
+it is the longest possible where a long time is a burden, and the shortest where it is a right.
+
+## Promise
+
+A promise is proved for every mix of simultaneous actions, or the compiler shows where it fails.
+
+| Form | Meaning |
+| --- | --- |
+| `keeps pool.asset >= locked` | true from creation on |
+| `never lowers pool.asset / Share.supply` | no transaction lowers it. A state that ends counts as lowering |
+| `only settle lowers x` | the same, except for some actions |
+| `only a, b move x` | nothing else changes `x` |
+| `anyone can redeem(n) when n <= Share.supply` | the action needs no other approval, fact or condition |
+| `never exercise with lapse` | no transaction, and no moment, allows both |
+| `assumes "..."` | stated for readers, not checked |
+
+## Types
+
+`Int`, `Time` and `Duration` (milliseconds), `Fraction` (0 to 1), `Ratio`, `Asset`, `Money` (an amount
+of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Bytes`,
+`List<T, max 8>`, and your own: `type Terms(premium: Money, until: Time)`.
+
+`ada` is an asset. `n * price` is a `Money`. Numbers have no size limit, but nothing below zero can be
+stored or moved.
+
+## Journeys
+
+A `.journey` file next to a protocol tells a story, one transaction a line. It tests the scripts,
+measures them, and gives the attacks something to attack.
+
+```
+given asset = Coin
+
+alice open(1_000) as pool
+at 100 to 200: bob deposit(500) on pool, carol redeem(10) on pool
+rejected: dan redeem(5_000) on pool
+alice creates order(alice, Gold, 3/2 Usd, 9000) holding 100 Gold as order
+carol repay() on pool with loan given Quote(300, 50_000)
+```
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `vow check F` | proves the promises |
+| `vow rules F` | shows what each script checks, for any mix of actions |
+| `vow play F J` | runs a journey and shows what each transaction costs |
+| `vow counterexample F P` | gives a transaction that breaks promise `P` |
+| `vow build F J` | gives the scripts, what their redeemers hold, and the status of every promise |
+| `vow versus F J B` | compares with an Aiken blueprint |
+| `vow attack F J B` | alters every transaction of a journey, and compares the verdicts |

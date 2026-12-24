@@ -73,9 +73,108 @@ tokens also identify the state, so it needs no other authentication token.
 A transaction pays for every byte of each script it references. Splitting by state means that
 exercising an option does not pay for the code that sells one.
 
+## Payments ask for "at least"
+
+*Rejected: exact amounts.*
+
+Two uses of an action by different people may add change to the same output, and a payment often
+carries the ada deposit. Asking for at least the amount costs the same and never blocks an honest
+transaction.
+
+## Rounding protects one side only
+
+*Rejected: requiring the exact rounded amount.*
+
+`rounding for pool` compiles to one inequality without any division: the pool gets at least what is
+due. The caller may give more than needed. Exactness would need both inequalities, and would only
+stop people from being generous. Fractions therefore cannot be stored in a whole field: the action
+takes the number as a parameter and states the inequality.
+
+## Numbers chosen by whoever builds the transaction are never trusted
+
+Fields of new states, amounts read in outputs and published facts are treated as possibly negative.
+Each gets an explicit check, unless another check of the same rule implies it. The prover finds which
+checks are implied, and drops them. Dropping the others would let a negative amount pass as a flow in
+the other direction.
+
+## Finding states is not part of the language
+
+*Rejected: `found by`, with one beacon token per attribute.*
+
+Beacons cost a minting script and about 60 bytes in every transaction, forever, to save an indexer a
+filter. Datums are readable, so any indexer can filter states by their fields. The Fallen Icarus
+protocols use beacons and ours do not, which is a real difference: our swaps can't be found by a
+plain query for a token.
+
+## Members share a script with the state they belong to
+
+*Rejected: a second script for members, or proving membership from a chain of transactions.*
+
+A loan `of` a pool must be genuine, because repaying it changes what the pool says it has lent. The
+pool is created with a second supply of tokens, its seals, and each member holds one. A member can't
+end alone, and the pool can't end while a seal is missing. One script serves both, since actions
+that use a loan and its pool would pay for two scripts otherwise. The loan's own part of the script is
+short: it checks that the pool's part runs and looks after it.
+
+`total loan.debt` can appear in invariants because of this. No script can add up all loans, so an
+action that could break the total is an error when compiling, not a check at run time.
+
+## Conditions about time are kept only if they stay true
+
+`where time since since >= 0` can be known later without checking it again, because time only
+increases. The compiler refuses conditions such as `time since since <= 100`, which would silently
+stop holding.
+
+## A small prover for polynomials, not a SAT solver
+
+*Rejected: rocsat, Z3 and bit-vectors.*
+
+Every fact about a protocol is a polynomial over integers that is zero or more. A proof removes one
+quantity at a time, using a known inequality multiplied by a factor known to be positive. This
+handles products, share prices and rounding at any size of integer, and a proof is checked by
+expanding polynomials: about 40 lines. Bit-vectors can't state "any size", and a 64-bit multiplier
+already defeats SAT solvers. Our promises have almost no case analysis, which is what SAT is for, so
+Luke Boswell's rocsat fork was studied and not used.
+
+When no proof is found, numbers are searched within the bounds that the facts give. Trying a few
+numbers before proving also refutes most false goals at once, and made checking up to five times
+faster. The numbers become a transaction that the compiled scripts accept, which any other evaluator
+can replay. A failure without numbers means "not proved", and says so.
+
+## Every compiled script is compared with its formula
+
+*Rejected: trusting the code generator, or testing alone.*
+
+Scripts have no loop except over minted tokens, so running the final bytes on an unknown transaction
+gives a finite tree. Each accepting path must rest on the same conditions as one way to satisfy the
+formula, and may read only what these conditions read. This runs on every compilation and is why
+the optimizer can be aggressive. It doesn't cover the step from the source to the formula, which
+journeys, attacks and the independent Aiken versions test.
+
+## Shared code is found by trying it
+
+*Rejected: equality saturation, and hand-written rules on when to share.*
+
+Expressions are numbered, so equal ones are the same one. Any two that differ in up to three places
+suggest a function. Each suggestion is compiled, and stays if the estimated fee of the most expensive
+path goes down. This took the launchpad's script from 1855 to 1304 bytes. Without it, Vow lost to
+Aiken on four protocols of ten. Equality saturation finds cheaper equivalent expressions, but our
+losses came from repeated code and not from poor arithmetic. A handful of rewrites in the
+compiler covered the rest.
+
+## The policy of a claim stays in the state's script
+
+*Deferred: a separate policy whose hash is in the state's datum.*
+
+Measured: 340 to 424 bytes less per action, about 2% of the fee. It adds a second script to every
+protocol, and an Aiken version could do the same.
+
 ## Base tools
 
 - **Roc 0.1.0, built with `--specialize=no`**, because of the open miscompilation roc#13911.
+  Development and release builds of the compiler must give the same scripts.
+- **roc-star 0.11.0** for random tests. Its first runs found a crash on huge CBOR lengths and
+  conditions that parameters decide.
 - **Costs are judged by `amaru-uplc`**, the evaluator of the Amaru node, with the chain's own cost
   parameters. Rejected: Aiken 1.1.21, which predates protocol version 11 and prices some builtins
   wrongly; and the official Plutus evaluator, whose built-in prices differ from mainnet for four

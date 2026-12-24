@@ -49,8 +49,12 @@ main! = |args| {
                 (Err(e), _) | (_, Err(e)) => Err(e)
             }
         }
-        # The redeemers that each script takes.
-        ["layout", file, story] => played!(file, story, [], layout)?
+        # The scripts, with the parameters that a journey gives.
+        ["build", file, story] => {
+            source = read!(file)?
+            journey_text = read!(story)?
+            build(source, journey_text).map_err(|e| (file.display(), e))
+        }
         # Every altered transaction must get the same verdict from both versions.
         ["attack", file, story, blueprint] => {
             text = read!(blueprint)?
@@ -67,7 +71,7 @@ main! = |args| {
         ["runs", file, story] => played!(file, story, [], runs)?
         ["verdicts", file, story] => played!(file, story, [], verdicts)?
         _ => {
-            Stderr.line!("usage: vow check PROTOCOL | vow play PROTOCOL JOURNEY") ? |_| Exit(2)
+            Stderr.line!("Usage: vow check PROTOCOL, vow play PROTOCOL JOURNEY, vow build PROTOCOL JOURNEY. docs/reference.md lists all commands.") ? |_| Exit(2)
             return Err(Exit(2))
         }
     }
@@ -145,18 +149,90 @@ counterexample = |source, promise| {
     }
 }
 
+build : Str, Str -> Try(Str, Syntax.Error)
+build = |source, journey_text| {
+    syntax = Parser.parse(source)?
+    checked = Tighten.checked(Elab.protocol(syntax)?)?
+    params = Play.params(syntax, Parser.journey(journey_text)?)?
+    manifest(syntax, checked, Lower.scripts(checked, params)?)
+}
+
 rules : Str -> Try(Str, Syntax.Error)
 rules = |source| {
     checked = Tighten.checked(Elab.protocol(Parser.parse(source)?)?)?
     Ok(checked.spends.concat(checked.creates).map(show_rule)->Str.join_with("\n\n"))
 }
 
-# Scripts with the redeemers they take.
-layout : List(Data), List(Lower.Script), List(Play.Played) -> Str
-layout = |_, scripts, _| scripts.map(|s| {
-    cases = |list| list.map(|c| "  ${c.rule.name}: [${c.hints->Str.join_with(", ")}]\n")->Str.join_with("")
-    "${s.kind.name} ${Hex.encode(s.hash)}\n${cases(s.spends)}${if s.mints.is_empty() { "" } else { " mint\n${cases(s.mints)}" }}"
-})->Str.join_with("\n")
+# Everything a transaction builder needs, and what is known about the protocol.
+manifest : Syntax.Protocol, Tighten.Checked, List(Lower.Script) -> Try(Str, Syntax.Error)
+manifest = |syntax, checked, scripts| {
+    judged = Promise.judge(syntax, checked)?
+    text = |t| "\"${t.replace_each("\\", "\\\\").replace_each("\"", "\\\"")}\""
+    object = |fields| "{ ${fields.map(|(k, v)| "${text(k)}: ${v}")->Str.join_with(", ")} }"
+    # States that belong to another one share its script.
+    codes = scripts.fold([], |all, s| if all.any(|t| t.hash == s.hash) { all } else { all.append(s) })
+    cases = |list| list_of(list.map_with_index(|c, i| object([
+        ("action", text(c.rule.name)),
+        ("tag", if list.len() == 1 { "null" } else { i.to_str() }),
+        ("redeemer", list_of(c.hints.map(|h| text(hint_meaning(h))), 0)),
+    ])), 8)
+    script = |s| object([
+        ("states", list_of(scripts.keep_if(|t| t.hash == s.hash).map(|t| text(t.kind.name)), 0)),
+        ("hash", text(Hex.encode(s.hash))),
+        ("code", text(Hex.encode(s.code))),
+        ("spend", cases(s.spends)),
+        ("mint", cases(s.mints)),
+    ])
+    promise = |v| object(match v.verdict {
+        Proved => [("name", text(v.name)), ("status", text("proved"))]
+        Assumed(why) => [("name", text(v.name)), ("status", text("assumed")), ("because", text(why))]
+        Broken(place, _, _) => [("name", text(v.name)), ("status", text("not proved")), ("breaks", text(place))]
+    })
+    Ok(
+        \\{
+        \\  "protocol": ${text(syntax.name)},
+        \\  "plutus": "V3, protocol version 11",
+        \\  "scripts": ${list_of(codes.map(script), 4)},
+        \\  "promises": ${list_of(judged.map(promise), 4)},
+        \\  "assumptions": ${list_of(assumptions(syntax, checked).map(text), 4)}
+        \\}
+    )
+}
+
+list_of : List(Str), U64 -> Str
+list_of = |items, indent| {
+    line = "\n${Str.repeat(" ", indent)}"
+    if indent == 0 or items.is_empty() { "[${items->Str.join_with(", ")}]" } else { "[${line}${items->Str.join_with(",${line}")}\n${Str.repeat(" ", indent - 2)}]" }
+}
+
+# What no script of the protocol can check.
+assumptions : Syntax.Protocol, Tighten.Checked -> List(Str)
+assumptions = |syntax, checked| {
+    pays = checked.spends.any(|r| !r.payments.is_empty())
+    facts = syntax.actions.join_map(|a| a.body.join_map(|s| match s.what {
+        Given(name, _, from) => ["`${a.name}` believes what the holder of `${from.show()}` publishes as `${name}`"]
+        _ => []
+    }))
+    shared = if pays { ["Another contract in the same transaction may count a payment of this protocol as its own"] } else { [] }
+    shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(facts)
+}
+
+hint_meaning : Str -> Str
+hint_meaning = |hint| match hint.split_on(":") {
+    ["own"] => "input of the state, and output that continues it"
+    ["side"] => "input of the other state that ends"
+    ["whole"] => "input of the state it belongs to"
+    ["turn"] => "redeemer of the state it belongs to"
+    ["seed"] => "input that names the new state"
+    ["new"] => "output of the new state"
+    ["sign", _] => "signature, or withdrawal of the script that approves"
+    ["sign", _, "who", _] => "member of the group"
+    ["sign", _, _] => "signature of the member"
+    ["pay", k] => "output of payment ${k}"
+    ["ref", name] => "reference input that states `${name}`"
+    ["arg", name, _] => "value of `${name}`"
+    _ => "value of `${hint}`"
+}
 
 show_rule : Rule.Rule -> Str
 show_rule = |r| {
