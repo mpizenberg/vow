@@ -254,7 +254,7 @@ vow = |c| {
         "never" => {
             if peek(skip(c)) == "lowers" {
                 (e, end) = exp(skip(skip(c)))?
-                return finish((NeverLowers(e), end))
+                return finish((OnlyLower([], e), end))
             }
             (a, c1) = name_token(skip(c), "an action")?
             (_, c2) = word(c1, "with")?
@@ -263,10 +263,12 @@ vow = |c| {
         }
         "only" => {
             (names, c1) = separated(skip(c), |x| name_token(x, "an action"))?
-            moves = if peek(c1) == "moves" { "moves" } else { "move" }
-            (_, c2) = word(c1, moves)?
-            (e, end) = exp(c2)?
-            finish((OnlyBy(names, e), end))
+            (e, end) = exp(skip(c1))?
+            match peek(c1) {
+                "lower" | "lowers" => finish((OnlyLower(names, e), end))
+                "move" | "moves" => finish((OnlyMove(names, e), end))
+                _ => fail(c1, "I expected `lower` or `move` here.")
+            }
         }
         _ => {
             (who, c1) = exp(c)?

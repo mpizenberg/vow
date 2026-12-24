@@ -99,7 +99,15 @@ Rule :: [].{
     ## builds the transaction chooses them.
     unsure : Rule.Rule -> List(Str)
     unsure = |r| {
-        chosen = r.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("arg:"))).map(|x| x.name)
+        # The datum of an existing state was checked when it was made.
+        new = match r.next {
+            Appears(_) => Bool.True
+            _ => Bool.False
+        }
+        chosen = r.reads.keep_if(|x| match x.expr {
+            Call(f, [slot]) if f == Prim.un_i => Expr.free(slot).any(|n| n.starts_with("arg:") or (new and n.ends_with(".slots")))
+            _ => Bool.False
+        }).map(|x| x.name)
         r.hints.concat(chosen).concat(shown(r))
     }
 

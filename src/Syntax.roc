@@ -89,14 +89,15 @@ Syntax :: [].{
     Vow : [
         # `keeps E`: every transaction satisfies E, which may mention `final` values.
         Keeps(Syntax.Exp),
-        # `never lowers E`: every transaction leaves the ratio E at least as high.
-        NeverLowers(Syntax.Exp),
+        # `never lowers E` and `only a, b lower E`: every other action leaves the ratio E at least
+        # as high. A state that ends lowers it to nothing.
+        OnlyLower(List(Str), Syntax.Exp),
         # `W can action(args) when E`: the action needs nothing but W's approval and E.
         Can(Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp)),
         # `never a with b`: no transaction, and no moment, allows both.
         NeverBoth(Str, Str),
         # `only a, b move E`: no other action changes E.
-        OnlyBy(List(Str), Syntax.Exp),
+        OnlyMove(List(Str), Syntax.Exp),
         # `assumes "..."`: stated for readers, not checked.
         Assumes(Str),
     ]

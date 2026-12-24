@@ -25,8 +25,8 @@ Promise :: [].{
     judge = |source, protocol| source.promises.map_try(|p| {
         verdict = match p.claim {
             Assumes(text) => Assumed(text)
-            NeverLowers(e) => steps(source, protocol, e, p.at, |before, after| Model.Fact.AtLeastZero(Ratio.excess(after, before)))?
-            OnlyBy(names, e) => steps_of(source, protocol, e, p.at, |r| !r.actions.any(|a| names.contains(a)), |before, after| Model.Fact.IsZero(Ratio.excess(after, before)))?
+            OnlyLower(names, e) => steps(source, protocol, names, e, p.at, |before, after| Model.Fact.AtLeastZero(Ratio.excess(after, before)))?
+            OnlyMove(names, e) => steps(source, protocol, names, e, p.at, |before, after| Model.Fact.IsZero(Ratio.excess(after, before)))?
             Keeps(e) => keeps(source, protocol, e, p.at)?
             NeverBoth(a, b) => never_both(protocol, a, b, p.at)?
             Can(who, name, args, conditions) => can(source, protocol, who, name, args, conditions, p.at)?
@@ -100,15 +100,13 @@ ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, k
     _ => error(Syntax.Exp.pos(e), "I expected an amount, and `${Syntax.Exp.show(e)}` is not one.")
 }
 
-steps : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
-steps = |source, protocol, e, at, goal| steps_of(source, protocol, e, at, |_| Bool.True, goal)
-
-steps_of : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos, (Rule.Rule -> Bool), (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
-steps_of = |source, protocol, e, at, concerns, goal| {
+# Every rule meets a goal about an amount, unless one of the named actions is part of it.
+steps : Syntax.Protocol, Model.Protocol, List(Str), Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
+steps = |source, protocol, excepted, e, at, goal| {
     kind = subject(protocol, e, at)?
     before = ratio_of(source, protocol, kind, e)?
-    rules = Tighten.spending(protocol, kind)?
-    Ok(first_broken(rules.keep_if(concerns).map(|r| {
+    rules = Tighten.spending(protocol, kind)?.drop_if(|r| r.actions.any(|a| excepted.contains(a)))
+    Ok(first_broken(rules.map(|r| {
         after = Ratio.map(before, |p| ending(kind, r, p))
         settle(r.name, Tighten.known(protocol, kind, r), [goal(before, after)])
     })))

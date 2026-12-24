@@ -553,8 +553,13 @@ born = |scene, c, number, value, e| {
         Computed(_, p) => Poly.evaluate(p, timely(number, e, Bool.True)).map_ok(|n| Data.I(n))
     }) ? |_| broken
     holds = moved(scene, c.kind, c.holds, number, e)?
-    identity = if c.claim.is_ok() { [Data.B(scene.next_id)] } else { [] }
-    reserve = if c.claim.is_ok() { Ledger.token(script.hash, scene.next_id, Model.whole_supply) } else { [] }
+    # A state that stays of the same kind keeps its identity and the claims it holds.
+    old_id = match scene.live {
+        Ok(l) if l.kind == c.kind => datum_slots(l.input.output).first()
+        _ => Err(ListWasEmpty)
+    }
+    identity = if c.claim.is_ok() { [old_id ?? Data.B(scene.next_id)] } else { [] }
+    reserve = if c.claim.is_ok() and old_id.is_err() { Ledger.token(script.hash, scene.next_id, Model.whole_supply) } else { [] }
     bare = {
         address: { pay: Ledger.Cred.Script(script.hash), stake: stake_at(scene, c.stake) },
         value: Ledger.add(Ledger.add(value, holds.value), reserve),

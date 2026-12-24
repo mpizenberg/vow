@@ -208,7 +208,8 @@ script = |protocol, params, done, kind| {
             # The staking part of the address holds a credential.
             address = Expr.Item(if minting { made } else { own_output }, 0)
             Expr.field(Expr.field(Expr.field(address, 1), 0), 0)
-        } else if name == "next.id" {
+        } else if name.ends_with(".id") {
+            # A state that takes the place of this one.
             Expr.as_bytes(Expr.Item(next_slots, 0))
         } else if name.starts_with("arg:") {
             match shown(r, name) {
@@ -410,7 +411,11 @@ spending = |kind, param_reads, rule| {
     minted_claims = claims_in(Expr.as_value(tx(4)))
     # Claims that were never issued would let their owner forge a state, so they end with it.
     forgotten = match kind.claim {
-        Ok(_) => Expr.same_int(minted_claims, Expr.subtract(Expr.int(0), claims_in(own_value)))
+        Ok(claim) => {
+            returned = rule.changes.find_first(|c| c.asset.key == claim).map_ok(|c| c.amount) ?? Poly.zero
+            held = if Poly.is_zero(returned) { claims_in(own_value) } else { Expr.add(claims_in(own_value), Lower.arrange(returned, q.read)) }
+            Expr.same_int(minted_claims, Expr.subtract(Expr.int(0), held))
+        }
         Err(_) => Expr.Formula.All([])
     }
     next = match rule.next {
@@ -439,7 +444,7 @@ turned = |kind, q, value, c| {
         Computed(_, p) => Expr.from_int(Lower.arrange(p, q.read))
     })
     same_kind = c.kind == kind.name
-    identity = if c.claim.is_err() { [] } else if same_kind { [Expr.Item(Expr.Free("${Model.variable(kind.name)}.slots"), 0)] } else { [Expr.from_bytes(Expr.Free("next.id"))] }
+    identity = if c.claim.is_err() { [] } else if same_kind { [Expr.Item(Expr.Free("${Model.variable(kind.name)}.slots"), 0)] } else { [Expr.from_bytes(Expr.Free("${Model.variable(c.kind)}.id"))] }
     address = if same_kind and c.stake == kind.stake {
         Expr.Item(own_output, 0)
     } else if same_kind {
@@ -450,7 +455,7 @@ turned = |kind, q, value, c| {
         value
     } else {
         kept = c.holds.fold(Poly.of(Model.whole_supply), |n, m| if m.into { Poly.plus(n, m.amount.num) } else { Poly.minus(n, m.amount.num) })
-        Expr.Call(Prim.insert_coin, [Expr.Free("hash:${c.kind}"), Expr.Free("next.id"), Lower.arrange(kept, q.read), value])
+        Expr.Call(Prim.insert_coin, [Expr.Free("hash:${c.kind}"), Expr.Free("${Model.variable(c.kind)}.id"), Lower.arrange(kept, q.read), value])
     }
     datum = inline(Expr.Call(Prim.list_data, [Expr.list_of(identity.concat(slots))]))
     Expr.constr(0, [address, Expr.Call(Prim.value_data, [held]), datum, no_script])

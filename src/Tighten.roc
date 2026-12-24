@@ -16,7 +16,7 @@ Tighten :: [].{
         amounts = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| {
             d.moves.map(|m| m.amount.den).concat(d.payments.map(|p| p.amount.den))
         })
-        stored = kind.holds.map(|h| Rule.quantity(kind, h.asset)).concat(kind.claim.map_ok(|c| ["${c}.supply"]) ?? [])
+        stored = kind.holds.map(|h| Rule.quantity(kind, h.asset)).concat(kind.reads.map(|x| x.name))
         divisors = amounts.join_map(Poly.vars).keep_if(|v| stored.contains(v))
         unique(kind.invariants.concat(divisors.map(|v| Model.Fact.AtLeastZero(at_least_one(v)))).concat(typed(kind.fields, "${Model.variable(kind.name)}.")))
     }
@@ -148,7 +148,11 @@ lean = |protocol, kind, r| {
             $r = others
         }
     }
-    $r
+    positive = |p| Rule.unsure(r).any(|h| p == Poly.named(h) and $r.facts.contains(Model.Fact.AtLeastZero(at_least_one(h))))
+    { ..$r, facts: $r.facts.drop_if(|f| match f {
+        AtLeastZero(p) => positive(p)
+        _ => Bool.False
+    }) }
 }
 
 # An approval is never implied by numbers.
