@@ -4,7 +4,7 @@ state Offer(lender: Party, borrower: Owner, principal: Money, interest: Fraction
   holds principal, staked by lender
 
 state Loan(borrower: Owner, lender: Party, asset: Asset, due: Int, pledge: Asset, deadline: Time, release: Time)
-  holds pledge, staked by borrower
+  holds pledge, staked by borrower, where Bond.supply == 1
 
 claim Bond of Loan
 

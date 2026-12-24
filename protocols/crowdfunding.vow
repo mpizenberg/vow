@@ -1,7 +1,7 @@
 protocol Crowdfunding(money: Asset)
 
 state Campaign(owner: Party, goal: Int, until: Time)
-  holds money, staked by owner, where campaign.money >= Pledge.supply
+  holds money, staked by owner, where campaign.money == Pledge.supply, Pledge.supply >= 1
 claim Pledge of Campaign
 
 open(n, goal, until: Time, owner: Party) by anyone
@@ -22,7 +22,7 @@ refund(n) by anyone, after until
   caller -> campaign : n Pledge
   campaign -> caller : n money
 
-promise backed: keeps campaign.money >= Pledge.supply
+promise backed: keeps campaign.money == Pledge.supply
 promise refundable: anyone can refund(n) when Pledge.supply < goal
 promise delivered: anyone can withdraw when Pledge.supply >= goal
 promise exclusive: never withdraw with refund

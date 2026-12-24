@@ -43,7 +43,13 @@ redeem(n) by anyone, after due
   caller -> issue : n Note
   issue -> caller : n + n * coupon money, rounding for issue
 
+close by issuer
+  require Note.supply == 0
+  issue -> caller : rest
+  issue ends as Closed
+
 promise fixed: only offer, lend, refund, reclaim, redeem move Note.supply
 promise refundable: anyone can refund(n) when Note.supply < target, funded == 0, issue.money >= Note.supply
 promise reclaimable: anyone can reclaim(n) when funded == 0, issue.money >= Note.supply
+promise closable: issue.issuer can close when Note.supply == 0
 promise exclusive: never refund with draw
