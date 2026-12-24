@@ -154,6 +154,18 @@ Poly := { terms : List({ vars : List(Str), factor : Int }) }.{
         }
     }
 
+    ## Divides by the numbers and the natural quantities that all terms share. If the result is
+    ## not negative, neither is the original.
+    simplest : Poly, (Str -> Bool) -> Poly
+    simplest = |p, natural| {
+        small = Poly.reduced(p)
+        shared = Poly.vars(small).find_first(|v| natural(v) and small.terms.all(|t| t.vars.contains(v)))
+        match shared {
+            Err(_) => small
+            Ok(v) => Poly.simplest(Poly.divide(small, Poly.named(v)) ?? small, natural)
+        }
+    }
+
     evaluate : Poly, (Str -> Try(Int, err)) -> Try(Int, err)
     evaluate = |a, lookup| a.terms.fold_try(Int.zero, |sum, t| {
         product = t.vars.fold_try(t.factor, |acc, v| {

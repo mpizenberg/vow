@@ -13,7 +13,7 @@ Elab :: [].{
     protocol : Syntax.Protocol -> Try(Model.Protocol, Syntax.Error)
     protocol = |source| {
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
-        base = { source, names: params.names, kind: Err(NoState), action: "", caller: "caller", partners: [] }
+        base = { source, names: params.names, kind: Err(NoState), caller: "caller" }
         kinds = source.states.map_try(|s| kind(base, s))?
         deals = source.actions.map_try(|a| deal(base, kinds, a))?
         Ok({ name: source.name, params: source.params, param_reads: params.reads, kinds, deals })
@@ -22,6 +22,32 @@ Elab :: [].{
     ## The values a list of fields takes when read from consecutive slots.
     read_fields : Syntax.Protocol, List(Syntax.Param), (U64 -> Expr), Str -> Try(List((Str, Model.Val)), Syntax.Error)
     read_fields = |source, fields, slot, prefix| decode_all(source, fields, slot, prefix).map_ok(|d| d.names)
+
+    ## The kind of state that a promise talks about: the first one it names, by itself or by its
+    ## claim.
+    subject : Model.Protocol, Syntax.Exp -> Try(Model.Kind, [NoSubject])
+    subject = |p, e| {
+        named = Syntax.Exp.names(e)
+        p.kinds.find_first(|k| named.any(|n| n == Model.variable(k.name) or Ok(n) == k.claim)).map_err(|_| NoSubject)
+    }
+
+    ## The meaning of an expression in a promise about a kind of state. `given` names the
+    ## parameters of an action.
+    in_promise : Syntax.Protocol, Model.Protocol, Str, List((Str, Str)), Syntax.Exp -> Try(Model.Val, Syntax.Error)
+    in_promise = |source, p, kind_name, given, e| {
+        params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
+        states = p.kinds.map(|k| (Model.variable(k.name), Model.Val.StateOf(k.name)))
+        own = match p.kinds.find_first(|k| k.name == kind_name) {
+            Ok(k) => decode_all(source, k.fields, |i| own_slot(k.name, k.claim, i), "${Model.variable(k.name)}.")?.names
+            Err(_) => []
+        }
+        arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
+        eval({ source, names: arguments.concat(own).concat(states).concat(params.names), kind: Ok(kind_name), caller: "caller" }, e)
+    }
+
+    ## A party approves through the credential of its address.
+    approval_by_party : Expr -> Model.Approval
+    approval_by_party = |address| Model.Approval.Credential(Expr.field(address, 0))
 
     ## The slots that store a value.
     slots_of : Model.Val -> List(Slot)
@@ -34,10 +60,8 @@ Scope : {
     source : Syntax.Protocol,
     names : List((Str, Model.Val)),
     kind : Try(Str, [NoState]),
-    action : Str,
     # How the source calls the person who submits the transaction.
     caller : Str,
-    partners : List(Str),
 }
 
 error : Syntax.Pos, Str -> Try(_, Syntax.Error)
@@ -110,15 +134,17 @@ encode = |v| match v {
     Truth(_) | StateOf(_) => []
 }
 
+# Field `i` of a state. With a claim, the first slot is the identity that names its tokens.
+own_slot : Str, Try(Str, [NoClaim]), U64 -> Expr
+own_slot = |kind_name, claim, i| Expr.Item(Expr.Free("${Model.variable(kind_name)}.slots"), if claim.is_ok() { i + 1 } else { i })
+
 # ---- states ----
 
 kind : Scope, Syntax.State -> Try(Model.Kind, Syntax.Error)
 kind = |base, s| {
     own = Model.variable(s.name)
     claim = base.source.claims.find_first(|c| c.of == s.name).map_ok(|c| c.name).map_err(|_| NoClaim)
-    # A state with a claim starts with the identity that names the claim's token.
-    offset = if claim.is_ok() { 1 } else { 0 }
-    d = decode_all(base.source, s.fields, |k| Expr.Item(Expr.Free("${own}.slots"), k + offset), "${own}.")?
+    d = decode_all(base.source, s.fields, |k| own_slot(s.name, claim, k), "${own}.")?
     scope = { ..base, names: d.names.concat(base.names) }
     holds = s.holds.map_try(|e| {
         label = match e {
@@ -153,7 +179,7 @@ kind = |base, s| {
         invariants: [],
         reads: d.reads.concat(amounts).concat(supply),
     }
-    inside = { ..scope, kind: Ok(s.name), names: [(own, Model.Val.StateOf(s.name))].concat(scope.names), partners: holds.map(|h| h.label) }
+    inside = { ..scope, kind: Ok(s.name), names: [(own, Model.Val.StateOf(s.name))].concat(scope.names) }
     invariants = s.invariants.map_try(|e| condition(inside, e))?.join()
     Ok({ ..known, invariants })
 }
@@ -326,7 +352,7 @@ approval = |scope, e| match e {
         Ok(Model.Approval.OutOf(n, parts))
     }
     _ => match eval(scope, e)? {
-        Party(address) => Ok(Model.Approval.Credential(Expr.field(address, 0)))
+        Party(address) => Ok(Elab.approval_by_party(address))
         Owner(credential) => Ok(Model.Approval.Credential(credential))
         Key(hash) => Ok(Model.Approval.Signature(hash))
         _ => error(Syntax.Exp.pos(e), "`${Syntax.Exp.show(e)}` can't approve anything. It should be a Party, an Owner or a Key.")
@@ -397,9 +423,7 @@ deal = |base, kinds, a| {
     own = kinds.find_first(|k| Ok(k.name) == state)
     own_fields = match own {
         Ok(k) => {
-            offset = if k.claim.is_ok() { 1 } else { 0 }
-            own_var = Model.variable(k.name)
-            decode_all(base.source, k.fields, |i| Expr.Item(Expr.Free("${own_var}.slots"), i + offset), "${own_var}.")?.names
+            decode_all(base.source, k.fields, |i| own_slot(k.name, k.claim, i), "${Model.variable(k.name)}.")?.names
         }
         Err(_) => []
     }
@@ -408,7 +432,6 @@ deal = |base, kinds, a| {
     params = a.params.map(|p| (p.name, Model.Val.Num(Ratio.named(param_name(p.name)))))
     outer = {
         ..base,
-        action: a.name,
         kind: state.map_err(|_| NoState),
         names: params.concat(own_fields).concat(state_names).concat(base.names),
         caller: match a.by {

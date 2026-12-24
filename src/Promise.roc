@@ -1,0 +1,280 @@
+# Checks every promise of a protocol against the rules its scripts enforce.
+#
+# The rules bound net changes, so a proof covers any number of actions in one transaction.
+
+import Elab
+import Int
+import Model
+import Poly
+import Proof
+import Ratio
+import Rule
+import Syntax
+import Tighten
+
+Promise :: [].{
+    Verdict : [
+        Proved,
+        # Stated by the source, for readers.
+        Assumed(Str),
+        # The rule that breaks the promise, with numbers that show it if some were found.
+        Broken(Str, List((Str, Int))),
+    ]
+
+    judge : Syntax.Protocol, Model.Protocol -> Try(List({ name : Str, verdict : Promise.Verdict }), Syntax.Error)
+    judge = |source, protocol| source.promises.map_try(|p| {
+        verdict = match p.claim {
+            Assumes(text) => Assumed(text)
+            NeverLowers(e) => steps(source, protocol, e, p.at, |before, after| Model.Fact.AtLeastZero(Ratio.excess(after, before)))?
+            OnlyBy(names, e) => steps_of(source, protocol, e, p.at, |r| !r.actions.any(|a| names.contains(a)), |before, after| Model.Fact.IsZero(Ratio.excess(after, before)))?
+            Keeps(e) => keeps(source, protocol, e, p.at)?
+            NeverBoth(a, b) => never_both(protocol, a, b, p.at)?
+            Can(who, name, args, conditions) => can(source, protocol, who, name, args, conditions, p.at)?
+        }
+        Ok({ name: p.name, verdict })
+    })
+}
+
+error : Syntax.Pos, Str -> Try(_, Syntax.Error)
+error = |at, message| Err({ at, message })
+
+subject : Model.Protocol, Syntax.Exp, Syntax.Pos -> Try(Model.Kind, Syntax.Error)
+subject = |protocol, e, at| match Elab.subject(protocol, e) {
+    Ok(k) => Ok(k)
+    Err(_) => error(at, "This promise should name a state or a claim, as in `pool.asset`.")
+}
+
+# ---- verdicts ----
+
+settle : Str, List(Poly), List(Model.Fact) -> Promise.Verdict
+settle = |place, hypotheses, goals| match goals.find_first(|g| !Tighten.follows(hypotheses, g)) {
+    Err(_) => Proved
+    Ok(g) => Broken(place, example(hypotheses, Tighten.hypotheses([g])))
+}
+
+first_broken : List(Promise.Verdict) -> Promise.Verdict
+first_broken = |all| all.find_first(|v| match v {
+    Broken(_, _) => Bool.True
+    _ => Bool.False
+}) ?? Proved
+
+# Small numbers that satisfy every hypothesis and break a goal.
+example : List(Poly), List(Poly) -> List((Str, Int))
+example = |hypotheses, goals| {
+    names = hypotheses.concat(goals).join_map(Poly.vars).fold([], |all, v| if all.contains(v) { all } else { all.append(v) })
+    choices = [0, 1, 2, 3, 5, 10, 100]
+    var $seed = 1.U64
+    var $tries = 0.U64
+    while $tries < 20000 {
+        var $values = []
+        for v in names {
+            # A linear congruential generator is random enough to vary the numbers.
+            $seed = ($seed * 1103515245 + 12345) % 2147483648
+            $values = $values.append((v, Int.of(choices.get(($seed // 65536) % choices.len()) ?? 0)))
+        }
+        found = $values
+        value = |p| Poly.evaluate(p, |v| found.find_first(|(n, _)| n == v).map_ok(|(_, n)| n)) ?? Int.zero
+        if hypotheses.all(|h| !value(h).is_negative()) and goals.any(|g| value(g).is_negative()) {
+            return found
+        }
+        $tries = $tries + 1
+    }
+    []
+}
+
+# ---- promises about every transaction ----
+
+# How a rule leaves the quantities of a state. A state that ends holds nothing.
+ending : Model.Kind, Rule.Rule, Poly -> Poly
+ending = |kind, r, p| {
+    gone = match r.next {
+        Ends(_) => kind.holds.map(|h| { name: Rule.quantity(kind, h.asset), value: Poly.zero })
+        _ => []
+    }
+    Rule.finals(kind, r).drop_if(|x| gone.any(|g| g.name == x.name)).concat(gone).fold(p, |acc, x| Poly.substitute(acc, x.name, x.value))
+}
+
+ratio_of : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp -> Try(Ratio, Syntax.Error)
+ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, kind.name, [], e)? {
+    Num(r) => Ok(r)
+    _ => error(Syntax.Exp.pos(e), "I expected an amount, and `${Syntax.Exp.show(e)}` is not one.")
+}
+
+steps : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos, (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
+steps = |source, protocol, e, at, goal| steps_of(source, protocol, e, at, |_| Bool.True, goal)
+
+steps_of : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos, (Rule.Rule -> Bool), (Ratio, Ratio -> Model.Fact) -> Try(Promise.Verdict, Syntax.Error)
+steps_of = |source, protocol, e, at, concerns, goal| {
+    kind = subject(protocol, e, at)?
+    before = ratio_of(source, protocol, kind, e)?
+    rules = Tighten.spending(protocol, kind)?
+    Ok(first_broken(rules.keep_if(concerns).map(|r| {
+        after = Ratio.map(before, |p| ending(kind, r, p))
+        settle(r.name, Tighten.known(protocol, kind, r), [goal(before, after)])
+    })))
+}
+
+# True of every new state, and still true after every step that keeps the state.
+keeps : Syntax.Protocol, Model.Protocol, Syntax.Exp, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+keeps = |source, protocol, e, at| {
+    kind = subject(protocol, e, at)?
+    facts = match Elab.in_promise(source, protocol, kind.name, [], e)? {
+        Truth(fs) => fs
+        _ => return error(at, "`keeps` needs a condition, such as `pool.asset >= Share.supply`.")
+    }
+    if kind.claim.is_err() {
+        return error(at, "Nothing checks a new `${kind.name}`, because it has no claim. A promise about it can't start being true.")
+    }
+    new = Tighten.creating(protocol, kind)?.map(|r| settle(r.name, Tighten.known(protocol, { ..kind, invariants: [] }, r), facts))
+    old = Tighten.spending(protocol, kind)?.keep_if(|r| match r.next {
+        Stays => Bool.True
+        _ => Bool.False
+    }).map(|r| {
+        hypotheses = Tighten.known(protocol, kind, r).concat(Tighten.hypotheses(facts))
+        settle(r.name, hypotheses, facts.map(|f| Model.Fact.map(f, |p| ending(kind, r, p))))
+    })
+    Ok(first_broken(new.concat(old)))
+}
+
+never_both : Model.Protocol, Str, Str, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+never_both = |protocol, a, b, at| {
+    rules_with = |name| {
+        deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
+        kind = protocol.kinds.find_first(|k| Ok(k.name) == deal.state) ? |_| { at, message: "`${name}` doesn't act on a state." }
+        rules = Tighten.spending(protocol, kind)?
+        Ok({ kind, rules: rules.keep_if(|r| r.actions.contains(name)) })
+    }
+    x = rules_with(a)?
+    y = rules_with(b)?
+    Ok(first_broken(x.rules.join_map(|r| y.rules.map(|s| {
+        hypotheses = Tighten.known(protocol, x.kind, r).concat(Tighten.known(protocol, y.kind, s))
+        if r.name == s.name {
+            Broken(r.name, [])
+        } else {
+            settle("${r.name}, ${s.name}", hypotheses, [Model.Fact.AtLeastZero(Poly.of(-1))])
+        }
+    }))))
+}
+
+# ---- promises that someone can act ----
+
+# A person who uses one action alone, with amounts rounded as the source says, meets every check
+# of the script. What is left to them is their own approval and the action's own time window.
+can : Syntax.Protocol, Model.Protocol, Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp), Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+can = |source, protocol, who, name, args, conditions, at| {
+    deal = protocol.deals.find_first(|d| d.action == name) ? |_| { at, message: "There is no action `${name}`." }
+    kind = protocol.kinds.find_first(|k| Ok(k.name) == deal.state) ? |_| { at, message: "`${name}` doesn't act on a state." }
+    if args.len() != deal.params.len() {
+        return error(at, "`${name}` takes ${deal.params.len().to_str()} arguments.")
+    }
+    given = List.map2(args, deal.params, |x, p| (Syntax.Exp.show(x), p))
+    stated = conditions.map_try(|c| match Elab.in_promise(source, protocol, kind.name, given, c)? {
+        Truth(fs) => Ok(fs)
+        _ => error(Syntax.Exp.pos(c), "I expected a condition, and `${Syntax.Exp.show(c)}` is not one.")
+    })?.join()
+    asked = deal.facts.join_map(|f| match f {
+        Approved(x) => [x]
+        _ => []
+    })
+    allowed = if Syntax.Exp.show(who) == "anyone" {
+        []
+    } else {
+        match Elab.in_promise(source, protocol, kind.name, given, who)? {
+            Party(address) => [Elab.approval_by_party(address)]
+            Owner(cred) => [Model.Approval.Credential(cred)]
+            Key(hash) => [Model.Approval.Signature(hash)]
+            _ => return error(at, "`${Syntax.Exp.show(who)}` is not someone who can act.")
+        }
+    }
+    if asked.any(|x| !allowed.contains(x)) {
+        return Ok(Broken("${name} also needs someone else's approval", []))
+    }
+    # The exact amounts a wallet computes for one use.
+    used = amounts(deal)
+    positive = deal.params.map(|p| Poly.minus(Poly.named(p), Poly.of(1)))
+    supply = kind.claim.map_ok(|c| Poly.named("${c}.supply")) ?? Poly.zero
+    returned = used.nets.find_first(|n| Ok(n.key) == kind.claim).map_ok(|n| n.amount) ?? Poly.zero
+    rules = Tighten.spending(protocol, kind)?.keep_if(|r| r.actions.contains(name))
+    verdicts = rules.map(|r| {
+        # Nobody can return more claims than exist. Returning all of them is a rule of its own.
+        left = Poly.minus(supply, returned)
+        claims = match r.next {
+            _ if returned.is_zero() => []
+            Closes(_) => [left, Poly.negate(left)]
+            _ => [Poly.minus(left, Poly.of(1))]
+        }
+        concrete = |p| used.paid.fold(used.nets.fold(p, |acc, n| {
+            Poly.substitute(acc, Rule.net(n.key), n.amount)
+        }), |acc, q| Poly.substitute(acc, q.name, q.amount))
+        after = Rule.finals(kind, r).map(|x| {
+            whole = used.nets.find_first(|n| kind.holds.any(|h| h.asset.key == n.key and Rule.quantity(kind, h.asset) == x.name))
+            change = whole.map_ok(|n| n.amount) ?? (if Ok(x.name) == kind.claim.map_ok(|c| "${c}.supply") { Poly.negate(returned) } else { Poly.zero })
+            { name: x.name, value: Poly.plus(Poly.named(x.name), change) }
+        })
+        settled = |p| concrete(after.fold(p, |acc, x| Poly.substitute(acc, "final ${x.name}", x.value)))
+        known = Tighten.known(protocol, kind, { ..r, facts: [] })
+        hypotheses = known.concat(Tighten.hypotheses(stated)).concat(positive).concat(claims).concat(used.rounding)
+        checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
+            Approved(_) => Bool.True
+            AtLeastZero(p) => Poly.vars(p).any(|v| v.starts_with("now."))
+            _ => Bool.False
+        })
+        # A state can't hold less than nothing.
+        holds = match r.next {
+            Stays => after.map(|x| Model.Fact.AtLeastZero(x.value))
+            _ => []
+        }
+        settle(r.name, hypotheses, checks.concat(holds))
+    })
+    Ok(first_broken(verdicts))
+}
+
+Used : {
+    nets : List({ key : Str, amount : Poly }),
+    paid : List({ name : Str, amount : Poly }),
+    # What rounding says about each quotient.
+    rounding : List(Poly),
+}
+
+amounts : Model.Deal -> Used
+amounts = |deal| {
+    # `down * den <= num < (down + 1) * den`, and the same from above when rounding up.
+    quotient = |name, r, round| if round == Exact {
+        { amount: r.num, facts: [] }
+    } else {
+        q = Poly.named(name)
+        surplus = Poly.minus(Poly.times(q, r.den), r.num)
+        slack = Poly.minus(r.den, Poly.of(1))
+        facts = if round == Up { [surplus, Poly.minus(slack, surplus)] } else { [Poly.negate(surplus), Poly.plus(surplus, slack)] }
+        { amount: q, facts }
+    }
+    var $nets = []
+    var $rounding = []
+    var $i = 0.U64
+    for m in deal.moves {
+        got = quotient("move ${$i.to_str()}", m.amount, m.round)
+        signed = if m.into { got.amount } else { Poly.negate(got.amount) }
+        $nets = match $nets.find_first_index(|n| n.key == m.asset.key) {
+            Ok(k) => $nets.update(k, |n| { ..n, amount: Poly.plus(n.amount, signed) }) ?? $nets
+            Err(_) => $nets.append({ key: m.asset.key, amount: signed })
+        }
+        $rounding = $rounding.concat(got.facts)
+        $i = $i + 1
+    }
+    var $paid = []
+    var $receivers = []
+    for p in deal.payments {
+        got = quotient("payment ${$paid.len().to_str()}", p.amount, p.round)
+        if !$receivers.contains(p.to) {
+            $receivers = $receivers.append(p.to)
+        }
+        k = $receivers.find_first_index(|t| t == p.to) ?? 0
+        name = Rule.paid(k, p.asset)
+        $paid = match $paid.find_first_index(|q| q.name == name) {
+            Ok(j) => $paid.update(j, |q| { ..q, amount: Poly.plus(q.amount, got.amount) }) ?? $paid
+            Err(_) => $paid.append({ name, amount: got.amount })
+        }
+        $rounding = $rounding.concat(got.facts)
+    }
+    { nets: $nets, paid: $paid, rounding: $rounding }
+}

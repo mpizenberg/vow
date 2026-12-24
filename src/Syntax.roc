@@ -151,6 +151,16 @@ Syntax :: [].{
             Not(x) => Syntax.Exp.pos(x)
         }
 
+        ## The names an expression starts from.
+        names : Syntax.Exp -> List(Str)
+        names = |e| match e {
+            Number(_) => []
+            Name(x, _) => [x]
+            Dot(x, _, _) | Not(x) | Total(x, _) | Final(x, _) | Since(x, _) => Syntax.Exp.names(x)
+            Binary(_, a, b, _) => Syntax.Exp.names(a).concat(Syntax.Exp.names(b))
+            Apply(_, args, _) | Quorum(_, args, _) => args.join_map(Syntax.Exp.names)
+        }
+
         show : Syntax.Exp -> Str
         show = |e| match e {
             Number(n) => n.to_str()

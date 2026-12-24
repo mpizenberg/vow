@@ -1,0 +1,4 @@
+measure/target/
+bench/build/
+bench/plutus.json
+bench/aiken.lock

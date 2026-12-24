@@ -11,6 +11,7 @@ import Poly
 import Prim
 import Rule
 import Syntax
+import Tighten
 import Uplc
 
 Lower :: [].{
@@ -183,8 +184,8 @@ needs = |protocol, kind| protocol.deals.keep_if(|d| d.state == Ok(kind.name)).jo
 
 script : Model.Protocol, List(Data), List(Lower.Script), Model.Kind -> Try(Lower.Script, Syntax.Error)
 script = |protocol, params, done, kind| {
-    spends = Rule.spending(protocol, kind)?
-    mints = if kind.claim.is_ok() { Rule.creating(protocol, kind)? } else { [] }
+    spends = Tighten.spending(protocol, kind)?
+    mints = if kind.claim.is_ok() { Tighten.creating(protocol, kind)? } else { [] }
     own = Model.variable(kind.name)
     # Constants, and the names this kind gives to parts of the transaction.
     known = |name, minting| {
@@ -273,21 +274,10 @@ Quantities : { read : Str -> Expr, through_finals : Poly -> Poly }
 
 quantities : Model.Kind, List(Model.Read), Rule.Rule -> Quantities
 quantities = |kind, param_reads, rule| {
-    own = Model.variable(kind.name)
     next_value = Expr.as_value(Expr.field(next_output, 1))
-    nets = rule.changes.keep_if(|c| c.amount == Poly.named(Rule.net(c.asset.key))).map(|c| {
-        is_claim = Ok(c.asset.key) == kind.claim
-        {
-            name: Rule.net(c.asset.key),
-            final: "final:${c.asset.key}",
-            initial: Poly.named(if is_claim { "${c.asset.key}.supply" } else { "${own}.${Rule.label_of(kind, c.asset)}" }),
-            # Claims that enter the state leave circulation.
-            sign: if is_claim { Int.of(-1) } else { Int.one },
-        }
-    })
     finals = rule.changes.map(|c| {
         held = lookup(c.asset, next_value)
-        { name: "final:${c.asset.key}", expr: if Ok(c.asset.key) == kind.claim { Expr.subtract(Expr.int(Model.whole_supply), held) } else { held } }
+        { name: "final ${Rule.quantity(kind, c.asset)}", expr: if Ok(c.asset.key) == kind.claim { Expr.subtract(Expr.int(Model.whole_supply), held) } else { held } }
     })
     paid = rule.payments.map_with_index(|p, k| p.lines.map(|l| {
         name: Rule.paid(k, l.asset),
@@ -303,10 +293,8 @@ quantities = |kind, param_reads, rule| {
             crash "`${name}` is not in the transaction"
         }
     }
-    through_finals = |p| nets.fold(p, |acc, n| {
-        Poly.substitute(acc, n.name, Poly.scale(Poly.minus(Poly.named(n.final), n.initial), n.sign))
-    })
-    read = |name| if nets.any(|n| n.name == name) { Lower.arrange(through_finals(Poly.named(name)), direct) } else { direct(name) }
+    through_finals = |p| Rule.through_finals(kind, rule, p)
+    read = |name| if name.starts_with(Rule.net("")) { Lower.arrange(through_finals(Poly.named(name)), direct) } else { direct(name) }
     { read, through_finals }
 }
 

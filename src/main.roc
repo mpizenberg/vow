@@ -12,8 +12,11 @@ import Lower
 import Model
 import Parser
 import Play
+import Promise
 import Rule
 import Syntax
+import Tighten
+import Uplc
 
 main! = |args| {
     outcome = match args {
@@ -21,9 +24,24 @@ main! = |args| {
             source = read!(file)?
             rules(source).map_err(|e| (file.display(), e))
         }
-        ["play", file, story] => played!(file, story, report)?
+        ["check", file] => {
+            source = read!(file)?
+            check(source).map_err(|e| (file.display(), e))
+        }
+        ["play", file, story] => played!(file, story, [], report)?
+        # The same journey with scripts from an Aiken blueprint, whose validators are named after
+        # the kinds of states.
+        ["versus", file, story, blueprint] => {
+            text = read!(blueprint)?
+            ours = played!(file, story, [], |_, done| costs(done))?
+            theirs = played!(file, story, [text], |_, done| costs(done))?
+            match (ours, theirs) {
+                (Ok(a), Ok(b)) => Ok(versus(a, b))
+                (Err(e), _) | (_, Err(e)) => Err(e)
+            }
+        }
         # Every script execution, in the input format of `measure`, with the verdict it should give.
-        ["runs", file, story] => played!(file, story, runs)?
+        ["runs", file, story] => played!(file, story, [], runs)?
         _ => {
             Stderr.line!("usage: vow rules PROTOCOL | vow play PROTOCOL JOURNEY | vow runs PROTOCOL JOURNEY") ? |_| Exit(2)
             return Err(Exit(2))
@@ -47,8 +65,8 @@ read! = |file| match Path.read_utf8!(Path.from_os_str(file)) {
     }
 }
 
-played! : OsStr, OsStr, (List(Lower.Script), List(Play.Played) -> Str) => Try(Try(Str, (Str, Syntax.Error)), [Exit(I32)])
-played! = |file, story, show| {
+played! : OsStr, OsStr, List(Str), (List(Lower.Script), List(Play.Played) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
+played! = |file, story, blueprint, show| {
     source = read!(file)?
     journey_text = read!(story)?
     in_source = |r| r.map_err(|e| (file.display(), e))
@@ -58,19 +76,34 @@ played! = |file, story, show| {
         protocol = in_source(Elab.protocol(syntax))?
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
-        scripts = in_source(Lower.scripts(protocol, params))?
+        compiled = in_source(Lower.scripts(protocol, params))?
+        scripts = blueprint.fold(compiled, |all, text| all.map(|s| replaced(s, text)))
         done = in_story(Play.play(syntax, protocol, params, scripts, journey))?
         Ok(show(scripts, done))
     }
     Ok(go())
 }
 
+check : Str -> Try(Str, Syntax.Error)
+check = |source| {
+    syntax = Parser.parse(source)?
+    verdicts = Promise.judge(syntax, Elab.protocol(syntax)?)?
+    Ok(verdicts.map(|v| match v.verdict {
+        Proved => "${v.name}: proved"
+        Assumed(text) => "${v.name}: assumed, ${text}"
+        Broken(place, numbers) => {
+            shown = numbers.map(|(n, x)| "${n} = ${x.to_str()}")->Str.join_with(", ")
+            "${v.name}: NOT PROVED for ${place}${if numbers.is_empty() { "" } else { ", for example with ${shown}" }}"
+        }
+    })->Str.join_with("\n"))
+}
+
 rules : Str -> Try(Str, Syntax.Error)
 rules = |source| {
     protocol = Elab.protocol(Parser.parse(source)?)?
     all = protocol.kinds.map_try(|k| {
-        spent = Rule.spending(protocol, k)?
-        made = Rule.creating(protocol, k)?
+        spent = Tighten.spending(protocol, k)?
+        made = Tighten.creating(protocol, k)?
         Ok(spent.concat(made))
     })?
     Ok(all.join().map(show_rule)->Str.join_with("\n\n"))
@@ -100,3 +133,40 @@ report = |scripts, done| {
 
 runs : List(Lower.Script), List(Play.Played) -> Str
 runs = |_, done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
+
+# The compiled code of the validator with the same name.
+replaced : Lower.Script, Str -> Lower.Script
+replaced = |s, blueprint| {
+    title = ".${Model.variable(s.kind.name)}.spend\""
+    marker = "\"compiledCode\": \""
+    code = match blueprint.split_first(title) {
+        Ok({ after, .. }) => match after.split_first(marker) {
+            Ok(rest) => rest.after.split_on("\"").first() ?? ""
+            Err(_) => ""
+        }
+        Err(_) => ""
+    }
+    bytes = Hex.decode(code) ?? []
+    { ..s, code: bytes, hash: Uplc.script_hash(bytes) }
+}
+
+Cost : { line : U64, ok : Bool, fee : U64, cpu : U64, mem : U64 }
+
+costs : List(Play.Played) -> List(Cost)
+costs = |done| done.map(|p| {
+    line: p.at.line,
+    ok: Play.accepted(p) == !p.rejected,
+    fee: p.fee,
+    cpu: p.runs.fold(0, |n, r| n + r.outcome.cost.cpu),
+    mem: p.runs.fold(0, |n, r| n + r.outcome.cost.mem),
+})
+
+versus : List(Cost), List(Cost) -> Str
+versus = |ours, theirs| {
+    row = |a, b| {
+        mark = |c| if c.ok { "" } else { " (WRONG)" }
+        "line ${a.line.to_str()}: vow ${a.fee.to_str()}${mark(a)} (cpu ${a.cpu.to_str()}, mem ${a.mem.to_str()})  aiken ${b.fee.to_str()}${mark(b)} (cpu ${b.cpu.to_str()}, mem ${b.mem.to_str()})"
+    }
+    total = |all| all.fold(0, |n, c| n + c.fee).to_str()
+    List.map2(ours, theirs, row).append("total: vow ${total(ours)}  aiken ${total(theirs)}")->Str.join_with("\n")
+}
