@@ -259,7 +259,7 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
     }
     (closes, stays) = (rules.keep_if(is_closing), rules.drop_if(is_closing))
     if returned.is_zero() or closes.is_empty() {
-        return Ok(conditional(kind, worst(stays.map(|r| allows(r, [])))))
+        return Ok(conditional(kind, worst(stays.map(|r| allows(r, [left])))))
     }
     # Where returning the last claims needs a rule of its own, both together must cover everyone.
     match worst(stays.map(|r| allows(r, [left]))) {

@@ -23,6 +23,6 @@ refund(n) by anyone, after until
   campaign -> caller : n money
 
 promise backed: keeps campaign.money >= Pledge.supply
-promise refundable: anyone can refund(n) when n <= Pledge.supply, Pledge.supply < goal
+promise refundable: anyone can refund(n) when Pledge.supply < goal
 promise delivered: anyone can withdraw when Pledge.supply >= goal
 promise exclusive: never withdraw with refund

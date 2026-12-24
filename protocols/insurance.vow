@@ -45,5 +45,5 @@ expire by anyone, after policy.start + term + grace
 
 promise covered: keeps pool.asset >= pool.locked
 promise fair: only settle lowers worth
-promise exit: anyone can redeem(s) when s <= Share.supply, pool.locked == 0
+promise exit: anyone can redeem(s) when pool.locked == 0
 promise release: anyone can expire

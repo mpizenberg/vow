@@ -1,0 +1,56 @@
+account owned: proved, if the fields of the `Account` make sense. Nothing checks them
+account limited: proved
+account paced: proved, if the fields of the `Account` make sense. Nothing checks them
+account calm: proved
+aftermarket honored: proved, if the fields of the `Reserved` make sense. Nothing checks them
+aftermarket returned: proved, if the fields of the `Reserved` make sense. Nothing checks them
+auction rising: proved, if the fields of the `Lot` make sense. Nothing checks them
+auction exclusive: proved
+bond fixed: proved
+bond refundable: proved
+bond exclusive: proved
+bounty growing: proved
+bounty recovered: proved, if the fields of the `Prize` make sense. Nothing checks them
+crowdfunding backed: proved
+crowdfunding refundable: proved
+crowdfunding delivered: proved
+crowdfunding exclusive: proved
+dutch floor: proved, if the fields of the `Lot` make sense. Nothing checks them
+dutch recovered: proved, if the fields of the `Lot` make sense. Nothing checks them
+escrow protected: proved, if the fields of the `Deal` make sense. Nothing checks them
+escrow exclusive: proved
+exchange solvent: proved
+exchange exit: proved
+fund golden: proved
+fund stocked: proved
+fund exit: proved
+gifts backed: proved
+gifts usable: proved
+gifts expiry: proved
+insurance covered: proved
+insurance fair: proved
+insurance exit: proved
+insurance release: proved
+launchpad fair: proved
+launchpad refundable: proved
+launchpad exclusive: proved
+lending fair: proved
+lending repayable: proved
+lending books: proved
+loans covered: proved
+loans exclusive: proved
+loans repayable: proved
+loans recovered: proved
+option covered: proved
+option backed: proved
+option exclusive: proved
+option recovered: proved
+regulated mine: proved
+subscription limited: proved
+subscription free: proved, if the fields of the `Plan` make sense. Nothing checks them
+subscription served: proved, if the fields of the `Plan` make sense. Nothing checks them
+swaps fair: proved, if the fields of the `Order` make sense. Nothing checks them
+swaps exit: proved, if the fields of the `Order` make sense. Nothing checks them
+vault fair: proved
+vault exit: proved
+vesting recovered: proved, if the fields of the `Grant` make sense. Nothing checks them

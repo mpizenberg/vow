@@ -41,9 +41,10 @@ for file in protocols/*.vow; do
     "$out/vow" check "$file" > "$out/check" 2>&1 || problem "$name: $(cat "$out/check")"
     check_time=$(($(now) - start))
     [ "$check_time" -lt 1000 ] || problem "checking $name takes $check_time ms"
-    grep -v ': proved$' "$out/check" | while read -r line; do echo "  $name $line"; done
-    grep -q 'NOT PROVED' "$out/check" && problem "$name breaks a promise"
+    sed "s/^/$name /" "$out/check" >> "$out/verdicts"
 done
+diff tests/verdicts.txt "$out/verdicts" || problem "promises have other verdicts than in tests/verdicts.txt"
+grep -v ': proved' "$out/verdicts" && problem "a promise is not proved"
 
 echo "Playing and attacking"
 lines() { grep -cv '^ *\(#.*\|//.*\)*$' "$1"; }

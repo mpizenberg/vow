@@ -24,7 +24,13 @@ Tighten :: [].{
 
     ## Every way to spend a state when some actions don't take part.
     without : Tighten.Checked, List(Str), Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
-    without = |{ protocol, .. }, actions, kind| spending({ ..protocol, deals: protocol.deals.drop_if(|d| actions.contains(d.action)) }, kind)
+    without = |{ protocol, spends, .. }, actions, kind| {
+        involved = |r| r.actions.any(|a| actions.contains(a))
+        all = spends.keep_if(|r| r.kind == kind.name)
+        others = all.keep_if(involved).join_map(|r| r.actions).drop_if(|a| actions.contains(a))
+        again = if others.is_empty() { [] } else { spending({ ..protocol, deals: protocol.deals.keep_if(|d| others.contains(d.action)) }, kind)? }
+        Ok(all.drop_if(involved).concat(again))
+    }
 
     ## What is known about the numbers a rule meets. The state it spends is well formed. A new state
     ## is only what the rule checks.

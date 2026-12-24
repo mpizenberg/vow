@@ -29,4 +29,4 @@ remove(n) by anyone, alone
   pool -> caller : n * pool.b / Lp.supply b, rounding for pool
 
 promise solvent: never lowers pool.a * pool.b / (Lp.supply * Lp.supply)
-promise exit: anyone can remove(n) when n <= Lp.supply
+promise exit: anyone can remove(n)

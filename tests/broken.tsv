@@ -17,3 +17,10 @@ account	before renews	before start
 exchange	remove(n) by anyone, alone	remove(n) by anyone
 account	start >= renews	start >= 1
 fund	caller -> basket : s stock	caller -> new basket : s stock
+vault	never lowers pool.asset / Share.supply	only deposit lowers pool.asset
+vault	never lowers pool.asset / Share.supply	only redeem move Share.supply
+account	only control lowers account.renews	never lowers account.renews
+account	never spend with renew	never spend with control
+account	2 of owners can control	agent can spend(n)
+exchange	anyone can remove(n)	never add with remove
+vesting	holder can finish	holder can release(n) when n <= grant.asset

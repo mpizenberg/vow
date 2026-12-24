@@ -4,7 +4,9 @@
 # over pairs of lists. Each way through it that accepts must rest on the same conditions as one way
 # to satisfy the formula, and may only read what these conditions read.
 
+import Cek
 import Const
+import Data
 import Expr
 import Gen
 import Int
@@ -292,6 +294,13 @@ expect {
     loop = Expr.Formula.Each(Expr.as_map(Expr.field(Expr.Context, 1)), Expr.as_list(Expr.field(Expr.Context, 0)), Expr.Formula.All([]))
     f = Expr.Formula.Switch(Expr.tag(Expr.Context), [Expr.Formula.Reject, loop])
     Validate.same(f, compiled(f))
+}
+# Nothing follows the end of a list, for a formula as for a script.
+expect {
+    ends = Expr.empty_list(Expr.Rest(Expr.as_list(Expr.Context), 5))
+    short = Data.Array([Data.I(Int.one)])
+    accepts = Cek.run_script(Uplc.from_script(compiled(ends)) ?? Uplc.Error, short).result.is_ok()
+    accepts and Expr.holds(ends, |_| Ok(Const.CData(short)))
 }
 # A different number, a missing check, an extra one, and a check that reads too much.
 expect !Validate.same(sample(1, []), compiled(sample(0, [])))

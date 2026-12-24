@@ -39,5 +39,5 @@ redeem(n) by anyone, after due
   issue -> caller : n + n * coupon money, rounding for issue
 
 promise fixed: only offer, lend, refund, redeem move Note.supply
-promise refundable: anyone can refund(n) when n <= Note.supply, Note.supply < target, funded == 0, issue.money >= Note.supply
+promise refundable: anyone can refund(n) when Note.supply < target, funded == 0, issue.money >= Note.supply
 promise exclusive: never refund with draw

@@ -22,7 +22,7 @@ redeem(s) by anyone
   pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
 
 promise fair: never lowers pool.asset / Share.supply
-promise exit: anyone can redeem(s) when s * pool.asset >= Share.supply
+promise exit: anyone can redeem(s)
 ```
 
 ## One moment
@@ -122,7 +122,7 @@ A promise is proved for every mix of simultaneous actions, or the compiler shows
 | `never lowers pool.asset / Share.supply` | no transaction lowers it. A state that ends counts as lowering |
 | `only settle lowers x` | the same, except for some actions |
 | `only a, b move x` | nothing else changes `x` |
-| `anyone can redeem(n) when n <= Share.supply` | the action needs no other approval, fact or condition |
+| `anyone can refund(n) when paid == 0` | the action needs no other approval, fact or condition, in amounts that exist |
 | `never exercise with lapse` | no transaction, and no moment, allows both |
 | `assumes "..."` | stated for readers, not checked |
 

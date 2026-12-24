@@ -747,3 +747,28 @@ minting_all = |parts| {
         Expr.Formula.Each(Expr.as_map(Expr.Snd(entry)), Expr.Rest(plan, 1), Expr.Formula.Switch(burning, [creates, Expr.Formula.All([])])),
     ])
 }
+
+# Only what an output can have as its address is one.
+expect {
+    accepts = |shape, d| Expr.holds(real(Expr.Free("x"), shape), |_| Ok(Const.CData(d)))
+    key = Data.Constr(0, [Data.B(List.repeat(1, 28))])
+    none = Data.Constr(1, [])
+    inline_key = Data.Constr(0, [Data.Constr(0, [key])])
+    good = [
+        Data.Constr(0, [key, none]),
+        Data.Constr(0, [Data.Constr(1, [Data.B(List.repeat(1, 28))]), inline_key]),
+    ]
+    bad = [
+        Data.I(Int.zero),
+        Data.Constr(1, [key, none]),
+        Data.Constr(0, [key]),
+        Data.Constr(0, [key, none, none]),
+        Data.Constr(0, [Data.Constr(0, [Data.B(List.repeat(1, 27))]), none]),
+        Data.Constr(0, [Data.Constr(2, [Data.B(List.repeat(1, 28))]), none]),
+        Data.Constr(0, [Data.Constr(0, []), none]),
+        Data.Constr(0, [key, Data.Constr(1, [key])]),
+        Data.Constr(0, [key, Data.Constr(0, [key])]),
+        Data.Constr(0, [key, Data.Constr(0, [Data.Constr(1, [Data.I(Int.one), Data.I(Int.one), Data.I(Int.one)])])]),
+    ]
+    good.all(|d| accepts(Address, d)) and !bad.any(|d| accepts(Address, d))
+}

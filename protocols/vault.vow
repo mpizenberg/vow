@@ -16,4 +16,4 @@ redeem(s) by anyone
   pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
 
 promise fair: never lowers pool.asset / Share.supply
-promise exit: anyone can redeem(s) when s * pool.asset >= Share.supply
+promise exit: anyone can redeem(s)

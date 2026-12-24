@@ -54,7 +54,7 @@ Attack :: [].{
         shared = tx.redeemers.map_with_index(|(p, r), i| tx.redeemers.map_with_index(|(_, other), j| (j, other)).drop_if(|(_, other)| other == r).map(|(j, other)| {
             { what: "redeemer ${i.to_str()} copied from ${j.to_str()}", tx: { ..tx, redeemers: tx.redeemers.update(i, |_| (p, other)) ?? [] } }
         })).join()
-        outputs.concat(mints).concat(signers).concat(redeemers).concat(shared).concat(times).concat(inputs).concat(Attack.forgeries(tx))
+        outputs.concat(mints).concat(signers).concat(redeemers).concat(shared).concat(times).concat(inputs).concat(Attack.forgeries(tx)).concat(nobodies(tx))
     }
 
     ## Tokens for a state that this transaction doesn't create. No script may accept them. Each comes
@@ -112,6 +112,65 @@ Attack :: [].{
             accepted: results.keep_if(|r| r.ours).map(|r| r.what),
             different: results.keep_if(|r| r.ours != r.theirs).map(|r| "${r.what}: vow ${verdict(r.ours)}, other ${verdict(r.theirs)}"),
         }
+    }
+}
+
+# The same transaction, in which someone that it names in a new state can't be paid or can't approve.
+nobodies : Ledger.Tx -> List({ what : Str, tx : Ledger.Tx })
+nobodies = |tx| {
+    datums = |list| list.join_map(|o| o.datum.map_ok(|d| people(d)) ?? [])
+    known = datums(tx.inputs.map(|i| i.output))
+    named = datums(tx.outputs).fold([], |all, p| if known.contains(p) or all.contains(p) { all } else { all.append(p) })
+    named.join_map(|person| broken(person).map(|nobody| {
+        swap = |d| replaced(d, person, nobody.data)
+        {
+            what: "someone new is ${nobody.what}",
+            tx: {
+                ..tx,
+                outputs: tx.outputs.map(|o| { ..o, datum: o.datum.map_ok(swap) }),
+                redeemers: tx.redeemers.map(|(p, r)| (p, swap(r))),
+            },
+        }
+    }))
+}
+
+# The addresses and credentials in some data.
+people : Data -> List(Data)
+people = |d| match d {
+    Constr(_, [B(hash)]) if hash.len() == 28 => [d]
+    Constr(0, [Constr(_, [B(hash)]), Constr(_, _)]) if hash.len() == 28 => [d]
+    Constr(_, items) | Array(items) => items.join_map(people)
+    _ => []
+}
+
+# What looks like a person and is not one.
+broken : Data -> List({ what : Str, data : Data })
+broken = |person| match person {
+    Constr(tag, [B(hash)]) => [
+        { what: "a number", data: Data.I(Int.zero) },
+        { what: "a short hash", data: Data.Constr(tag, [Data.B(hash.drop_last(1))]) },
+        { what: "neither key nor script", data: Data.Constr(tag + 2, [Data.B(hash)]) },
+        { what: "two hashes", data: Data.Constr(tag, [Data.B(hash), Data.B(hash)]) },
+    ]
+    Constr(tag, [credential, stake]) => {
+        broken(credential).map(|c| { ..c, data: Data.Constr(tag, [c.data, stake]) }).concat([
+            { what: "no address", data: Data.Constr(tag + 1, [credential, stake]) },
+            { what: "half an address", data: Data.Constr(tag, [credential]) },
+            { what: "more than an address", data: Data.Constr(tag, [credential, stake, stake]) },
+            { what: "staked by nonsense", data: Data.Constr(tag, [credential, credential]) },
+            { what: "staked by nobody and someone", data: Data.Constr(tag, [credential, Data.Constr(1, [credential])]) },
+        ])
+    }
+    _ => []
+}
+
+replaced : Data, Data, Data -> Data
+replaced = |d, old, new| if d == old { new } else {
+    match d {
+        Constr(tag, items) => Data.Constr(tag, items.map(|x| replaced(x, old, new)))
+        Array(items) => Data.Array(items.map(|x| replaced(x, old, new)))
+        Map(entries) => Data.Map(entries.map(|(k, v)| (replaced(k, old, new), replaced(v, old, new))))
+        _ => d
     }
 }
 

@@ -20,4 +20,4 @@ leave(n) by anyone
 
 promise golden: never lowers basket.gold / Unit.supply
 promise stocked: never lowers basket.stock / Unit.supply
-promise exit: anyone can leave(n) when n * basket.gold >= Unit.supply, n * basket.stock >= Unit.supply
+promise exit: anyone can leave(n)

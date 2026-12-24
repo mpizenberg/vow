@@ -29,7 +29,7 @@ lapse by writer, after until
   written -> writer : rest
   written ends as Lapsed
 
-promise covered: anyone can exercise(n) when n <= written.give
+promise covered: anyone can exercise(n)
 promise backed: keeps written.give == Exercise.supply
 promise exclusive: never exercise with lapse
 promise recovered: writer can lapse

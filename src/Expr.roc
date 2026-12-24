@@ -17,7 +17,7 @@ Expr := [
     Free(Str),
     Lit(Const),
     Call(U64, List(Expr)),
-    # Element `k` of a list, and what remains after dropping `k` elements.
+    # Element `k` of a list, and what follows its first `k` elements, if anything does.
     Item(Expr, U64),
     Rest(Expr, U64),
     Fst(Expr),
@@ -122,7 +122,7 @@ Expr := [
             _ => Err(Absent)
         }
         Rest(x, k) => match Expr.compute(x, value)? {
-            CList(kind, items) if items.len() >= k => Ok(Const.CList(kind, items.drop_first(k)))
+            CList(kind, items) => Ok(Const.CList(kind, items.drop_first(k)))
             _ => Err(Absent)
         }
         Fst(x) => match Expr.compute(x, value)? {
