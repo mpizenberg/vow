@@ -211,7 +211,7 @@ certainly = |state, branches| {
         Switch(on, _, inner) => List.map2(want(d, on), certainly(state, inner), |a, b| a + b)
         Reject => d
     }))
-    none.map_with_index(|_, i| if each.all(|d| is_wanted(d, i)) { 1 } else { 0 })
+    none.map_with_index(|_, i| if !each.is_empty() and each.all(|d| is_wanted(d, i)) { 1 } else { 0 })
 }
 
 worth_naming : Graph, U64 -> Bool
@@ -571,4 +571,18 @@ name_constants = |term, named| match term {
     Case(on, branches) => Uplc.Case(name_constants(on, named), branches.map(|b| name_constants(b, named)))
     Constr(tag, args) => Uplc.Constr(tag, args.map(|a| name_constants(a, named)))
     Var(_) | Builtin(_) | Error => term
+}
+
+# Cases that can go together in one switch may all be refused by another on the same value.
+expect {
+    slot = |k| Expr.as_int(Expr.Item(Expr.as_list(Expr.field(Expr.Context, 0)), k))
+    is = |k, n| Expr.same_int(slot(k), Expr.int(n))
+    # Something that needs a template.
+    long = |k| Expr.same_int(Expr.call(Prim.multiply, [slot(k), Expr.call(Prim.add, [slot(k), slot(5)])]), Expr.int(7))
+    on = Expr.tag(Expr.Context)
+    formula = Expr.Formula.All([
+        Switch(on, [All([long(0), long(1)]), All([long(1), long(2)]), is(3, 3)]),
+        Switch(on, [Reject, Reject, is(4, 4)]),
+    ])
+    Uplc.to_script(Gen.script(formula)).len() > 0
 }
