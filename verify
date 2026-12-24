@@ -15,6 +15,8 @@ case "$($aiken --version)" in *v1.1.24*) ;; *) problem "this is not Aiken 1.1.24
 echo "Building"
 # Without --specialize=no, Roc 0.1.0 miscompiles some programs (roc#13911).
 roc build src/main.roc --specialize=no --output="$out/vow" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
+roc build src/main.roc --opt=dev --output="$out/vow-dev" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
+roc build --fuzz src/fuzz.roc --specialize=no --output="$out/fuzz" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
 (cd measure && cargo build --release --quiet) || exit 1
 (cd bench && $aiken build --trace-level silent > "$out/log" 2>&1) || { cat "$out/log"; exit 1; }
 measure=measure/target/release/measure
@@ -24,17 +26,30 @@ for file in $(grep -l '^expect' src/*.roc); do
     roc test "$file" > "$out/log" 2>&1 || { tail -30 "$out/log"; problem "tests of $file fail"; }
 done
 
+echo "Trying random inputs"
+"$out/fuzz" --list-targets > "$out/targets"
+while read -r target; do
+    (cd "$out" && ./fuzz --target="$target" run --time="${FUZZ_SECONDS:-10}") > "$out/log" 2>&1 < /dev/null \
+        || { cat "$out/log"; problem "random test \`$target\` fails"; }
+done < "$out/targets"
+
 echo "Proving, playing and attacking"
+now() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
 : > "$out/table"
 for file in protocols/*.vow; do
     name=$(basename "$file" .vow)
     journey=protocols/$name.journey
+    start=$(now)
     "$out/vow" check "$file" > "$out/check" 2>&1 || problem "$name: $(cat "$out/check")"
+    check_time=$(($(now) - start))
+    [ "$check_time" -lt 1000 ] || problem "checking $name takes $check_time ms"
     grep -v ': proved$' "$out/check" | while read -r line; do echo "  $name $line"; done
     grep -q 'NOT PROVED' "$out/check" && problem "$name breaks a promise"
     "$out/vow" play "$file" "$journey" > "$out/play" 2>&1 || problem "$name: $(cat "$out/play")"
     grep -q UNEXPECTED "$out/play" && problem "$name: $(grep UNEXPECTED "$out/play")"
-    "$out/vow" runs "$file" "$journey" | $measure | sed 's/^fail.*/fail/' > "$out/measured"
+    "$out/vow" runs "$file" "$journey" > "$out/runs"
+    "$out/vow-dev" runs "$file" "$journey" | cmp -s - "$out/runs" || problem "$name: development and release builds of the compiler disagree"
+    $measure < "$out/runs" | sed 's/^fail.*/fail/' > "$out/measured"
     "$out/vow" verdicts "$file" "$journey" > "$out/verdicts"
     cmp -s "$out/measured" "$out/verdicts" || problem "$name: the independent evaluator disagrees"
     if [ ! -f "bench/validators/$name.ak" ]; then

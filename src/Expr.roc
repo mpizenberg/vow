@@ -64,6 +64,20 @@ Expr := [
         Reject => formula
     }
 
+    ## Decides what doesn't depend on the transaction.
+    settled : Expr.Formula -> Expr.Formula
+    settled = |formula| match formula {
+        Check(Lit(CBool(b))) => if b { Expr.Formula.All([]) } else { Expr.Formula.Reject }
+        All(parts) => Expr.Formula.All(parts.map(Expr.settled))
+        Switch(Lit(CInt(n)), branches) => match n.to_u64() {
+            Ok(i) => Expr.settled(branches.get(i) ?? Expr.Formula.Reject)
+            Err(_) => Expr.Formula.Reject
+        }
+        Switch(e, branches) => Expr.Formula.Switch(e, branches.map(Expr.settled))
+        Each(xs, ys, body) => Expr.Formula.Each(xs, ys, Expr.settled(body))
+        Check(_) | Reject => formula
+    }
+
     ## The expressions a formula mentions directly.
     exprs : Expr.Formula -> List(Expr)
     exprs = |formula| match formula {
@@ -236,19 +250,19 @@ Expr := [
     # ---- checks ----
 
     same_data : Expr, Expr -> Expr.Formula
-    same_data = |a, b| Expr.Formula.Check(Expr.Call(Prim.eq_data, [a, b]))
+    same_data = |a, b| Expr.Formula.Check(Expr.call(Prim.eq_data, [a, b]))
 
     same_bytes : Expr, Expr -> Expr.Formula
-    same_bytes = |a, b| Expr.Formula.Check(Expr.Call(Prim.eq_bytes, [a, b]))
+    same_bytes = |a, b| Expr.Formula.Check(Expr.call(Prim.eq_bytes, [a, b]))
 
     same_int : Expr, Expr -> Expr.Formula
-    same_int = |a, b| Expr.Formula.Check(Expr.Call(Prim.eq_int, [a, b]))
+    same_int = |a, b| Expr.Formula.Check(Expr.call(Prim.eq_int, [a, b]))
 
     at_most : Expr, Expr -> Expr.Formula
-    at_most = |a, b| Expr.Formula.Check(Expr.Call(Prim.lte_int, [a, b]))
+    at_most = |a, b| Expr.Formula.Check(Expr.call(Prim.lte_int, [a, b]))
 
     less : Expr, Expr -> Expr.Formula
-    less = |a, b| Expr.Formula.Check(Expr.Call(Prim.lt_int, [a, b]))
+    less = |a, b| Expr.Formula.Check(Expr.call(Prim.lt_int, [a, b]))
 
     ## A constructor carries the expected tag.
     has_tag : Expr, I128 -> Expr.Formula

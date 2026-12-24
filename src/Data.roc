@@ -177,7 +177,8 @@ read_head = |bytes, at| {
     if low < 24 {
         return Ok(({ major, n: low.to_u64(), indefinite: Bool.False }, at + 1))
     }
-    if low == 31 {
+    sized = major == 2 or major == 4 or major == 5
+    if low == 31 and sized {
         return Ok(({ major, n: 0, indefinite: Bool.True }, at + 1))
     }
     size = match low {
@@ -191,6 +192,10 @@ read_head = |bytes, at| {
         return Err(BadCbor(at))
     }
     n = bytes.sublist({ start: at + 1, len: size }).fold(0.U64, |acc, b| acc * 256 + b.to_u64())
+    # Every element takes at least a byte.
+    if sized and n > bytes.len() {
+        return Err(BadCbor(at))
+    }
     Ok(({ major, n, indefinite: Bool.False }, at + 1 + size))
 }
 
@@ -297,5 +302,6 @@ sample = Data.Constr(1, [
 ])
 
 expect Data.from_cbor(Data.to_cbor(sample)) == Ok(sample)
+expect Data.from_cbor([0xbb, 0xff, 0, 0, 0, 0, 0, 0, 0]) == Err(BadCbor(0))
 expect Hex.encode(Data.to_cbor(Data.Constr(0, [Data.int(1), Data.Array([])]))) == "d8799f0180ff"
 expect Data.from_cbor([0x9f, 1]).is_err()

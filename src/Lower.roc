@@ -217,12 +217,12 @@ script = |checked, params, done, group| {
     creating_parts = mints.map(|r| part(Expr.map(creating(whole, param_reads, r), expand(params, done, group, whole, r, Bool.True)), r))
     mint_parts = creating_parts.concat(if whole.seal.is_ok() and !mints.is_empty() { [part(sealing, sealing_rule(whole.name))] } else { [] })
     spend = choose(spend_parts, Expr.Item(Expr.fields(Expr.Context), 1))
-    formula = if whole.claim.is_ok() {
+    formula = Expr.settled(if whole.claim.is_ok() {
         # A purpose is numbered 0 for minting and 1 for spending.
         Expr.Formula.Switch(Expr.tag(script_info), [minting_all(mint_parts), spend])
     } else {
         spend
-    }
+    })
     program = Gen.script(formula)
     code = Uplc.to_script(program)
     if !Validate.same(formula, code) {

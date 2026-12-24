@@ -265,7 +265,8 @@ define_shared = |state, futures| {
     demands = futures.map(|f| demand_of(state, f))
     state.templates.fold(state, |s, t| {
         wanted = |d| t.matches.any(|m| is_wanted(d, m.id) and find(s, m.id).is_err())
-        if demands.count_if(wanted) > 1 { define(s, t) } else { s }
+        exists = t.elements.all(|e| find(s, e).is_ok())
+        if exists and demands.count_if(wanted) > 1 { define(s, t) } else { s }
     })
 }
 

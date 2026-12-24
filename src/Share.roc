@@ -5,8 +5,9 @@ import Graph
 import Prim
 
 Share :: [].{
-    # An expression with holes, and every expression of the graph that it can stand for.
-    Template : { id : U64, holes : List(U64), matches : List({ id : U64, args : List(U64) }) }
+    # An expression with holes, and every expression of the graph that it can stand for. What it
+    # reads of the elements of a loop only exists inside this loop.
+    Template : { id : U64, holes : List(U64), elements : List(U64), matches : List({ id : U64, args : List(U64) }) }
 
     ## Templates that could shorten a script, those that would save most first. An expression that
     ## several branches compute is a template without holes.
@@ -41,7 +42,7 @@ Share :: [].{
             })
             count = matches.first().map_ok(|m| m.args.len()) ?? 0
             holes = List.repeat(0, count).map_with_index(|_, i| Graph.find(final, hole(i)) ?? 0)
-            [{ template: { id, holes, matches }, saved: w * (if count == 0 { 1 } else { matches.len() - 1 }) }]
+            [{ template: { id, holes, elements: elements_in(final, id), matches }, saved: w * (if count == 0 { 1 } else { matches.len() - 1 }) }]
         })
         (final, found.sort_with(|x, y| if x.saved > y.saved { Before } else if x.saved < y.saved { After } else { Same }).map(|x| x.template))
     }
@@ -49,6 +50,12 @@ Share :: [].{
 
 hole : U64 -> Graph.Node
 hole = |i| Free("hole:${i.to_str()}")
+
+elements_in : Graph, U64 -> List(U64)
+elements_in = |g, id| match Graph.node(g, id) {
+    Free(name) => if name.starts_with("hole:") { [] } else { [id] }
+    n => Graph.parts(n).join_map(|p| elements_in(g, p))
+}
 
 # How much code each expression takes, roughly.
 weigh : Graph -> List(U64)
