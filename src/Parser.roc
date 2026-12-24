@@ -487,7 +487,7 @@ prefixed = |c| {
         "(" => {
             (e, c1) = exp(skip(c))?
             (_, end) = word(c1, ")")?
-            Ok((e, end))
+            dots(e, end)
         }
         _ => {
             if token(c).kind == Number {
@@ -514,13 +514,18 @@ path : Cursor -> Got(Syntax.Exp)
 path = |c| {
     at = token(c).at
     (name, c1) = name_token(c, "an expression")?
-    var $e = Syntax.Exp.Name(name, at)
-    var $c = c1
     if peek(c1) == "(" {
         (args, end) = parenthesized(c1, exp)?
-        $e = Syntax.Exp.Apply(name, args, at)
-        $c = end
+        dots(Syntax.Exp.Apply(name, args, at), end)
+    } else {
+        dots(Syntax.Exp.Name(name, at), c1)
     }
+}
+
+dots : Syntax.Exp, Cursor -> Got(Syntax.Exp)
+dots = |inner, c| {
+    var $e = inner
+    var $c = c
     while peek($c) == "." {
         (f, end) = name_token(skip($c), "a field")?
         $e = Syntax.Exp.Dot($e, f, token(skip($c)).at)
