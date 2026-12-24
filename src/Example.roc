@@ -5,6 +5,7 @@
 
 import Int
 import Poly
+import Unique
 
 Example :: [].{
     find : List(Poly), List(Poly), U64 -> List((Str, Int))
@@ -16,7 +17,7 @@ broken = |goal| Poly.minus(Poly.negate(goal), Poly.of(1))
 
 search : List(Poly), Poly, U64 -> List((Str, Int))
 search = |facts, goal, tries| {
-    names = unique(facts.join_map(Poly.vars))
+    names = Unique.of(facts.join_map(Poly.vars))
     # What the goal is about comes last, so that everything else bounds it.
     order = names.drop_if(|n| Poly.mentions(goal, n)).concat(names.keep_if(|n| Poly.mentions(goal, n)))
     var $seed = 7.U64
@@ -37,9 +38,6 @@ search = |facts, goal, tries| {
 # A linear congruential generator is random enough to vary the numbers.
 next : U64 -> U64
 next = |seed| (seed * 1103515245 + 12345) % 2147483648
-
-unique : List(Str) -> List(Str)
-unique = |names| names.fold([], |all, n| if all.contains(n) { all } else { all.append(n) })
 
 pick : List(Poly), List(Str), U64 -> Try(List((Str, Int)), [NoNumbers])
 pick = |facts, order, seed| {

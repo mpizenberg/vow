@@ -12,6 +12,7 @@ import Prim
 import Rule
 import Syntax
 import Tighten
+import Unique
 import Uplc
 import Validate
 
@@ -382,7 +383,7 @@ Part : { rule : Rule.Rule, hints : List(Str), formula : Expr.Formula }
 part : Expr.Formula, Rule.Rule -> Part
 part = |formula, rule| {
     found = Expr.exprs(formula).join_map(Expr.free).keep_if(|n| n.starts_with("hint:")).map(|n| n.drop_prefix("hint:"))
-    unique = found.fold([], |acc, n| if acc.contains(n) { acc } else { acc.append(n) })
+    unique = Unique.of(found)
     # The own position comes first in every case, so that all cases read it the same way.
     # A state that ends beside this one finds its own position next.
     (own, others) = (unique.keep_if(|n| n == "own"), unique.drop_if(|n| n == "own"))

@@ -5,6 +5,7 @@ import Int
 import Ledger
 import Model
 import Play
+import Unique
 
 Attack :: [].{
     ## Every transaction that differs from this one by a single change, with its description.
@@ -63,8 +64,7 @@ Attack :: [].{
     forgeries = |tx| tx.redeemers.map_with_index(|(purpose, redeemer), i| match (purpose, redeemer) {
         (Mint(policy), Array([position, .. as plans])) => {
             identity = List.repeat(3, 28)
-            distinct = plans.fold([], |all, p| if all.contains(p) { all } else { all.append(p) })
-            distinct.join_map(|plan| [("claims", identity), ("seals", [0].concat(identity))].map(|(what, name)| {
+            Unique.of(plans).join_map(|plan| [("claims", identity), ("seals", [0].concat(identity))].map(|(what, name)| {
                 names = List.repeat({}, name.len() + 1).map_with_index(|_, k| name.drop_first(k))
                 cleared = { ..tx, mint: tx.mint.drop_if(|(p, _)| p == policy) }
                 {
@@ -120,7 +120,7 @@ nobodies : Ledger.Tx -> List({ what : Str, tx : Ledger.Tx })
 nobodies = |tx| {
     datums = |list| list.join_map(|o| o.datum.map_ok(|d| people(d)) ?? [])
     known = datums(tx.inputs.map(|i| i.output))
-    named = datums(tx.outputs).fold([], |all, p| if known.contains(p) or all.contains(p) { all } else { all.append(p) })
+    named = Unique.of(datums(tx.outputs)).drop_if(|p| known.contains(p))
     named.join_map(|person| broken(person).map(|nobody| {
         swap = |d| replaced(d, person, nobody.data)
         {

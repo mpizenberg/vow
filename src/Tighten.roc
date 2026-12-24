@@ -8,6 +8,7 @@ import Poly
 import Proof
 import Rule
 import Syntax
+import Unique
 
 Tighten :: [].{
     # A protocol whose kinds list everything that holds in their states, with every way to spend
@@ -43,7 +44,7 @@ Tighten :: [].{
         # A state only ends with all its seals, so nothing belongs to it any more.
         left = match r.next {
             Ends(_) | Closes(_) if kind.seal.is_ok() => {
-                totals = unique(Tighten.hypotheses(kind.invariants).join_map(Poly.vars).keep_if(is_total))
+                totals = Unique.of(Tighten.hypotheses(kind.invariants).join_map(Poly.vars).keep_if(is_total))
                 totals.map(|v| Model.Fact.IsZero(Poly.replace(Poly.named(v), Rule.finals(kind, r))))
             }
             _ => []
@@ -103,7 +104,7 @@ invariants = |protocol, kind| {
             Tighten.hypotheses([f]).join_map(Poly.vars).all(|v| stored.contains(v)) and !Tighten.follows(implied(kind, d, mixed), f)
         })
     })
-    unique(kind.invariants.concat(divisors))
+    Unique.of(kind.invariants.concat(divisors))
 }
 
 spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
@@ -130,7 +131,7 @@ is_possible = |protocol, kind, r| !Tighten.follows(Tighten.known(protocol, kind,
 creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
 creating = |protocol, kind| {
     Rule.creating(protocol, kind)?.map_try(|r| {
-        needed = { ..r, facts: unique(r.facts.concat(kind.invariants).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) }
+        needed = { ..r, facts: Unique.of(r.facts.concat(kind.invariants).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) }
         if is_possible(protocol, kind, needed) {
             Ok(lean(protocol, kind, needed))
         } else {
@@ -208,7 +209,7 @@ new_beside = |protocol, kind, r| r.payments.map_with_index(|p, i| (p, i)).join_m
                 Computed(name, value) => [{ name, value: Rule.through_finals(kind, r, value) }]
                 Stored(_) => []
             })
-            unique(k.invariants.concat(natural(k))).map(|f| Model.Fact.map(f, |q| Poly.replace(q, amounts.concat(numbers))))
+            Unique.of(k.invariants.concat(natural(k))).map(|f| Model.Fact.map(f, |q| Poly.replace(q, amounts.concat(numbers))))
         }
         Err(_) => []
     }
@@ -231,9 +232,9 @@ after = |protocol, kind, r| {
     stated = |facts, values| facts.map(|f| Model.Fact.map(f, |p| Poly.replace(p, values)))
     next = match r.next {
         Stays => stated(kind.invariants, Rule.finals(kind, r))
-        Turns(c) if c.kind == kind.name => stated(unique(kind.invariants.concat(natural(kind))), Rule.finals(kind, r))
+        Turns(c) if c.kind == kind.name => stated(Unique.of(kind.invariants.concat(natural(kind))), Rule.finals(kind, r))
         Turns(c) if c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
-            Ok(k) => stated(unique(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, none_yet))
+            Ok(k) => stated(Unique.of(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, none_yet))
             Err(_) => []
         }
         _ => []
@@ -261,9 +262,6 @@ implied = |kind, d, mixed| {
 
 at_least_one : Str -> Poly
 at_least_one = |v| Poly.minus(Poly.named(v), Poly.of(1))
-
-unique : List(a) -> List(a) where [a.is_eq : a, a -> Bool]
-unique = |items| items.fold([], |all, x| if all.contains(x) { all } else { all.append(x) })
 
 # Someone who may take everything a state holds could also start over with any other state. So
 # whatever else needs their approval needs no check of its own, unless there are claims to honor.

@@ -15,6 +15,7 @@ import Ratio
 import Rule
 import Syntax
 import Tighten
+import Unique
 import Uplc
 
 Play :: [].{
@@ -932,7 +933,7 @@ assemble : World, Draft, Syntax.Event -> Try((Ledger.Tx, List(Str)), Syntax.Erro
 assemble = |w, d, e| {
     # The price of naming someone who takes no part otherwise.
     present = d.others.map(|(_, o)| o.address).concat(d.gains.map(|(who, _)| wallet(who)))
-    absent = d.shown.fold([], |all, a| if present.contains(a) or all.contains(a) { all } else { all.append(a) })
+    absent = Unique.of(d.shown).drop_if(|a| present.contains(a))
     small = Ledger.ada(1000000)
     wallets = d.gains.map_with_index(|(who, own_change), i| {
         change = if i == 0 { absent.fold(own_change, |v, _| Ledger.add(v, Ledger.negate(small))) } else { own_change }
@@ -971,7 +972,7 @@ assemble = |w, d, e| {
     }
     $outputs = $outputs.concat($spare)
     names = $outputs.map(|(n, _)| n)
-    kinds = d.states.map(|s| s.kind).concat(d.mints.map(|m| m.kind)).fold([], |all, k| if all.contains(k) { all } else { all.append(k) })
+    kinds = Unique.of(d.states.map(|s| s.kind).concat(d.mints.map(|m| m.kind)))
     needed = kinds.map(|k| find_script(w, k)).fold([], |all, s| match s {
         Ok(x) if !all.any(|y| y.hash == x.hash) => all.append(x)
         _ => all

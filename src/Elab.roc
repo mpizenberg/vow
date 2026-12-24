@@ -8,6 +8,7 @@ import Poly
 import Prim
 import Ratio
 import Syntax
+import Unique
 
 Elab :: [].{
     protocol : Syntax.Protocol -> Try(Model.Protocol, Syntax.Error)
@@ -737,22 +738,21 @@ news = |d, own, outside, at| {
         Real(e, _) => stored.contains(e) and !d.payments.any(|p| p.to == e)
         _ => Bool.False
     }) }
-    is_new = |a| from_outside(a.policy)
-    in_new = made.join_map(|c| pairs(c.assets.map(|a| a.asset), c.assets.map(|a| a.asset))).keep_if(|f| match f {
-        Different(a, b) => is_new(a) or is_new(b)
+    # Those among them that involve an asset from outside. The maker of a state chose the others.
+    new_pairs = |assets| pairs(assets, assets).keep_if(|f| match f {
+        Different(a, b) => from_outside(a.policy) or from_outside(b.policy)
         _ => Bool.False
     })
+    stored_assets = made.join_map(|c| new_pairs(c.assets.map(|a| a.asset)))
+    paid_assets = d.payments.join_map(|p| new_pairs(d.payments.keep_if(|q| q.to == p.to).map(|q| q.asset)))
     held = own.map_ok(|k| k.holds.map(|h| h.asset).concat(k.claim.map_ok(|c| [claim_asset(c, k.name)]) ?? [])) ?? []
     ends = match d.next {
         End(_) => Bool.True
         _ => Bool.False
     }
-    unlisted = d.moves.map(|m| m.asset).drop_if(|a| ends or Ok(a.key) == own.map_ok(|k| k.seal.map_ok(|s| s.key) ?? "") or held.any(|h| h.key == a.key))
-    paid = d.payments.join_map(|p| pairs([p.asset], d.payments.keep_if(|q| q.to == p.to).map(|q| q.asset))).keep_if(|f| match f {
-        Different(a, b) => is_new(a) or is_new(b)
-        _ => Bool.False
-    })
-    Ok(checks.concat(in_new).concat(pairs(unlisted, held.concat(unlisted))).concat(paid).fold([], |all, f| if all.contains(f) { all } else { all.append(f) }))
+    is_seal = |a| Ok(a.key) == own.map_ok(|k| k.seal.map_ok(|s| s.key) ?? "")
+    unlisted = d.moves.map(|m| m.asset).drop_if(|a| ends or is_seal(a) or held.any(|h| h.key == a.key))
+    Ok(Unique.of(checks.concat(stored_assets).concat(pairs(unlisted, held.concat(unlisted))).concat(paid_assets)))
 }
 
 base_reads : Try(Model.Kind, err) -> List(Model.Read)
