@@ -67,9 +67,10 @@ main! = |args| {
                 "line ${p.at.line.to_str()}\n  ${found.accepted->Str.join_with("\n  ")}"
             })->Str.join_with("\n")
         })?
-        # Every script execution, in the input format of `measure`, and what `measure` should answer.
-        ["runs", file, story] => played!(file, story, [], runs)?
-        ["verdicts", file, story] => played!(file, story, [], verdicts)?
+        # Every script execution of a journey and of the attacks on it, in the input format of
+        # `measure`, and what `measure` should answer.
+        ["runs", file, story] => played!(file, story, [], |params, scripts, done| runs(params, scripts, attacked(done)))?
+        ["verdicts", file, story] => played!(file, story, [], |params, scripts, done| verdicts(params, scripts, attacked(done)))?
         _ => {
             Stderr.line!("Usage: vow check PROTOCOL, vow play PROTOCOL JOURNEY, vow build PROTOCOL JOURNEY. docs/reference.md lists all commands.") ? |_| Exit(2)
             return Err(Exit(2))
@@ -251,10 +252,18 @@ report = |_, scripts, done| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
         mem = p.runs.fold(0, |n, r| n + r.outcome.cost.mem)
         verdict = if Play.accepted(p) == !p.rejected { "" } else { "  UNEXPECTED: ${p.runs.map(|r| "${r.kind} ${Str.inspect(r.outcome.result)}")->Str.join_with(", ")}" }
-        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}"
+        in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
+        disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
+        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${disturbed}"
     })
     [sizes].concat(lines).append("total fee ${done.fold(0, |n, p| n + p.fee).to_str()}")->Str.join_with("\n")
 }
+
+# Each transaction, followed by its altered versions.
+attacked : List(Play.Played) -> List(Play.Played)
+attacked = |done| done.join_map(|p| [p].concat(Attack.variants(p.tx).map(|v| {
+    { ..p, tx: v.tx, runs: Play.judge(p, v.tx, |_, code| code) }
+})))
 
 runs : List(Data), List(Lower.Script), List(Play.Played) -> Str
 runs = |_, _, done| done.join_map(|p| p.runs.map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")

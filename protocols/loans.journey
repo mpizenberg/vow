@@ -15,3 +15,10 @@ lena cancel() on third
 lena creates offer(lena, bob, 1_000 Usd, 1/10, [2 Gold], 5000, 1000, 900) holding 1_000 Usd as fourth
 at 100 to 200: bob accept(1_100, 100, 0) on fourth as lost
 at 6200 to 6300: bob unlock() on lost
+
+lena creates offer(lena, bob, 1_000 Usd, 1/10, [2 Gold], 5000, 1000, 900) holding 1_000 Usd as fifth
+lena creates offer(lena, bob, 1_000 Usd, 1/10, [2 Gold], 5000, 1000, 900) holding 1_000 Usd as sixth
+at 100 to 200: bob accept(1_100, 100, 0) on fifth as one
+at 100 to 200: bob accept(1_100, 100, 0) on sixth as two
+at 300 to 400: bob pay(300) on one, bob pay(300) on two
+at 700 to 800: bob settle() on one, bob settle() on two

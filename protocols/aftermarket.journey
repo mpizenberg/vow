@@ -21,3 +21,7 @@ at 2100 to 2200: bob release() on missed
 
 dan creates pledge(dan, Degas, 60_000_000 ada, 1000, 2000) holding 5_000_000 ada as idle
 dan renege() on idle
+
+alice creates sale(alice, 50_000_000 ada) holding 1 Monet as north
+alice creates sale(alice, 50_000_000 ada) holding 1 Degas as south
+bob buy() on north, bob buy() on south

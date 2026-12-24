@@ -49,7 +49,31 @@ Attack :: [].{
         inputs = tx.inputs.map_with_index(|input, i| amounts(input.output.value).map(|x| {
             { what: "input ${i.to_str()} ${x.what}", tx: { ..tx, inputs: tx.inputs.update(i, |_| { ..input, output: { ..input.output, value: x.value } }) ?? [] } }
         })).join()
-        outputs.concat(mints).concat(signers).concat(redeemers).concat(times).concat(inputs)
+        # Two scripts that count the same outputs.
+        shared = tx.redeemers.map_with_index(|(p, r), i| tx.redeemers.map_with_index(|(_, other), j| (j, other)).drop_if(|(_, other)| other == r).map(|(j, other)| {
+            { what: "redeemer ${i.to_str()} copied from ${j.to_str()}", tx: { ..tx, redeemers: tx.redeemers.update(i, |_| (p, other)) ?? [] } }
+        })).join()
+        outputs.concat(mints).concat(signers).concat(redeemers).concat(shared).concat(times).concat(inputs)
+    }
+
+    ## The same transaction, in which another contract takes part too. This must not change a verdict.
+    ## Whatever is foreign comes last, because redeemers hold positions.
+    in_company : Ledger.Tx -> Ledger.Tx
+    in_company = |tx| {
+        last = List.repeat(255, 28)
+        stranger = { pay: Ledger.Cred.Script(last), stake: Err(NoStake) }
+        output = { address: stranger, value: Ledger.set(Ledger.ada(3_000_000), last, [1], Int.one), datum: Ok(Data.Constr(2, [Data.I(Int.one)])), script: Err(NoScript) }
+        input = { ref: { id: List.repeat(255, 32), index: 0 }, output }
+        purposes = [Ledger.Purpose.Spend(input.ref), Ledger.Purpose.Mint(last)]
+        {
+            ..tx,
+            inputs: tx.inputs.append(input),
+            references: tx.references.append({ ..input, ref: { ..input.ref, index: 1 } }),
+            outputs: tx.outputs.append(output),
+            mint: Ledger.set(tx.mint, last, [1], Int.of(-1)),
+            signers: tx.signers.append(last),
+            redeemers: tx.redeemers.concat(purposes.map(|p| (p, Data.I(Int.zero)))),
+        }
     }
 
     ## Attacks on which two versions of the scripts disagree.
