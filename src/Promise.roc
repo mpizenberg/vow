@@ -114,17 +114,24 @@ ending = |kind, r, p| {
 ratio_of : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp -> Try(Ratio, Syntax.Error)
 ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, kind.name, [], e)? {
     Num(r) => {
-        only_known_totals(kind, [r.num, r.den], Syntax.Exp.pos(e))?
+        about(protocol, kind, [r.num, r.den], Syntax.Exp.pos(e))?
         Ok(r)
     }
     _ => error(Syntax.Exp.pos(e), "I expected an amount, and `${Syntax.Exp.show(e)}` is not one.")
 }
 
-# What belongs to a state can only change a total that the state keeps.
-only_known_totals : Model.Kind, List(Poly), Syntax.Pos -> Try({}, Syntax.Error)
-only_known_totals = |kind, polys, at| {
+# A promise is judged by what happens to one state, so it can't be about others. What belongs to a
+# state can only change a total that the state keeps.
+about : Model.Protocol, Model.Kind, List(Poly), Syntax.Pos -> Try({}, Syntax.Error)
+about = |protocol, kind, polys, at| {
     kept = Tighten.hypotheses(kind.invariants).join_map(Poly.vars)
-    match polys.join_map(Poly.vars).find_first(|v| v.starts_with("total ") and !kept.contains(v)) {
+    others = protocol.kinds.drop_if(|k| k.name == kind.name)
+    named = polys.join_map(Poly.vars)
+    match named.find_first(|v| others.any(|k| v.starts_with("${Model.variable(k.name)}.") or k.claim.map_ok(|c| "${c}.supply") == Ok(v))) {
+        Ok(v) => return error(at, "This promise is about `${Model.variable(kind.name)}`, and `${v}` belongs to another state.")
+        Err(_) => {}
+    }
+    match named.find_first(|v| v.starts_with("total ") and !kept.contains(v)) {
         Ok(v) => error(at, "Nothing keeps track of `${v}`. Say `where` on `${kind.name}` how it relates to its fields.")
         Err(_) => Ok({})
     }
@@ -166,8 +173,8 @@ keeps = |source, { protocol, spends, creates }, e, at| {
     if kind.claim.is_err() {
         return error(at, "Nothing checks a new `${kind.name}`, because it has no claim. A promise about it can't start being true.")
     }
-    only_known_totals(kind, Tighten.hypotheses(facts), at)?
-    new = creates.keep_if(|r| r.kind == kind.name).map(|r| settle(r.name, Tighten.known(protocol, kind, r), facts))
+    about(protocol, kind, Tighten.hypotheses(facts), at)?
+    new = creates.keep_if(|r| r.kind == kind.name).map(|r| settle(r.name, Tighten.known(protocol, kind, r), facts.map(|f| Model.Fact.map(f, Tighten.none_yet))))
     old = spends.keep_if(|r| r.kind == kind.name and match r.next {
         Stays => Bool.True
         Turns(c) => c.kind == kind.name
@@ -285,9 +292,9 @@ can = |source, { protocol, spends, creates: _ }, who, name, args, conditions, at
             AtLeastZero(p) => Poly.vars(p).any(|v| v.contains(".seal of "))
             _ => Bool.False
         })
-        # A state can't hold less than nothing.
+        # A state can't hold less than nothing, nor can a person get less than nothing as its rest.
         holds = match r.next {
-            Stays | Turns(_) => after.map(|x| Model.Fact.AtLeastZero(x.value))
+            Stays | Turns(_) | Ends(Ok(_)) => after.map(|x| Model.Fact.AtLeastZero(x.value))
             _ => []
         }
         worst([settle(r.name, conditions_met, room), settle(r.name, conditions_met.concat(window), checks.concat(holds))])
@@ -358,10 +365,12 @@ amounts = |deal| {
     var $receivers = []
     for p in deal.payments {
         got = quotient("payment ${$paid.len().to_str()}", p.amount, p.round, Bool.True)
-        if !$receivers.contains(p.to) {
-            $receivers = $receivers.append(p.to)
+        # A new state gets all it holds in one output, and a person one for each asset.
+        receiver = (p.to, if p.made.is_ok() { "" } else { p.asset.key })
+        if !$receivers.contains(receiver) {
+            $receivers = $receivers.append(receiver)
         }
-        k = $receivers.find_first_index(|t| t == p.to) ?? 0
+        k = $receivers.find_first_index(|x| x == receiver) ?? 0
         name = Rule.paid(k, p.asset)
         $paid = match $paid.find_first_index(|q| q.name == name) {
             Ok(j) => $paid.update(j, |q| { ..q, value: Poly.plus(q.value, got.amount) }) ?? $paid

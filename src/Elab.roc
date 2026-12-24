@@ -67,9 +67,9 @@ Elab :: [].{
         deals = source.actions.map_try(|a| deal(base, kinds, a))?.map(|d| { ..d, facts: Unique.of(d.facts.concat(not_zero(d, kinds, params.facts))) })
         for d in deals {
             polys = d.facts.join_map(polys_of).concat(d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| [r.num, r.den]))
-            known = deals.keep_if(|x| x.state == d.state).join_map(|x| x.params).concat(kinds.join_map(|k| k.reads.map(|r| r.name)))
+            known = deals.keep_if(|x| x.state == d.state).join_map(|x| x.params)
             match polys.join_map(Poly.vars).find_first(|v| v.starts_with("total ") and !known.contains(v.drop_prefix("total "))) {
-                Ok(v) => return error(d.at, "`${d.action}` needs `${v}`, but it can only see the actions on its own state.")
+                Ok(v) => return error(d.at, "`${d.action}` needs `${v}`, but it only sees the actions on its own state. A state can keep a total in a field.")
                 Err(_) => {}
             }
         }
@@ -243,6 +243,9 @@ kind = |base, s| {
     d = state_fields(base.source, s)?
     scope = { ..base, names: d.names.concat(base.names) }
     holds = held_assets(scope, s)?
+    for h in holds {
+        claim_of(base.source, h.asset, [s.name], s.at)?
+    }
     value = Expr.Free("${own}.value")
     amounts = holds.map(|h| {
         name: "${own}.${h.label}",
@@ -258,7 +261,7 @@ kind = |base, s| {
     seal = if base.source.states.any(|x| x.of == Ok(s.name)) { Ok(seal_of(s.name)) } else { Err(NoSeal) }
     sealed = match (seal, s.of) {
         (Ok(a), _) => [seals_in(a, own)]
-        (_, Ok(whole)) => [seals_in(seal_of(whole), own)]
+        (_, Ok(whole)) => [seals_in(member_seal(whole, own), own)]
         _ => []
     }
     known = {
@@ -309,10 +312,9 @@ kind = |base, s| {
 # The claims and seals that a state holds.
 tokens : Model.Kind -> List(Model.Asset)
 tokens = |k| {
-    id = Expr.Free("${Model.variable(k.name)}.id")
     claims = k.claim.map_ok(|c| [claim_asset(c, k.name)]) ?? []
     seals = match k.of {
-        Ok(whole) => [{ ..seal_of(whole), name: Expr.Call(Prim.cons_bytes, [Expr.int(0), id]) }]
+        Ok(whole) => [member_seal(whole, Model.variable(k.name))]
         Err(_) => k.seal.map_ok(|s| [s]) ?? []
     }
     claims.concat(seals)
@@ -406,10 +408,14 @@ claim_asset = |claim, state| {
 
 # The claims of a state are named by its identity, and its seals by a zero before it.
 seal_of : Str -> Model.Asset
-seal_of = |state| {
-    key: "seal of ${state}",
-    policy: Expr.Free("hash:${state}"),
-    name: Expr.Call(Prim.cons_bytes, [Expr.int(0), Expr.Free("${Model.variable(state)}.id")]),
+seal_of = |state| member_seal(state, Model.variable(state))
+
+# The same seal, as a state that stores the same identity names it.
+member_seal : Str, Str -> Model.Asset
+member_seal = |whole, own| {
+    key: "seal of ${whole}",
+    policy: Expr.Free("hash:${whole}"),
+    name: Expr.Call(Prim.cons_bytes, [Expr.int(0), Expr.Free("${own}.id")]),
 }
 
 seals_in : Model.Asset, Str -> Model.Read
@@ -714,6 +720,14 @@ deal = |base, kinds, a| {
         Ok(s) => state_fields(base.source, s)?.names
         Err(_) => []
     }
+    # What it stores doesn't prove which state it belongs to.
+    beside_reads = base_reads(beside).map(|r| match own.map_ok(|k| k.seal) {
+        Ok(Ok(seal)) => {
+            held = seals_in(seal, beside.map_ok(|k| Model.variable(k.name)) ?? "")
+            if held.name == r.name { held } else { r }
+        }
+        _ => r
+    })
     state_names = kinds.map(|k| (Model.variable(k.name), Model.Val.StateOf(k.name)))
     for (name, at) in locals(a) {
         if own_fields.any(|(f, _)| f == name) {
@@ -743,7 +757,10 @@ deal = |base, kinds, a| {
     facts = a.body.map_try(|s| match s.what {
         Given(name, type, from) => {
             asset = match eval(outer, from)? {
-                AssetOf(x) => x
+                AssetOf(x) => {
+                    claim_of(base.source, x, [], s.at)?
+                    x
+                }
                 _ => return error(s.at, "`${Syntax.Exp.show(from)}` should be the asset that marks the source.")
             }
             output = Expr.Free("fact:${name}")
@@ -788,7 +805,7 @@ deal = |base, kinds, a| {
         next: Stay,
         creates: [],
         side: beside.map_ok(|k| k.name).map_err(|_| NoSide),
-        reads: base_reads(own).concat(base_reads(beside)).concat(chosen.concat(given).join_map(|c| c.reads)).concat(facts.join_map(|f| f.reads)),
+        reads: base_reads(own).concat(beside_reads).concat(chosen.concat(given).join_map(|c| c.reads)).concat(facts.join_map(|f| f.reads)),
     }
     (acted, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
     outside = given.map(|g| (g.name, g.val)).concat(facts.map(|f| (f.name, f.val)))
@@ -817,7 +834,15 @@ deal = |base, kinds, a| {
         _ => {}
     }
     used = states.concat(finished.creates.map(|c| c.kind))
-    match kinds.find_first(|k| !used.contains(k.name) and read.any(|v| v.starts_with("${Model.variable(k.name)}."))) {
+    turned = match finished.next {
+        Become(c) => [c.kind]
+        _ => []
+    }
+    for moved in finished.moves.map(|m| m.asset).concat(finished.payments.map(|p| p.asset)) {
+        claim_of(base.source, moved, used.concat(turned), a.at)?
+    }
+    of_kind = |k, v| v.starts_with("${Model.variable(k.name)}.") or k.claim.map_ok(|c| "${c}.supply") == Ok(v)
+    match kinds.find_first(|k| !used.contains(k.name) and read.any(|v| of_kind(k, v))) {
         Ok(k) => return error(a.at, "`${a.name}` reads `${Model.variable(k.name)}`, but no flow or change of it says which one.")
         Err(_) => {}
     }
@@ -899,6 +924,13 @@ not_zero = |d, kinds, known| {
     Rule.divisors(d).drop_if(kept).map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).drop_if(|f| known.contains(f))
 }
 
+# A claim is only known by the state that it is a claim on.
+claim_of : Syntax.Protocol, Model.Asset, List(Str), Syntax.Pos -> Try({}, Syntax.Error)
+claim_of = |source, asset, states, at| match source.claims.find_first(|c| c.name == asset.key) {
+    Ok(c) if !states.contains(c.of) => error(at, "`${c.name}` is a claim on a `${c.of}`, and nothing here says which one. Take the asset as a field or a parameter.")
+    _ => Ok({})
+}
+
 genuine : Try(Model.Kind, err) -> List(Model.Fact)
 genuine = |own| own.map_ok(|k| k.genuine) ?? []
 
@@ -942,6 +974,12 @@ creation = |scope, kinds, name, args, at| {
     stored = List.map2(fields, slots, |f, v| (f, v)).drop_if(|(f, _)| is_owner(s, f)).map_try(|(f, v)| {
         encode(scope.source, f.type, "${Model.variable(name)}.${f.name}", v, at)
     })?.join()
+    for part in stored {
+        match part {
+            Computed(field, value) if Poly.mentions(value, "now") => return error(at, "`${field}` can't store the time, because a script only knows an interval. Take it as a parameter, and say `before` or `after` it.")
+            _ => {}
+        }
+    }
     assets = held_assets({ ..scope, names: values.concat(scope.names) }, s)?.map(|h| { name: "${Model.variable(name)}.${h.label}", asset: h.asset })
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
     Ok({ kind: name, slots: stored, assets, holds: [], stake: staking, claim, mark: mark(scope.source, s), first: first_slot(scope.source, s) })
@@ -963,6 +1001,9 @@ statement = |scope, kinds, d, s| match s.what {
             tied = k.of.is_ok() or old.map_ok(|x| x.of.is_ok() or x.claim.is_ok()) == Ok(Bool.True)
             if Model.variable(k.name) != from and tied {
                 return error(s.at, "`${from}` can't become `${to}`. States with claims, and those that belong to another one, stay of the same kind until they end.")
+            }
+            if Model.variable(k.name) != from and k.seal.is_ok() {
+                return error(s.at, "Other states belong to a `${k.name}`, so only an action that starts with `new ${to}` can create one.")
             }
             c = creation(scope, kinds, k.name, args, s.at)?
             Ok((leads_to(d, Become(c), s.at)?, scope))

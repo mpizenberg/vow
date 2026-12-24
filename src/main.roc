@@ -14,6 +14,7 @@ import Lower
 import Model
 import Parser
 import Play
+import Poly
 import Promise
 import Rule
 import Syntax
@@ -278,6 +279,13 @@ show_rule = |r| {
     ["${r.kind}: ${r.name}", "  hints ${r.hints->Str.join_with(", ")}"]
         .concat(r.facts.map(|f| "  fact ${Model.Fact.to_str(f)}"))
         .concat(r.changes.map(|c| "  change ${line(c)}"))
+        .concat(match r.next {
+            Turns(c) => ["  becomes ${c.kind}"].concat(c.slots.join_map(|s| match s {
+                Computed(name, value) if value != Poly.named(name) => ["  sets ${name}: ${value.to_str()}"]
+                _ => []
+            }))
+            _ => []
+        })
         .concat(r.payments.map(|p| "  pays ${p.lines.map(line)->Str.join_with(", ")}"))
         ->Str.join_with("\n")
 }

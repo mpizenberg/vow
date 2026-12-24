@@ -24,7 +24,7 @@ redeem(s) by anyone
   caller -> pool : s Share
   pool -> caller : s * worth asset, rounding for pool
 
-insure(cover, start: Time, who: Owner) by anyone, before start
+insure(cover, start: Time, who: Owner) by anyone, before start, after start - 86_400_000
   caller -> new policy(who, cover, start) : 2_000_000 ada
   caller -> pool : cover * rate asset, rounding for pool
   pool becomes pool(locked: locked + cover)

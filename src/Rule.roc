@@ -60,7 +60,7 @@ Rule :: [].{
     creating = |protocol, kind| {
         opened = protocol.deals.keep_if(|d| d.state.is_err() and d.creates.any(|c| c.kind == kind.name)).map_try(|d| opening(kind, d))?
         from_others = protocol.deals.map_try(|d| match d.next {
-            Become(c) if c.kind == kind.name and d.state != Ok(kind.name) => {
+            Become(c) if c.kind == kind.name and d.state != Ok(kind.name) and kind.claim.is_ok() => {
                 facts = Rule.throughout(d, restated(protocol, kind, d, c))?
                 Ok([{
                     name: d.action,

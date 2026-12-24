@@ -77,6 +77,10 @@ Tighten :: [].{
         { known: Tighten.known(protocol, { ..kind, invariants: [], seal: Err(NoSeal) }, r).map(seen), seen }
     }
 
+    ## Nothing belongs to a new state.
+    none_yet : Poly -> Poly
+    none_yet = |p| Poly.replace(p, Poly.vars(p).keep_if(is_total).map(|v| { name: v, value: Poly.zero }))
+
     ## What facts say about numbers, as polynomials that are never negative.
     hypotheses : List(Model.Fact) -> List(Poly)
     hypotheses = |facts| facts.join_map(|f| numeric(f) ?? [])
@@ -137,7 +141,7 @@ is_possible = |protocol, kind, r| !Tighten.follows(Tighten.known(protocol, kind,
 creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
 creating = |protocol, kind| {
     Rule.creating(protocol, kind)?.map_try(|r| {
-        needed = { ..r, facts: Unique.of(r.facts.concat(kind.invariants).concat(kind.genuine).concat(natural(kind))).map(|f| during(Model.Fact.map(f, none_yet), Poly.named("now.from"))) }
+        needed = { ..r, facts: Unique.of(r.facts.concat(kind.invariants).concat(kind.genuine).concat(natural(kind))).map(|f| during(Model.Fact.map(f, Tighten.none_yet), Poly.named("now.from"))) }
         if is_possible(protocol, kind, needed) {
             Ok(lean(protocol, kind, needed))
         } else {
@@ -165,10 +169,6 @@ during = |f, moment| Model.Fact.map(f, |p| Poly.replace(p, [{ name: "now", value
 
 is_total : Str -> Bool
 is_total = |v| v.starts_with("total ")
-
-# Nothing belongs to a new state.
-none_yet : Poly -> Poly
-none_yet = |p| Poly.replace(p, Poly.vars(p).keep_if(is_total).map(|v| { name: v, value: Poly.zero }))
 
 # What is known about a state that ends beside its whole. Its numbers are part of the totals.
 beside : Model.Protocol, Rule.Rule -> List(Model.Fact)
@@ -240,7 +240,7 @@ after = |protocol, kind, r| {
         Stays => stated(kind.invariants.concat(kind.genuine), Rule.finals(kind, r))
         Turns(c) if c.kind == kind.name => stated(Unique.of(kind.invariants.concat(kind.genuine).concat(natural(kind))), Rule.finals(kind, r))
         Turns(c) if c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
-            Ok(k) => stated(Unique.of(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, none_yet))
+            Ok(k) => stated(Unique.of(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, Tighten.none_yet))
             Err(_) => []
         }
         _ => []

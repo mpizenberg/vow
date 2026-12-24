@@ -540,7 +540,8 @@ real = |e, shape, name| {
     match shape {
         # The ledger only accepts outputs for real addresses, so whoever is paid here can be paid later.
         Address => Expr.same_data(Expr.field(Expr.at(outputs, hint(name)), 0), e)
-        Bytes => Expr.less(Expr.int(-1), length)
+        # As long as any hash or name. Longer ones could make a transaction too large.
+        Bytes => Expr.at_most(length, Expr.int(64))
         Hash => Expr.same_int(length, Expr.int(28))
         # A key or a script.
         Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash, name)])
