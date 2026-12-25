@@ -46,6 +46,13 @@ Exercise.supply` closes that, so the existing form is enough and payments need n
 for "every action". Eight other protocols had the same gap. Where a flag says that a payment was made,
 as in the launchpad, the promise is that only the paying action sets it: `only finish lowers 1 - sale.paid`.
 
+*Rejected: `vow check` listing the actions that avoid a payment, such as `without paying lender: seize, unlock`.*
+A prototype noticed 14 of 16 harmful actions added to our protocols, and the `only` promises 15. On the
+protocols as they are, it listed nothing that was wrong with them. A new theft would only add a name to
+a list, where a promise fails. The test is exact when the amount is a change, as in `due - final due`,
+but that is 3 of 17 payment promises. The others needed three rules of thumb, which still missed a rental
+extended for free. All this took 40 lines of the prover.
+
 Matching the text of the flows would miss both a change of rounding and a change of accounting.
 For example, a borrower can still pay exactly `n` while the loan forgives `n + 1`. The promise
 `pay -> lender : due - final due asset` catches the missing unit. When a payment comes from
