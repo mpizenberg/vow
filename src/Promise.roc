@@ -32,7 +32,7 @@ Promise :: [].{
             OnlyLower(names, e) => steps(source, checked, names, e, p.at, |before, after| Model.Fact.AtLeastZero(Ratio.excess(after, before)))?
             OnlyMove(names, e) => steps(source, checked, names, e, p.at, |before, after| Model.Fact.IsZero(Ratio.excess(after, before)))?
             Keeps(e) => keeps(source, checked, e, p.at)?
-            Pays(name, who, due) => pays(source, checked, name, who, due, p.at)?
+            Pays(name, who, due, each) => pays(source, checked, name, who, due, each, p.at)?
             NeverBoth(a, b) => never_both(checked, a, b, p.at)?
             Can(who, name, args, conditions) => can(source, checked, who, name, args, conditions, p.at)?
         }
@@ -142,11 +142,39 @@ about = |protocol, kind, polys, at| {
         Ok(v) => return error(at, "This promise is about `${Model.variable(kind.name)}`, and `${v}` belongs to another state.")
         Err(_) => {}
     }
-    match named.find_first(|v| v.starts_with("total ") and !kept.contains(v)) {
+    match named.find_first(|v| v.starts_with("total ") and !kept.contains(v) and !is_overall(kind, v)) {
         Ok(v) => error(at, "Nothing keeps track of `${v}`. Say `where` on `${kind.name}` how it relates to its fields.")
         Err(_) => Ok({})
     }
 }
+
+# Whether this is a sum over all states of a kind that belong to no other.
+is_overall : Model.Kind, Str -> Bool
+is_overall = |kind, name| kind.of.is_err() and name.starts_with("total ${Model.variable(kind.name)}.")
+
+# What a rule adds to the sum of `name` over all states of a kind. Each has its own output, and scripts
+# don't count one for two. A new state that holds another asset doesn't make up for what this one loses.
+added : Model.Kind, Model.Kind, Rule.Rule, Str -> Poly
+added = |kind, whose, r, name| {
+    of_asset = |assets, key| assets.any(|a| a.name == name and (whose.name != kind.name or a.asset.key == key))
+    created = r.payments.join_map(|p| match p.made {
+        Ok(c) if c.kind == kind.name => p.lines.keep_if(|l| of_asset(c.assets.keep_if(|a| a.asset.key == l.asset.key), own_asset(kind, name)))
+        _ => []
+    }).fold(Poly.zero, |sum, l| Poly.plus(sum, l.amount))
+    changed = if whose.name == kind.name {
+        Poly.minus(ending(kind, r, Poly.named(name)), Poly.named(name))
+    } else {
+        match r.next {
+            Turns(c) if c.kind == kind.name => Rule.becoming(whose, r, c).find_first(|x| x.name == name).map_ok(|x| x.value) ?? Poly.zero
+            _ => Poly.zero
+        }
+    }
+    Poly.plus(created, changed)
+}
+
+# The key of the asset whose amount has this name.
+own_asset : Model.Kind, Str -> Str
+own_asset = |kind, name| kind.holds.find_first(|h| Rule.quantity(kind, h.asset) == name).map_ok(|h| h.asset.key) ?? ""
 
 positive : Poly -> Model.Fact
 positive = |p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))
@@ -165,6 +193,16 @@ steps = |source, checked, excepted, e, at, goal| {
         after = Ratio.map(before, leads)
         exists = before.by.drop_if(|p| shared.contains(p)).join_map(|p| [positive(p), positive(leads(p))])
         sure(protocol, whose, r, [goal(before, after)].concat([before, after].map(|x| Model.Fact.AtLeastZero(x.den))).concat(exists))
+    }
+    named = [before.num, before.den].join_map(Poly.vars)
+    if named.any(|v| is_overall(kind, v)) {
+        if !named.all(|v| is_overall(kind, v) or v.starts_with("param:")) {
+            return error(at, "A total over every `${kind.name}` can't be compared with one of them.")
+        }
+        all = protocol.kinds.map_try(|k| Tighten.without(checked, excepted, k).map_ok(|found| found.map(|r| (k, r))))?.join()
+        return Ok(worst(all.map(|(k, r)| judged(r, k, |p| {
+            Poly.replace(p, Poly.vars(p).keep_if(|v| is_overall(kind, v)).map(|v| { name: v, value: Poly.plus(Poly.named(v), added(kind, k, r, v.drop_prefix("total "))) }))
+        }))))
     }
     alone = rules.map(|r| judged(r, kind, |p| ending(kind, r, p)))
     # A state that belongs to another one ends beside it.
@@ -209,15 +247,19 @@ action = |{ protocol, spends, .. }, name, at| {
 
 # A payment is measured at its marked outputs. The rest is a separate output, after all moves
 # and without the claims and seals that end with the state.
-pays : Syntax.Protocol, Tighten.Checked, Str, Syntax.Exp, Syntax.Amount, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
-pays = |source, checked, name, who, due, at| {
+pays : Syntax.Protocol, Tighten.Checked, Str, Syntax.Exp, Syntax.Amount, Try(Syntax.Pick, [Once]), Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
+pays = |source, checked, name, who, due, each, at| {
     { deal, kind, rules } = action(checked, name, at)?
-    { to, asset, amount } = Elab.payment(source, checked.protocol, kind, who, due, at)?
+    { to, asset, amount, list } = Elab.payment(source, checked.protocol, kind, who, due, each, at)?
     about(checked.protocol, kind, [amount.num, amount.den].concat(amount.by), at)?
     if rules.is_empty() {
         return Ok(Broken("${name}, which is never possible", [], Err(NoRule)))
     }
     whom = Syntax.Exp.show(who)
+    match list {
+        Ok(everyone) => return Ok(worst(rules.map(|r| pays_each(checked.protocol, kind, r, { list: everyone, to, asset, amount, whom }))))
+        Err(_) => {}
+    }
     approver = Elab.approver(source, checked.protocol, kind.name, who)?
     unpaid = if deal.facts.contains(Approved(approver)) {
         "which `${whom}` approves, so the script does not check what `${whom}` gets"
@@ -253,6 +295,22 @@ pays = |source, checked, name, who, due, at| {
         }
     })
     Ok(worst(judged))
+}
+
+# What a list holds is only known from the check that a new state goes through.
+pays_each : Model.Protocol, Model.Kind, Rule.Rule, { list : Expr, to : Expr, asset : Model.Asset, amount : Ratio, whom : Str } -> Promise.Verdict
+pays_each = |protocol, kind, r, due| {
+    about_each = |facts, paid| facts.join_map(|f| match f {
+        Every(x) if x.list == due.list and x.paid == paid => x.facts
+        _ => []
+    })
+    got = about_each(r.facts, Ok({ to: due.to, asset: due.asset }))
+    if got.is_empty() {
+        return Broken("${r.name}, which need not pay each `${due.whom}` any `${due.asset.key}`", [], Err(NoRule))
+    }
+    values = about_each(kind.shape.concat(kind.test ?? []), Err(Unpaid))
+    goals = due.amount.by.map(positive).append(Model.Fact.AtLeastZero(Ratio.excess(Ratio.named("each paid"), due.amount)))
+    conditional(protocol, kind, allowed_by(r, Tighten.known(protocol, kind, r).concat(Tighten.hypotheses(got.concat(values))), goals))
 }
 
 never_both : Tighten.Checked, Str, Str, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
@@ -350,7 +408,7 @@ can = |source, checked, who, name, args, conditions, at| {
         conditions_met = known.concat(Tighten.hypotheses(stated)).concat(amounts_given).concat(claims).concat(used.rounding)
         checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
             # Whoever acts gives values that make sense.
-            Approved(_) | Real(_, _) | Different(_, _) => Bool.True
+            Approved(_) | Real(_, _) | Every(_) | Different(_, _) => Bool.True
             # Seals prove that the states are genuine, but a state can't end before all have returned.
             IsZero(p) => Poly.vars(p).any(|v| v.contains(".seal of ") and !v.starts_with("${Model.variable(kind.name)}."))
             _ => Bool.False

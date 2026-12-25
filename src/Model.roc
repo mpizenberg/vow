@@ -35,17 +35,23 @@ Model :: [].{
         AtLeastZero(Poly),
         IsZero(Poly),
         SameData(Expr, Expr),
+        # The first bytes come before the others in the order of the ledger.
+        Before(Expr, Expr),
         Approved(Model.Approval),
         # Data has the shape that the ledger gives to such a value.
         Real(Expr, Model.Shape),
+        # Facts that hold for every element of a list, whose numbers `reads` names. If each is also `paid`,
+        # `each paid` is what one gets, in an output of its own.
+        Every({ list : Expr, reads : List(Model.Read), facts : List(Model.Fact), paid : Try({ to : Expr, asset : Model.Asset }, [Unpaid]) }),
         Different(Model.Asset, Model.Asset),
     ].{
         is_eq : Model.Fact, Model.Fact -> Bool
         is_eq = |a, b| match (a, b) {
             (AtLeastZero(p), AtLeastZero(q)) | (IsZero(p), IsZero(q)) => p == q
-            (SameData(p, q), SameData(r, s)) => p == r and q == s
+            (SameData(p, q), SameData(r, s)) | (Before(p, q), Before(r, s)) => p == r and q == s
             (Approved(p), Approved(q)) => p == q
             (Real(p, s), Real(q, t)) => p == q and s == t
+            (Every(x), Every(y)) => x.list == y.list and x.facts == y.facts and x.paid == y.paid
             (Different(p, q), Different(r, s)) => p.key == r.key and q.key == s.key
             _ => Bool.False
         }
@@ -62,19 +68,20 @@ Model :: [].{
             AtLeastZero(p) => "${p.to_str()} >= 0"
             IsZero(p) => "${p.to_str()} == 0"
             SameData(_, _) => "equal data"
+            Before(_, _) => "bytes in order"
             Approved(_) => "approved"
             Real(_, _) => "a real value"
+            Every({ paid, .. }) => if paid.is_ok() { "a payment to each" } else { "a list of real values" }
             Different(a, b) => "${a.key} is not ${b.key}"
         }
     }
 
     # A script knows that an address is real by an output for it, and the others by what they contain.
     # `AtLeast` is a list with that many elements.
-    Shape := [Address, Credential, Hash, Bytes, Point, All(Model.Shape), AtLeast(U64)].{
+    Shape := [Address, Credential, Hash, Bytes, Point, AtLeast(U64)].{
         is_eq : Model.Shape, Model.Shape -> Bool
         is_eq = |a, b| match (a, b) {
             (Address, Address) | (Credential, Credential) | (Hash, Hash) | (Bytes, Bytes) | (Point, Point) => Bool.True
-            (All(x), All(y)) => x == y
             (AtLeast(n), AtLeast(m)) => n == m
             _ => Bool.False
         }
@@ -197,9 +204,20 @@ Model :: [].{
         deals : List(Model.Deal),
     }
 
-    ## Whether some action changes a state without the one it belongs to.
-    acts_alone : Protocol, Str -> Bool
-    acts_alone = |protocol, kind| protocol.deals.any(|d| d.state == Ok(kind))
+    ## Whether a fact is about payments to everyone in a list.
+    is_paid : Model.Fact -> Bool
+    is_paid = |fact| match fact {
+        Every({ paid, .. }) => paid.is_ok()
+        _ => Bool.False
+    }
+
+    ## Whether a transaction can leave a state of this kind where there was one before.
+    goes_on : Protocol, Str -> Bool
+    goes_on = |protocol, kind| protocol.deals.any(|d| match d.next {
+        Stay => d.state == Ok(kind)
+        Become(c) => c.kind == kind
+        End(_) => Bool.False
+    })
 
     ## The name by which actions refer to a state: its kind with a small first letter.
     variable : Str -> Str

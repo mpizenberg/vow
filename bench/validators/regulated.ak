@@ -1,9 +1,10 @@
 use aiken/builtin.{
-  b_data, constr_data, head_list, insert_value, lookup_value, un_list_data,
-  un_value_data,
+  b_data, constr_data, drop_list, head_list, insert_value, lookup_value,
+  un_i_data, un_list_data, un_value_data,
 }
 use vow.{
-  Context, Tx, approves, at, both, datum_of, first, owner_of, second, with_value,
+  Context, Tx, approves, at, both, datum_of, first, fourth, none, owner_of,
+  second, with_value,
 }
 
 pub type Redeemer {
@@ -60,7 +61,8 @@ validator holding {
     let tokens = lookup_value(token(), token_name, _)
     let roster = second(at(reference_inputs, roster))
     let member = at(un_list_data(head_list(un_list_data(datum_of(roster)))), _)
-    // A new holding gets at least an amount.
+    // A new holding gets at least an amount. It comes after all successors, because one of them could
+    // look just like it.
     let pays = fn(pay, to, amount) {
       let paid = at(outputs, pay)
       (
@@ -69,7 +71,9 @@ validator holding {
           [first(first(out)), constr_data(0, [constr_data(0, [member(to)])])],
         )
       )
+        |> both(drop_list(un_i_data(pay), inputs) == [])
         |> both(datum_of(paid) == ref)
+        |> both(fourth(paid) == none())
         |> both(amount <= tokens(un_value_data(second(paid))))
     }
     let sends = fn(amount) {

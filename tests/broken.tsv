@@ -44,7 +44,6 @@ lending	lent: lent + d	lent: lent + time since start	`pool.lent` can't store the
 crowdfunding	where campaign.money == Pledge.supply, Pledge.supply >= 1	where campaign.money >= 1	refundable: NOT PROVED
 bond	promise closable: issue.issuer can close when Note.supply == 0	promise closable: issue.issuer can close	closable: NOT PROVED
 option	buy(t in menu) by anyone, before t.until\n  caller -> writer	buy(t in menu, friend: Party) by anyone, before t.until\n  caller -> friend	`buy` issues claims, but the script that issues them can't tell whether this payment was made.
-option	promise covered:	promise free: writer can cancel\npromise covered:	free: NOT PROVED for a `Listed` whose fields make no sense, which nothing can tell
 option	rounding for writer	rounding for caller	proceeds: NOT PROVED for exercise
 option	caller -> writer : n * strike	caller -> writer : (n - 1) * strike	proceeds: NOT PROVED for exercise
 loans	loan(due: due - n)	loan(due: due - n - 1)	credited: NOT PROVED for pay
@@ -88,3 +87,17 @@ dutch	promise floor	cheapen by anyone\n  lot becomes lot(low: 0)\n\npromise floo
 seedelf	spend by owner	spend by 1 of [owner, owner]	`owner` can only approve alone, not in a group.
 seedelf	only spend lowers purse.ada	never lowers purse.ada	saved: NOT PROVED
 seedelf	promise found	claimed by anyone\n  elf -> caller : 1 ada\n\npromise found	found: NOT PROVED
+marketplace	c in cuts, rounding for c	c in cuts	This amount may not be a whole number. Say who gains the remainder, as in `rounding for c`.
+marketplace	caller -> c.to	listing -> c.to	Only the caller can pay each person in a list, and each has to be a Party.
+marketplace	promise royal: buy -> c.to : price * c.share	promise royal: buy -> c.to : price * c.share * 2	royal: NOT PROVED for buy
+marketplace	promise royal: buy -> c.to : price * c.share, each c in cuts	promise royal: delist -> c.to : price * c.share, each c in cuts	royal: NOT PROVED for delist / reprice, which need not pay each
+marketplace	state Offer(bidder: Party, collection: Bytes, price: Money, cuts: List<Cut>)	state Grid(holder: Party, rows: List<List<Cut>>)\n  holds ada, staked by holder\n\nregrid(to: List<List<Cut>>) by holder\n  grid becomes grid(rows: to)\n\nstate Offer(bidder: Party, collection: Bytes, price: Money, cuts: List<Cut>)	is a list of lists
+marketplace	sell(item: Asset) by anyone	sell(item: Asset, n) by anyone\n  caller -> c.to : n ada, each c in cuts	What each person gets can only depend on the state and on them.
+marketplace	favor by desk	favor by desk\n  caller -> c.to : price, each c in cuts	An action can only pay everyone in one list.
+programmable	only redeem lowers total	never lowers total	inside: NOT PROVED for redeem
+programmable	given gap: Gap from rules.denylist	given gap: Gap from rules.denylist\n  given other: Holding from token	has no claim, so nothing tells a real one from a fake.
+programmable	new holding(to, token) : n token	new holding(to, rules.denylist) : n token	`holding` doesn't say that it can hold this asset.
+programmable	redeem(n) by owner, rules.issuer	redeem(n) by owner, denied.issuer	I don't know what `denied` is.
+programmable	seize(n, to: Owner) by 1 of [rules.officer, rules.issuer]\n  given rules: Coin from token\n  holding -> new holding(to, token) : n token	seize(n, to: Owner) by 1 of [rules.officer, rules.issuer]\n  given rules: Coin from token\n  holding -> new holding(to, token) : n token\n  holding -> caller : 1 token	inside: NOT PROVED for seize
+regulated	only transfer, move, seize lower holding.token	only transfer, move lower total holding.token	mine: proved
+regulated	holding -> new holding(to) : n token	holding -> new holding(to) : n token\n  holding -> caller : 1 token	inside: NOT PROVED for transfer

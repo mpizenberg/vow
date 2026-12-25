@@ -22,3 +22,4 @@ seize(to in roster.members) by issuer
   holding -> caller : rest
 
 promise mine: only transfer, move, seize lower holding.token
+promise inside: never lowers total holding.token

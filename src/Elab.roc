@@ -96,9 +96,17 @@ Elab :: [].{
     in_promise : Syntax.Protocol, Model.Protocol, Str, List((Str, Str)), Syntax.Exp -> Try(Model.Val, Syntax.Error)
     in_promise = |source, p, kind_name, given, e| eval(promise_scope(source, p, kind_name, given)?, e)
 
-    payment : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp, Syntax.Amount, Syntax.Pos -> Try({ to : Expr, asset : Model.Asset, amount : Ratio }, Syntax.Error)
-    payment = |source, p, k, who, due, at| {
-        scope = promise_scope(source, p, k.name, [])?
+    ## `list` has all those that get a payment each.
+    payment : Syntax.Protocol, Model.Protocol, Model.Kind, Syntax.Exp, Syntax.Amount, Try(Syntax.Pick, [Once]), Syntax.Pos -> Try({ to : Expr, asset : Model.Asset, amount : Ratio, list : Try(Expr, [Once]) }, Syntax.Error)
+    payment = |source, p, k, who, due, each, at| {
+        whole = promise_scope(source, p, k.name, [])?
+        (list, scope) = match each {
+            Ok(pick) => {
+                found = each_in(whole, pick, at)?
+                (Ok(found.list), found.scope)
+            }
+            Err(_) => (Err(Once), whole)
+        }
         to = match eval(scope, who)? {
             Party(address) => address
             _ => return error(Syntax.Exp.pos(who), "A payment promise needs a Party with an address.")
@@ -106,11 +114,11 @@ Elab :: [].{
         (asset, amount) = money({ ..scope, transition: Bool.True }, due, at)?
         claim_of(source, asset, [k.name], at)?
         own = "${Model.variable(k.name)}."
-        known = |v| v.starts_with(own) or v.starts_with("param:") or v == "hash:${k.name}"
+        known = |v| v.starts_with(own) or v.starts_with("param:") or v == "hash:${k.name}" or (v == "item" and list.is_ok())
         if ![to, asset.policy, asset.name].join_map(Expr.free).all(known) {
             return error(at, "The recipient and asset must be known to `${k.name}`.")
         }
-        Ok({ to, asset, amount })
+        Ok({ to, asset, amount, list })
     }
 
     ## Who a promise says can act.
@@ -208,6 +216,20 @@ decode = |source, type, slot, path, at| {
     }
 }
 
+# An element of a list. Those that take several slots are lists of them.
+element : Syntax.Protocol, Syntax.Type, Expr, Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), used : U64 }, Syntax.Error)
+element = |source, type, data, path, at| decode(source, type, |k| if Syntax.Type.is_plain(type) { data } else { Expr.Item(Expr.as_list(data), k) }, path, at)
+
+# The list that `each p in payouts` goes through, and a scope in which `p` is any element of it.
+each_in : Scope, Syntax.Pick, Syntax.Pos -> Try({ list : Expr, reads : List(Model.Read), scope : Scope }, Syntax.Error)
+each_in = |scope, pick, at| match eval(scope, pick.from)? {
+    Items(list, type) => {
+        d = element(scope.source, type, Expr.Free("item"), "each", at)?
+        Ok({ list, reads: d.reads, scope: { ..scope, names: [(pick.name, d.val)].concat(scope.names) } })
+    }
+    _ => error(at, "`${Syntax.Exp.show(pick.from)}` is not a list.")
+}
+
 # The slots that store a value of a type. `path` names it the way `decode` does.
 encode : Syntax.Protocol, Syntax.Type, Str, Model.Val, Syntax.Pos -> Try(List(Model.Slot), Syntax.Error)
 encode = |source, type, path, v, at| {
@@ -238,10 +260,15 @@ encode = |source, type, path, v, at| {
 state_fields : Syntax.Protocol, Syntax.State -> Try(Decoded, Syntax.Error)
 state_fields = |source, s| {
     own = Model.variable(s.name)
+    fields_of(source, s, |i| Expr.Item(Expr.Free("${own}.slots"), i), Expr.Free("${own}.owner"), "${own}.")
+}
+
+# The same, wherever its datum and the owner in its address are.
+fields_of : Syntax.Protocol, Syntax.State, (U64 -> Expr), Expr, Str -> Try(Decoded, Syntax.Error)
+fields_of = |source, s, slot, owner, prefix| {
     offset = first_slot(source, s)
-    stored = s.fields.drop_if(|f| is_owner(s, f))
-    d = decode_all(source, stored, |i| Expr.Item(Expr.Free("${own}.slots"), i + offset), "${own}.")?
-    owners = s.fields.keep_if(|f| is_owner(s, f)).map(|f| (f.name, Model.Val.Owner(Expr.Free("${own}.owner"))))
+    d = decode_all(source, s.fields.drop_if(|f| is_owner(s, f)), |i| slot(i + offset), prefix)?
+    owners = s.fields.keep_if(|f| is_owner(s, f)).map(|f| (f.name, Model.Val.Owner(owner)))
     Ok({ ..d, names: owners.concat(d.names) })
 }
 
@@ -333,7 +360,7 @@ kind = |base, s| {
         }
         if facts.all(lasts) { Ok(facts) } else { error(Syntax.Exp.pos(e), "This may stop being true as time passes.") }
     })?.join()
-    shape = d.names.map_try(|(name, v)| shapes(v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
+    shape = d.names.map_try(|(name, v)| shapes(base.source, v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
     # Whoever locks assets in a state without claims is the only one who knows what is in it.
     checked = if claim.is_ok() { shape?.join() } else { [] }
     test = if claim.is_ok() or s.of.is_ok() { Err(NoTest) } else { shape.map_ok(List.join).map_err(|_| NoTest) }
@@ -353,8 +380,8 @@ tokens = |k| {
 }
 
 # What has to be true of data for it to be such a value. Numbers are checked where they are used.
-shapes : Model.Val, Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
-shapes = |v, at| match v {
+shapes : Syntax.Protocol, Model.Val, Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
+shapes = |source, v, at| match v {
     # The ledger only accepts real addresses, so an owner that is part of one is real.
     Owner(Free(n)) if n.ends_with(".owner") => Ok([])
     Party(e) => Ok([Model.Fact.Real(e, Address)])
@@ -363,17 +390,13 @@ shapes = |v, at| match v {
     Raw(e) => Ok([Model.Fact.Real(e, Bytes)])
     Stealth(g, u) => Ok([Model.Fact.Real(g, Point), Model.Fact.Real(u, Point)])
     AssetOf(a) | Money(a, _) | Price(a, _) => Ok([a.policy, a.name].map(|b| Model.Fact.Real(Expr.from_bytes(b), Bytes)))
-    Group(fields) => fields.map_try(|(_, x)| shapes(x, at)).map_ok(|all| all.join())
-    Items(list, Named(type)) => {
-        shape = match type {
-            "Owner" => Ok(Model.Shape.Credential)
-            "Key" => Ok(Model.Shape.Hash)
-            "Bytes" => Ok(Model.Shape.Bytes)
-            _ => error(at, "is a list of `${type}`, whose elements a script can't check. Only the maker of a state without claims can store one.")
-        }?
-        Ok([Model.Fact.Real(Expr.Call(Prim.list_data, [list]), All(shape))])
+    Group(fields) => fields.map_try(|(_, x)| shapes(source, x, at)).map_ok(|all| all.join())
+    Items(_, ListOf(_)) => error(at, "is a list of lists, which a script can't check.")
+    Items(list, type) => {
+        d = element(source, type, Expr.Free("item"), "each", at)?
+        numbers = d.reads.map(|r| Model.Fact.AtLeastZero(Poly.named(r.name)))
+        Ok([Model.Fact.Every({ list, reads: d.reads, facts: shapes(source, d.val, at)?.concat(d.facts).concat(numbers), paid: Err(Unpaid) })])
     }
-    Items(_, _) => error(at, "is a list of lists, which a script can't check.")
     _ => Ok([])
 }
 
@@ -434,7 +457,8 @@ stake = |s, values| match s.staked {
     Ok(name) => match find(values, name) {
         Ok(Party(address)) => Ok(Expr.field(address, 1))
         Ok(Owner(cred)) => Ok(Elab.staked_by(cred))
-        _ => error(s.at, "`${name}` should be a field of `${s.name}` of type Party or Owner.")
+        Ok(Key(hash)) => Ok(Elab.staked_by(Expr.constr(0, [hash])))
+        _ => error(s.at, "`${name}` should be a field of `${s.name}` of type Party, Owner or Key.")
     }
 }
 
@@ -528,6 +552,10 @@ eval = |scope, e| match e {
                 _ => missing
             }
             Price(a, _) if f == "asset" => Ok(Model.Val.AssetOf(a))
+            AssetOf(a) if f == "policy" => Ok(Model.Val.Raw(Expr.from_bytes(a.policy)))
+            AssetOf(a) if f == "name" => Ok(Model.Val.Raw(Expr.from_bytes(a.name)))
+            Owner(credential) if f == "hash" => Ok(Model.Val.Raw(Expr.field(credential, 0)))
+            Key(hash) if f == "hash" => Ok(Model.Val.Raw(hash))
             Group(fields) => match find(fields, f) {
                 Ok(x) => Ok(x)
                 Err(_) => missing
@@ -535,12 +563,12 @@ eval = |scope, e| match e {
             _ => missing
         }
     }
-    # Over all the states of a kind that belong to one other.
+    # Over all the states of a kind that belong to one other, or over all there are.
     Total(Dot(Name(member, _), field, at), _) if scope.source.states.any(|x| Model.variable(x.name) == member) => {
-        is_field = scope.source.states.any(|x| Model.variable(x.name) == member and x.fields.any(|f| f.name == field))
+        sums = scope.source.states.any(|x| Model.variable(x.name) == member and if x.of.is_ok() { x.fields.any(|f| f.name == field) } else { x.holds.any(|h| held_label(h) == field) })
         match eval(scope, Syntax.Exp.Dot(Name(member, at), field, at))? {
-            Num(r) if is_field and r == Ratio.named("${member}.${field}") => Ok(Model.Val.Num(Ratio.named("total ${member}.${field}")))
-            _ => error(at, "Only a field that is a number has a total.")
+            Num(r) if sums and r == Ratio.named("${member}.${field}") => Ok(Model.Val.Num(Ratio.named("total ${member}.${field}")))
+            _ => error(at, "Only an amount that a state holds has a total or, if it belongs to another state, a field that is a number.")
         }
     }
     Total(Dot(Name(action, _), param, _), _) => Ok(Model.Val.Num(Ratio.named("total ${action}.${param}")))
@@ -596,6 +624,11 @@ eval = |scope, e| match e {
             (Party(p), Party(q)) | (Owner(p), Owner(q)) | (Key(p), Key(q)) | (Raw(p), Raw(q)) if op == "==" => {
                 Ok(Model.Val.Truth([Model.Fact.SameData(p, q)]))
             }
+            (AssetOf(p), AssetOf(q)) if op == "==" => {
+                Ok(Model.Val.Truth([(p.policy, q.policy), (p.name, q.name)].map(|(m, n)| Model.Fact.SameData(Expr.from_bytes(m), Expr.from_bytes(n)))))
+            }
+            (Raw(p), Raw(q)) if op == "<" => Ok(Model.Val.Truth([Model.Fact.Before(p, q)]))
+            (Raw(p), Raw(q)) if op == ">" => Ok(Model.Val.Truth([Model.Fact.Before(q, p)]))
             _ => clash
         }
     }
@@ -783,9 +816,10 @@ deal = |base, kinds, a| {
             _ => "caller"
         },
     }
-    facts = a.body.map_try(|s| match s.what {
+    # Each can come from what an earlier one names.
+    facts = a.body.fold_try([], |earlier, s| match s.what {
         Given(name, type, from) => {
-            asset = match eval(outer, from)? {
+            asset = match eval({ ..outer, names: earlier.map(|f| (f.name, f.val)).concat(outer.names) }, from)? {
                 AssetOf(x) => {
                     claim_of(base.source, x, [], s.at)?
                     x
@@ -793,18 +827,28 @@ deal = |base, kinds, a| {
                 _ => return error(s.at, "`${Syntax.Exp.show(from)}` should be the asset that marks the source.")
             }
             output = Expr.Free("fact:${name}")
-            d = decode(base.source, type, |k| Expr.Item(Expr.as_list(Expr.field(Expr.Item(output, 2), 0)), k), name, s.at)?
+            slot = |k| Expr.Item(Expr.as_list(Expr.field(Expr.Item(output, 2), 0)), k)
             held = { name: "fact:${name}", expr: Expr.Call(Prim.lookup_coin, [asset.policy, asset.name, Expr.as_value(Expr.Item(output, 1))]) }
-            Ok([{ name, type, holder: asset, val: d.val, reads: d.reads.append(held), facts: d.facts.append(Model.Fact.AtLeastZero(Poly.minus(Poly.named(held.name), Poly.of(1)))) }])
+            stated = |d, val, least| earlier.append({ name, type, holder: asset, val, reads: d.reads.append(held), facts: d.facts.append(Model.Fact.AtLeastZero(Poly.minus(Poly.named(held.name), Poly.of(least)))) })
+            match base.source.states.find_first(|x| type == Named(x.name)) {
+                Ok(x) if !base.source.claims.any(|c| c.of == x.name) => error(s.at, "`${x.name}` has no claim, so nothing tells a real one from a fake.")
+                # Whoever holds most of the claims is the state itself.
+                Ok(x) => {
+                    d = fields_of(base.source, x, slot, Expr.field(Expr.field(Expr.field(Expr.Item(output, 0), 1), 0), 0), "${name}.")?
+                    Ok(stated(d, Model.Val.Group(d.names), Model.whole_supply - Model.whole_supply // 2))
+                }
+                Err(_) => {
+                    d = decode(base.source, type, slot, name, s.at)?
+                    Ok(stated(d, d.val, 1))
+                }
+            }
         }
-        _ => Ok([])
-    })?.join()
+        _ => Ok(earlier)
+    })?
     informed = { ..outer, names: facts.map(|f| (f.name, f.val)).concat(outer.names) }
     chosen = a.choices.map_try(|c| match eval(informed, c.from)? {
         Items(list, type) => {
-            element = Expr.at(list, Expr.Free("hint:${c.name}"))
-            slot = |k| if Syntax.Type.is_plain(type) { element } else { Expr.Item(Expr.as_list(element), k) }
-            d = decode(base.source, type, slot, c.name, a.at)?
+            d = element(base.source, type, Expr.at(list, Expr.Free("hint:${c.name}")), c.name, a.at)?
             Ok({ name: c.name, val: d.val, reads: d.reads, facts: d.facts })
         }
         _ => error(a.at, "`${Syntax.Exp.show(c.from)}` is not a list.")
@@ -838,7 +882,7 @@ deal = |base, kinds, a| {
     }
     (acted, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
     outside = given.map(|g| (g.name, g.val)).concat(facts.map(|f| (f.name, f.val)))
-    finished = { ..acted, facts: acted.facts.concat(news(acted, own, outside, a.at)?) }
+    finished = { ..acted, facts: acted.facts.concat(news(base.source, acted, own, outside, a.at)?) }
     read = finished.facts.join_map(|f| match f {
         AtLeastZero(p) | IsZero(p) => Poly.vars(p)
         _ => []
@@ -902,8 +946,8 @@ deal = |base, kinds, a| {
 # What an action must find out about the values it takes from outside: those it stores are real, and
 # the assets it moves are not others that the source calls by another name. A state that takes the
 # place of another one and has claims is checked when its claims are minted.
-news : Model.Deal, Try(Model.Kind, _), List((Str, Model.Val)), Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
-news = |d, own, outside, at| {
+news : Syntax.Protocol, Model.Deal, Try(Model.Kind, _), List((Str, Model.Val)), Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
+news = |source, d, own, outside, at| {
     next = match d.next {
         Become(c) if c.claim.is_err() or Ok(c.kind) == own.map_ok(|k| k.name) => [c]
         _ => []
@@ -915,10 +959,11 @@ news = |d, own, outside, at| {
         _ => []
     })
     real = outside.map_try(|(name, v)| {
-        shapes(v, at).map_err(|e| { ..e, message: "`${name}` ${e.message}" })
+        shapes(source, v, at).map_err(|e| { ..e, message: "`${name}` ${e.message}" })
     })
     checks = if stored.is_empty() { [] } else { real?.join().keep_if(|f| match f {
         Real(e, _) => stored.contains(e) and !d.payments.any(|p| p.to == e)
+        Every({ list, .. }) => stored.contains(Expr.Call(Prim.list_data, [list]))
         _ => Bool.False
     }) }
     # Those among them that involve an asset from outside. The maker of a state chose the others.
@@ -1046,11 +1091,41 @@ statement = |scope, kinds, d, s| match s.what {
     }
     # Read before the choices of an action, which may pick from it.
     Given(_, _, _) => Ok((d, scope))
-    Flow(f) => {
-        from = holder(scope, f.from, s.at)?
-        to = holder(scope, f.to, s.at)?
-        flow(scope, kinds, d, from, to, f, s.at).map_ok(|next| (next, scope))
+    Flow(f) => match f.each {
+        Ok(pick) => pay_each(scope, d, pick, f, s.at).map_ok(|next| (next, scope))
+        Err(_) => {
+            from = holder(scope, f.from, s.at)?
+            to = holder(scope, f.to, s.at)?
+            flow(scope, kinds, d, from, to, f, s.at).map_ok(|next| (next, scope))
+        }
     }
+}
+
+# What everyone in a list gets. The amount only depends on them and on the state, so that nothing else
+# has to be solved for it.
+pay_each : Scope, Model.Deal, Syntax.Pick, { from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, favors : Try(Str, [Exact]), .. }, Syntax.Pos -> Try(Model.Deal, Syntax.Error)
+pay_each = |outer, d, pick, f, at| {
+    { list, reads, scope } = each_in(outer, pick, at)?
+    to = match (holder(scope, f.from, at)?, holder(scope, f.to, at)?) {
+        (Caller, Someone(address)) => address
+        _ => return error(at, "Only the caller can pay each person in a list, and each has to be a Party.")
+    }
+    if d.facts.any(Model.is_paid) {
+        return error(at, "An action can only pay everyone in one list.")
+    }
+    (asset, amount) = money(scope, f.amount, at)?
+    own = d.state.map_ok(|k| "${Model.variable(k)}.") ?? "each."
+    if [amount.num, amount.den].join_map(Poly.vars).any(|v| !["each.", own].any(|p| v.starts_with(p)) and !scope.source.params.any(|p| v == p.name or v.starts_with("${p.name}."))) {
+        return error(at, "What each person gets can only depend on the state and on them.")
+    }
+    if f.favors.is_err() and !amount.is_whole() {
+        return error(at, "This amount may not be a whole number. Say who gains the remainder, as in `rounding for ${pick.name}`.")
+    }
+    if f.favors.is_ok() and f.favors != Ok(pick.name) {
+        return error(at, "Only whoever is paid can gain the remainder here: `rounding for ${pick.name}`.")
+    }
+    enough = Model.Fact.AtLeastZero(Poly.minus(Poly.times(Poly.named("each paid"), amount.den), amount.num))
+    Ok({ ..d, facts: d.facts.append(Model.Fact.Every({ list, reads, facts: [enough], paid: Ok({ to, asset }) })) })
 }
 
 leads_to : Model.Deal, Model.Next, Syntax.Pos -> Try(Model.Deal, Syntax.Error)
@@ -1170,14 +1245,18 @@ flow = |scope, kinds, d, from, to, f, at| {
                 payments: [{ to: address, asset, amount, round, made: Ok(made) }, { to: address, asset: seal, amount: one, round: Exact, made: Ok(made) }].concat(given.payments),
             })
         }
-        # Beside a state that is spent, a new one is paid for like a party. The payment's mark takes
-        # the place of its datum.
+        # Beside a state that is spent, a new one is paid for like a party, before any party.
         Fresh(k, args) if d.state.is_ok() => {
             c = creation(scope, kinds, k, args, at)?
-            if !c.slots.is_empty() or c.claim.is_ok() or d.state != Ok(k) {
-                return error(at, "Only a `${Model.variable(k)}` without fields or claims can be created here.")
+            if c.claim.is_ok() {
+                return error(at, "A `${k}` has claims, so only an action that starts with `new ${Model.variable(k)}` can create one.")
             }
-            Ok({ ..given, payments: given.payments.append({ to: script_address(k, c), asset, amount, round, made: Err(Nothing) }) })
+            others = given.payments.join_map(|p| p.made.map_ok(|m| [m]) ?? [])
+            if !others.is_empty() and others.append(c).any(|m| !m.slots.is_empty()) {
+                return error(at, "An action can only create one `${k}` with fields, with one flow.")
+            }
+            listed(k, c.assets.map(|a| a.asset))?
+            Ok({ ..given, payments: [{ to: script_address(k, c), asset, amount, round, made: Ok(c) }].concat(given.payments) })
         }
         Fresh(k, _) if given.creates.any(|c| c.kind == k) => {
             name = Model.variable(k)

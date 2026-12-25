@@ -149,6 +149,53 @@ Two uses of an action by different people may add change to the same output, and
 carries the ada deposit. Asking for at least the amount costs the same and never blocks an honest
 transaction.
 
+## Everyone in a list gets an output
+
+*Rejected: a fixed number of people, a loop in the language, and a mark on every output.*
+
+A sale on an NFT market pays the seller, the market, and any number of artists, whom the listing names. With
+fields for two artists, a third needs another protocol. `each c in cuts` says it for any number. It is a
+flow with a condition on every element, not a loop: amounts can't depend on other elements or on what
+the action chooses, so nothing has to be solved and the proof is about one element.
+
+The outputs follow each other, so one position is enough for all. If they come right after a payment that is
+marked, they have no mark, which saves 4,300 lovelace in a sale to two artists. Two lists still can't share an
+output: to overlap, one would have to contain the marked payment before the other, which has a datum.
+
+What this can't say is a fee on the sum of a list, because a proof about a sum needs induction. In
+`marketplace` each share is therefore a fraction of the price, on top of it. A seller could ask for less than the
+price, name themselves in the list, and pay a lower fee. JPG Store's scripts take their fee from the sum.
+
+## The rules of a token are found through the token
+
+*Rejected: a registry from policies to rules, as in CIP-113.*
+
+All programmable tokens are at one address, whose owner is the staking part, and each has its own rules. CIP-113
+finds these in a sorted list on chain, which anyone can extend and which proves membership or absence. In Vow the
+token is the claim of the state that holds its rules, and this state keeps most of its claims. So the token
+itself tells which reference input to trust, and there is nothing to maintain. In exchange all tokens have the same
+policy, and a hash for a name. In CIP-113 each has its own policy, and names that its issuer picks.
+
+The state names who else approves each transfer. That can be a script, which runs because of a withdrawal of zero, as
+in CIP-113. Vow can't write that script, only states.
+
+`never lowers total holding.token` says that tokens stay at the address: each action that takes some from a
+holding has to put them into another. It is proved for each rule alone, because no two rules count the same new
+state.
+
+*Not done, though CIP-113 has it:*
+
+- Joining holdings. Whoever gets a hundred payments has a hundred outputs, and pays from each of them. An
+  action could end a holding beside another of the same owner if the script checked that the other
+  one gets everything, and that nobody else counts it too. This takes a new way for a state to end,
+  in every part of the compiler.
+- The upkeep of a denylist. A transfer proves that its owner is in a gap between two neighbours, which a fact
+  states. To add someone means to replace one gap by two, and an action creates one state of a kind. So
+  whoever holds the denylist's tokens is trusted to publish gaps that are true.
+- Statements signed by a key, such as "this owner passed our checks until May". The one who checks has to
+  approve the transfer itself, or publish a fact.
+- New rules for all tokens at once.
+
 ## Rounding protects one side only
 
 *Rejected: requiring the exact rounded amount.*
@@ -478,6 +525,14 @@ false except for a sentence of the reference.
 | Eliminating an amount works with any factor that isn't negative | At a price or a bonus of zero, the check on what the state gets disappeared, and all of it could be taken | A factor that may be zero has to meet one that can't, or the amount stays in the redeemer |
 | Whoever makes up an old state only chooses what it says | A fee to the protocol, due when claims appear, could be skipped | Such an action can only pay someone whom the old state names |
 | Conditions on parameters are never decided when compiling | A correct source didn't build | They are settled like any other |
+
+Writing CIP-113 in Vow showed a fifth. In `regulated`, a holding made by hand could carry the mark that a new one
+gets. If it stayed at its address in the same transaction, a transfer took it for the new holding, and the tokens
+could go anywhere, out of reach of the rules. The Aiken version had the same mistake. New states now come after all
+successors, unless no state of their kind can stay, and every journey is attacked with such a double.
+
+An example that breaks a promise is now run before `vow check` says that there is one. In 1 of 48 cases
+the scripts refused it.
 
 `tests/broken.tsv` holds broken sources with what the compiler must say about each, `tests/verdicts.txt` every verdict, and each journey is attacked
 with people who don't exist.

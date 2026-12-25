@@ -52,6 +52,8 @@ roc build src/main.roc --specialize=no --output=vow
 - `protocols` follow the Fallen Icarus contracts in purpose, not in every feature. They have no beacon
   tokens. Loans have no compounding, no penalty and one kind of collateral. Aftermarket sells one item
   at a time.
+- `marketplace` follows WayUp, which continues JPG Store's contracts. It has listings with royalties, a fee that the
+  market can waive, and offers for any item of a collection. A listing can hold several items, but an offer asks for one.
 
 Two groups of protocols were held out, each written against a compiler that was finished at the time:
 
@@ -70,9 +72,10 @@ later improved, so only the second still tells how it does on contracts it has n
 1. No outside audit. Four adversaries broke the compiler, in twelve ways, then in more than twenty, twice,
    then in three. All are fixed, and what guards each is in
    [decisions](docs/decisions.md#what-an-adversary-found). The last one compared generated protocols with the
-   reference, and still found a theft, so more may be left.
-2. 23 of the 95 promises are about states that anyone can make without a script. They hold for the states that
+   reference, and still found a theft. Writing CIP-113 later showed another, so more may be left.
+2. 27 of the 106 promises are about states that anyone can make without a script. They hold for the states that
    pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
-3. Regulated tokens follow our own roster, not CIP-113.
+3. `programmable` does what CIP-113 is for, but its tokens can't join a CIP-113 registry, and holdings of one
+   owner [can't be joined](docs/decisions.md#the-rules-of-a-token-are-found-through-the-token).
 4. Five scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending and loans.
 5. Compiling the largest contract takes 7 seconds. Checking its promises takes 0.3.

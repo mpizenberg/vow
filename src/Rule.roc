@@ -296,7 +296,7 @@ combine = |d| {
     }
     # What an action moves however often it is used can't be added up.
     counted = d.moves.all(|m| m.amount.num.terms.all(|t| t.vars.any(|v| d.params.contains(v))))
-    stays and counted and !d.alone and d.payments.is_empty() and d.choices.is_empty() and d.creates.is_empty() and d.side.is_err()
+    stays and counted and !d.alone and d.payments.is_empty() and !d.facts.any(Model.is_paid) and d.choices.is_empty() and d.creates.is_empty() and d.side.is_err()
 }
 
 # ---- summing ----
@@ -443,7 +443,7 @@ rule = |kind, deals, anywhere| {
         hints: first.choices.concat(solved.unknown),
         facts: solved.facts,
         changes: solved.nets,
-        payments: paid.map(|p| if p.made.is_ok() { { ..p, made: solved.beside } } else { p }),
+        payments: paid.map(|p| if p.made.map_ok(|c| !c.slots.is_empty()) == Ok(Bool.True) { { ..p, made: solved.beside } } else { p }),
         side: first.side,
         next,
         reads: first.reads.concat(found),

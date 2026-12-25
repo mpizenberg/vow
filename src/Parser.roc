@@ -273,8 +273,9 @@ vow = |c| {
         }
         name if peek(skip(c)) == "->" => {
             (who, c1) = path(skip(skip(c)))?
-            (amount, end) = amount_after(c1)?
-            finish((Pays(name, who, amount), end))
+            (amount, c2) = amount_after(c1)?
+            (each, end) = each_of(c2)?
+            finish((Pays(name, who, amount, each), end))
         }
         _ => {
             (who, c1) = exp(c)?
@@ -302,9 +303,8 @@ action = |block, at| {
     if peek(c1) == "(" {
         (params, end) = parenthesized(c1, |x| match peek(skip(x)) {
             "in" => {
-                (n, y) = name_token(x, "a name")?
-                (from, z) = exp(skip(y))?
-                Ok((Choice({ name: n, from }), z))
+                (choice, z) = pick(x)?
+                Ok((Choice(choice), z))
             }
             ":" => {
                 (f, z) = field(x)?
@@ -402,19 +402,37 @@ arg = |c| if peek(skip(c)) == ":" {
     Ok(({ name: Err(Positional), value }, end))
 }
 
-flow : Cursor -> Got({ from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, favors : Try(Str, [Exact]) })
+pick : Cursor -> Got(Syntax.Pick)
+pick = |c| {
+    (name, c1) = name_token(c, "a name")?
+    (_, c2) = word(c1, "in")?
+    (from, end) = exp(c2)?
+    Ok(({ name, from }, end))
+}
+
+# `, each p in payouts`, if it is there.
+each_of : Cursor -> Got(Try(Syntax.Pick, [Once]))
+each_of = |c| if peek(c) == "," and peek(skip(c)) == "each" {
+    (choice, end) = pick(skip(skip(c)))?
+    Ok((Ok(choice), end))
+} else {
+    Ok((Err(Once), c))
+}
+
+flow : Cursor -> Got({ from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, each : Try(Syntax.Pick, [Once]), favors : Try(Str, [Exact]) })
 flow = |c| {
     (from, c1) = end_point(c)?
     (_, c2) = word(c1, "->")?
     (to, c3) = end_point(c2)?
-    (amount, c5) = amount_after(c3)?
+    (amount, c4) = amount_after(c3)?
+    (each, c5) = each_of(c4)?
     if peek(c5) == "," {
         (_, c6) = word(skip(c5), "rounding")?
         (_, c7) = word(c6, "for")?
         (who, end) = name_token(c7, "who gains the remainder")?
-        Ok(({ from, to, amount, favors: Ok(who) }, end))
+        Ok(({ from, to, amount, each, favors: Ok(who) }, end))
     } else {
-        Ok(({ from, to, amount, favors: Err(Exact) }, c5))
+        Ok(({ from, to, amount, each, favors: Err(Exact) }, c5))
     }
 }
 

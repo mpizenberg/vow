@@ -50,7 +50,9 @@ Lower :: [].{
                     $left = $left.drop_at(i)
                 }
                 Err(_) => {
-                    crash "states that turn into each other share a script"
+                    names = $left.join_map(|group| group.map(|k| k.name))
+                    at = protocol.deals.find_first(|d| names.contains(d.state ?? "")).map_ok(|d| d.at) ?? { line: 1, col: 1 }
+                    return Err({ at, message: "${names->Str.join_with(" and ")} create each other, but a script can't contain the hash of one that contains its own." })
                 }
             }
         }
@@ -218,10 +220,10 @@ parameter = |params, name| params.get(U64.from_str(name.drop_prefix("param:")) ?
 needs : Model.Protocol, List(Model.Kind) -> List(Str)
 needs = |protocol, group| {
     own = |name| group.any(|k| k.name == name)
-    protocol.deals.keep_if(|d| own(d.state ?? "")).join_map(|d| match d.next {
+    protocol.deals.keep_if(|d| own(d.state ?? "")).join_map(|d| d.payments.join_map(|p| p.made.map_ok(|c| [c.kind]) ?? []).concat(match d.next {
         Become(c) => [c.kind]
         _ => []
-    }).drop_if(own)
+    })).drop_if(|name| own(name) or !protocol.kinds.any(|k| k.name == name and k.script == name))
 }
 
 # A script for a kind of state and those that belong to it.
@@ -506,7 +508,9 @@ choose = |parts, redeemer| {
 
 # Reads every quantity of a rule. A net change is the final amount minus the initial one.
 # `through_finals` states a polynomial with final amounts instead of net changes.
-Quantities : { read : Str -> Expr, through_finals : Poly -> Poly }
+# `everyone` has the outputs for a list of people, and the datum of each. Those that directly follow a
+# marked payment need no mark: two lists can't share one unless they share the marked payment too.
+Quantities : { read : Str -> Expr, through_finals : Poly -> Poly, everyone : { outputs : Expr, datum : Expr } }
 
 quantities : Model.Kind, Rule.Rule -> Quantities
 quantities = |kind, rule| {
@@ -543,7 +547,17 @@ quantities = |kind, rule| {
     }
     through_finals = |p| Rule.through_finals(kind, rule, p)
     read = |name| if name.starts_with(Rule.net("")) { Lower.arrange(through_finals(Poly.named(name)), direct) } else { direct(name) }
-    { read, through_finals }
+    rest = match rule.next {
+        Ends(Ok(_)) => 1
+        _ => 0
+    }
+    last = rule.payments.len() + rest
+    everyone = if last == 0 {
+        { outputs: Expr.Call(Prim.drop_list, [hint("pay:0"), outputs]), datum: inline(own_ref) }
+    } else {
+        { outputs: pay_from(last), datum: Expr.data(Data.Constr(0, [])) }
+    }
+    { read, through_finals, everyone }
 }
 
 fact : Quantities, Model.Fact, U64 -> Expr.Formula
@@ -583,8 +597,27 @@ fact = |q, f, i| {
         }))
         IsZero(p) => shortest(sides(p).map(|(a, b)| Expr.same_int(arranged(a), arranged(b))))
         SameData(a, b) => Expr.same_data(a, b)
+        Before(a, b) => Expr.Formula.Check(Expr.Call(Prim.lt_bytes, [Expr.as_bytes(a), Expr.as_bytes(b)]))
         Approved(a) => approved(a, "sign:${i.to_str()}")
         Real(e, shape) => real(e, shape, "paid:${i.to_str()}")
+        Every({ list, reads, facts, paid }) => {
+            output = Expr.Free("plan")
+            (plans, checks) = match paid {
+                Ok(p) => (q.everyone.outputs, [Expr.same_data(Expr.field(output, 0), p.to), Expr.same_data(Expr.field(output, 2), q.everyone.datum)])
+                Err(_) => (list, [])
+            }
+            read = |name| match (reads.find_first(|r| r.name == name), paid) {
+                (Ok(r), _) => r.expr
+                (_, Ok(p)) if name == "each paid" => lookup(p.asset, Expr.as_value(Expr.field(output, 1)))
+                _ => (q.read)(name)
+            }
+            inside = { ..q, read, through_finals: |p| p }
+            Expr.Formula.Each(list, plans, Expr.Formula.All(checks.concat(facts.map(|x| match x {
+                # Nobody else in the transaction shows that this address is real.
+                Real(e, Address) => real_address(e)
+                _ => fact(inside, x, i)
+            }))))
+        }
         Different(a, b) => {
             nothing = Expr.Formula.All([])
             same_name = Expr.Call(Prim.eq_bytes, [a.name, b.name])
@@ -614,10 +647,6 @@ real = |e, shape, name| {
         # A key or a script.
         Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash, name)])
         AtLeast(n) => Expr.Formula.Switch(Expr.Call(Prim.null_list, [Expr.Rest(Expr.as_list(e), n - 1)]), [Expr.Formula.All([]), Expr.Formula.Reject])
-        All(one) => {
-            list = Expr.as_list(e)
-            Expr.Formula.Each(list, list, real(Expr.Free("item"), one, name))
-        }
     }
 }
 
@@ -681,14 +710,22 @@ spending = |protocol, kind, rule| {
     paid = rule.payments.map_with_index(|p, k| {
         out = pay_output(k)
         checks = match p.made {
-            # Its identity tells apart what two states create in one transaction.
-            Ok(c) => (if Model.acts_alone(protocol, c.kind) {
-                # Successors sit where their inputs do, and one of them could look just like this.
-                [Expr.empty_list(Expr.Call(Prim.drop_list, [hint("pay:${k.to_str()}"), inputs]))]
+            # Its identity, or else the mark of the payment, tells apart what two states create in one
+            # transaction.
+            Ok(c) => (if k == 0 and Model.goes_on(protocol, c.kind) {
+                # Successors sit where their inputs do, and one of them could look just like this. New
+                # states come first among payments, which are in order.
+                [Expr.empty_list(Expr.Call(Prim.drop_list, [hint("pay:0"), inputs]))]
             } else {
                 []
             }).concat([
-                Expr.same_data(Expr.field(out, 2), datum_with([Expr.from_bytes(Expr.Free("${own}.id"))].concat(slot_exprs(c, q)), c.mark)),
+                Expr.same_data(Expr.field(out, 2), if c.first > 0 {
+                    datum_with([Expr.from_bytes(Expr.Free("${own}.id"))].concat(slot_exprs(c, q)), c.mark)
+                } else if c.slots.is_empty() and c.mark.is_err() {
+                    tag
+                } else {
+                    datum_with(slot_exprs(c, q).append(own_ref), c.mark)
+                }),
                 Expr.has_tag(Expr.field(out, 3), 1),
             ])
             Err(_) => [Expr.same_data(Expr.field(out, 2), tag)]

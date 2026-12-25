@@ -131,7 +131,8 @@ played! = |file, story, blueprint, show| {
 check : Str -> Try(Str, Syntax.Error)
 check = |source| {
     syntax = Parser.parse(source)?
-    judged = Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?)?
+    checked = Tighten.checked(Elab.protocol(syntax)?)?
+    judged = Promise.judge(syntax, checked)?
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
         ProvedFor(kind) => "${v.name}: proved for every `${kind}` that passes its test"
@@ -140,8 +141,8 @@ check = |source| {
             shown = match (numbers, rule) {
                 ([], Ok(_)) => ". I found no transaction that breaks it, so it may still be true."
                 ([], _) => "."
-                (_, Ok(_)) => ", for example with ${story(numbers)}. `vow counterexample` gives a transaction that does it."
-                (_, Err(_)) => ", for example with ${story(numbers)}."
+                (_, Ok(r)) if breaking(syntax, checked, r, numbers).is_ok() => ", for example with ${story(numbers)}. `vow counterexample` gives a transaction that does it."
+                _ => ", for example with ${story(numbers)}."
             }
             "${v.name}: NOT PROVED for ${place}${shown}"
         }
@@ -178,9 +179,17 @@ counterexample = |source, promise| {
     at = { line: 1, col: 1 }
     judged = Promise.judge(syntax, checked)?.find_first(|v| v.name == promise) ? |_| { at, message: "There is no promise `${promise}`." }
     match judged.verdict {
-        Broken(_, [_, ..] as numbers, Ok(rule)) => Ok(runs([Play.example(syntax, checked, rule, numbers)?]))
-        _ => Err({ at, message: "I have no transaction that breaks `${promise}`." })
-    }
+        Broken(_, [_, ..] as numbers, Ok(rule)) => breaking(syntax, checked, rule, numbers).map_ok(|p| runs([p]))
+        _ => Err(NoExample)
+    }.map_err(|_| { at, message: "I have no transaction that breaks `${promise}`." })
+}
+
+# A transaction that breaks a promise. The numbers of an example don't say who takes part, and what
+# `Play.example` makes up may not be accepted.
+breaking : Syntax.Protocol, Tighten.Checked, Rule.Rule, List((Str, Int)) -> Try(Play.Played, [NoExample])
+breaking = |syntax, checked, rule, numbers| match Play.example(syntax, checked, rule, numbers) {
+    Ok(p) if p.runs.all(|r| r.outcome.result.is_ok()) => Ok(p)
+    _ => Err(NoExample)
 }
 
 build : Str, Str -> Try(Str, Syntax.Error)

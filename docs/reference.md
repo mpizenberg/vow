@@ -34,7 +34,7 @@ Everything in a transaction happens at once, so there is no order and no "then".
 | `pool.asset` | the amount before the transaction |
 | `total sellA.n` | the sum over all uses of an action in this transaction |
 | `final pool.asset` | the amount after the transaction, in a `require` or a payment promise |
-| `total loan.debt` | the sum over all states that belong to the same one |
+| `total loan.debt` | the sum over all states that belong to the same one, or in a promise, over all states of a kind that belongs to none |
 
 Any number of people can act on the same state in one transaction. What they do adds up, and the
 script checks the sum, so a division is rounded once for all of them. An action that sets fields, pays
@@ -50,7 +50,8 @@ fields are optional:
 
 - `of Pool`: only actions on this `Pool`, which needs a claim, create and end the state. An action that
   uses both must end it.
-- `staked by borrower`: who decides on the delegation and votes of its ada. Default: nobody.
+- `staked by borrower`: who decides on the delegation and votes of its ada, a `Party`, an `Owner` or a
+  `Key`. Default: nobody.
 - `where`: conditions that are true whenever the state exists. They are checked where an action could
   break them, and known everywhere else.
 
@@ -74,8 +75,8 @@ order or an escrow, and no script runs when they do. So the compiler also makes 
 runs on such a state before using it, for free. It accepts a state at the right address when its numbers are
 not negative, its `where` holds, everyone it names can be paid or approve, its assets differ, its groups are
 large enough, and it is smaller than 4,000 bytes. A promise that depends on this is
-`proved for every Order that passes its test`. A state with a list of anything but keys, owners or bytes has
-no test, and such a promise about it is not proved.
+`proved for every Order that passes its test`. A state with a list of lists has no test, and such a promise
+about it is not proved.
 
 When such a state `becomes` one with a claim, the new one is only known to meet the conditions of that
 action that its own fields show. What else matters about it belongs in its `where`, and that action can
@@ -85,8 +86,8 @@ only pay someone whom the old state names.
 
 `exercise(n) by anyone, before until`
 
-- **Who:** `by anyone`, `by owner`, `by 2 of [a, b, c]`, `by 2 of owners`. Someone listed twice
-  counts twice. An `Owner` is a key or a script, a `Party` is an address that also says where to pay,
+- **Who:** `by anyone`, `by owner`, `by owner, agent` if both must approve, `by 2 of [a, b, c]`,
+  `by 2 of owners`. Someone listed twice counts twice. An `Owner` is a key or a script, a `Party` is an address that also says where to pay,
   and a `Key` can only sign. A `Stealth` is someone who proves that they know a secret, without saying
   who they are. It can't be part of a group.
 - **When:** `before t`, `after t`. The transaction's validity must lie entirely on that side.
@@ -115,7 +116,13 @@ The lines below an action are flows, changes and requirements:
 
 Value moves between the caller, a state and a named person. One end is the caller or a state. The
 amount is `n asset`, a `Money` such as `t.premium`, or `rest` to end a state and give its remainder to one person.
-`new pool(...)` creates a state, and later flows of the same action reach it as `pool`.
+`new pool(...)` creates a state, and later flows of the same action reach it as `pool`. An action on a state
+can create one state without claims beside it, of any kind: `coin -> new holding(to, Unit) : n Unit`.
+
+`caller -> c.to : price * c.share, each c in cuts, rounding for c` pays everyone in a list, each in an
+output of their own. Only the caller can, once in an action, and the amounts depend on nothing but the state and
+the element. If another payment comes first, these outputs have no datum, so nobody in the list should be a
+script that needs one.
 
 - Payments to a person go to their address, marked with the state that pays, so the same payment never
   counts twice for Vow. Another contract could still count it as its own.
@@ -140,6 +147,11 @@ What the holder of a token publishes, read without spending it. `oracle` is the 
 `Quote` a declared type such as `type Quote(price: Ratio, at: Time)`. A fact says who stated
 something, not that it is true.
 
+`given rules: Coin from token` reads a state instead, one that has a claim. The state keeps most of its claims,
+so whoever knows the claim finds the state, and nothing else passes for it. This is only true of a claim: whoever
+names a token that they made themselves also decides what its rules say. A later fact can come from an
+earlier one: `given gap: Gap from rules.denylist`.
+
 There is no current time. `time since quote.at` is counted against whoever submits the transaction:
 it is the longest possible where a long time is a burden, and the shortest where it is a right. A price
 that changes with time is the worst one in the transaction's validity. The time since a moment to come is
@@ -156,6 +168,8 @@ A promise is about one state and what belongs to it. It is proved for every mix 
 | `only settle lowers x` | the same, except for some actions |
 | `only a, b move x` | nothing else changes `x` |
 | `settle -> seller : lot.money money` | every settlement pays the seller at least the winning bid |
+| `buy -> c.to : price * c.share, each c in cuts` | every sale pays everyone in the list their share |
+| `never lowers total holding.token` | whatever leaves one holding is in another, so tokens can't get out |
 | `anyone can refund(n) when paid == 0` | the action needs no other approval, fact or condition, in amounts that exist |
 | `never exercise with lapse` | no transaction, and no moment, allows both |
 | `assumes "..."` | stated for readers, not checked |
@@ -180,9 +194,12 @@ of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Stea
 A `Stealth` is two points of BLS12-381, `g` and `u = g^x`, where `x` is the secret. Whoever pays someone
 picks a random `d` and stores `(g^d, u^d)`, which only they can spend and nobody else can link to them.
 
+`asset.policy`, `asset.name`, `owner.hash` and `key.hash` are `Bytes`. These can be compared with `==`, and with
+`<` in the order of the ledger, a prefix before what it starts. Assets can be compared with `==`.
+
 `ada` is an asset. `n * price` is a `Money`. Numbers have no size limit, but nothing below zero can be
-stored or moved. A `Bytes` that an action stores has at most 64 bytes. A list that an action stores can
-only have simple elements, such as `Key`. Nothing limits the length of a list or the size of a number,
+stored or moved. A `Bytes` that an action stores has at most 64 bytes. A list that an action stores can't have
+lists for elements. Nothing limits the length of a list or the size of a number,
 and a state that is too large can't be used any more.
 
 ## Journeys

@@ -65,13 +65,24 @@ loans recovered: proved
 loans credited: proved
 loans repaid: proved
 loans sole: proved
+marketplace paid: proved
+marketplace earned: proved
+marketplace royal: proved for every `Listing` that passes its test
+marketplace shared: proved for every `Offer` that passes its test
+marketplace mine: proved for every `Listing` that passes its test
+marketplace back: proved for every `Offer` that passes its test
+marketplace listed: proved
 option covered: proved
 option backed: proved
 option exclusive: proved
 option recovered: proved
 option proceeds: proved
 option sole: proved
+programmable mine: proved
+programmable inside: proved
+programmable scarce: proved
 regulated mine: proved
+regulated inside: proved
 rental lasting: proved for every `Rented` that passes its test
 rental returned: proved for every `Rented` that passes its test
 rental recovered: proved for every `Listed` that passes its test

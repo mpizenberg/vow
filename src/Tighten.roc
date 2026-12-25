@@ -66,7 +66,8 @@ Tighten :: [].{
     test = |protocol, kind| {
         values = kind.test?
         groups = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| d.facts).join_map(|f| match f {
-            Approved(OutOf(n, list, _)) => [Model.Fact.Real(Expr.Call(Prim.list_data, [list]), AtLeast(n))]
+            # Who else is in a group may only be known when the state is used.
+            Approved(OutOf(n, list, _)) if Expr.free(list).all(|v| v.starts_with("param:") or v.starts_with("${Model.variable(kind.name)}.")) => [Model.Fact.Real(Expr.Call(Prim.list_data, [list]), AtLeast(n))]
             _ => []
         })
         facts = Unique.of(values.concat(kind.shape).concat(natural(kind)).concat(kind.invariants).concat(groups))
@@ -295,7 +296,7 @@ at_least_one = |v| Poly.minus(Poly.named(v), Poly.of(1))
 merged : Model.Kind, List(Rule.Rule) -> List(Rule.Rule)
 merged = |kind, rules| {
     takes_all = |r| match r.next {
-        Ends(Err(_)) => kind.claim.is_err() and r.payments.is_empty()
+        Ends(Err(_)) => kind.claim.is_err() and r.payments.is_empty() and !r.facts.any(Model.is_paid)
         _ => Bool.False
     }
     match rules.find_first(takes_all) {

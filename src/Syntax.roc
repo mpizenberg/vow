@@ -65,7 +65,7 @@ Syntax :: [].{
         name : Str,
         params : List(Syntax.Param),
         # `t in menu`: the caller picks one element of a list.
-        choices : List({ name : Str, from : Syntax.Exp }),
+        choices : List(Syntax.Pick),
         by : List(Syntax.Exp),
         before : List(Syntax.Exp),
         after : List(Syntax.Exp),
@@ -74,10 +74,13 @@ Syntax :: [].{
         at : Syntax.Pos,
     }
 
+    # `t in menu`
+    Pick : { name : Str, from : Syntax.Exp }
+
     Statement : { what : Syntax.Step, at : Syntax.Pos }
 
     Step : [
-        Flow({ from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, favors : Try(Str, [Exact]) }),
+        Flow({ from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, each : Try(Syntax.Pick, [Once]), favors : Try(Str, [Exact]) }),
         Becomes(Str, Str, List(Syntax.Arg)),
         Require(Syntax.Exp),
         Define(Str, Syntax.Exp),
@@ -102,8 +105,9 @@ Syntax :: [].{
         OnlyLower(List(Str), Syntax.Exp),
         # `W can action(args) when E`: the action needs nothing but W's approval and E.
         Can(Syntax.Exp, Str, List(Syntax.Exp), List(Syntax.Exp)),
-        # `a -> who : amount`: the marked outputs cover at least this much.
-        Pays(Str, Syntax.Exp, Syntax.Amount),
+        # `a -> who : amount`: the marked outputs cover at least this much, for each element of a list if
+        # there is one.
+        Pays(Str, Syntax.Exp, Syntax.Amount, Try(Syntax.Pick, [Once])),
         # `never a with b`: no transaction, and no moment, allows both.
         NeverBoth(Str, Str),
         # `only a, b move E`: no other action changes E.
