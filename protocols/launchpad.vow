@@ -37,3 +37,5 @@ close by owner, after until
 promise fair: only contribute lower sale.token / Ticket.supply
 promise refundable: anyone can refund(n) when paid == 0, Ticket.supply < minimum
 promise exclusive: never finish with refund
+promise raised: finish -> owner : Ticket.supply money
+promise once: only finish lowers 1 - sale.paid

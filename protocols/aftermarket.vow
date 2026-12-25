@@ -45,3 +45,9 @@ release by seller, after deadline
 
 promise honored: bidder can collect
 promise returned: seller can release
+promise paid: buy -> seller : price
+promise filled: sell -> bidder : 1 item
+promise settled: collect -> seller : price
+promise sold: only buy, reprice, delist lower sale.price.amount
+promise spent: only sell, retract lower bid.price
+promise held: only collect, release lower reserved.price.amount

@@ -211,11 +211,18 @@ action = |{ protocol, spends, .. }, name, at| {
 # and without the claims and seals that end with the state.
 pays : Syntax.Protocol, Tighten.Checked, Str, Syntax.Exp, Syntax.Amount, Syntax.Pos -> Try(Promise.Verdict, Syntax.Error)
 pays = |source, checked, name, who, due, at| {
-    { kind, rules, .. } = action(checked, name, at)?
+    { deal, kind, rules } = action(checked, name, at)?
     { to, asset, amount } = Elab.payment(source, checked.protocol, kind, who, due, at)?
     about(checked.protocol, kind, [amount.num, amount.den].concat(amount.by), at)?
     if rules.is_empty() {
         return Ok(Broken("${name}, which is never possible", [], Err(NoRule)))
+    }
+    whom = Syntax.Exp.show(who)
+    approver = Elab.approver(source, checked.protocol, kind.name, who)?
+    unpaid = if deal.facts.contains(Approved(approver)) {
+        "which `${whom}` approves, so the script does not check what `${whom}` gets"
+    } else {
+        "which need not pay `${whom}` any `${asset.key}`"
     }
     judged = rules.map(|r| {
         paid = r.payments.keep_if(|p| p.made.is_err() and p.to == to).join_map(|p| p.lines)
@@ -241,7 +248,7 @@ pays = |source, checked, name, who, due, at| {
         possible = { ..r, facts: r.facts.concat(left.map(|l| Model.Fact.AtLeastZero(l.amount))) }
         verdict = sure(checked.protocol, kind, possible, goals)
         match verdict {
-            Broken(place, numbers, rule) if got.is_zero() => Broken("${place}, which need not pay `${Syntax.Exp.show(who)}` any `${asset.key}`", numbers, rule)
+            Broken(place, numbers, rule) if got.is_zero() => Broken("${place}, ${unpaid}", numbers, rule)
             _ => verdict
         }
     })

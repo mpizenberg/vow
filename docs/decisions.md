@@ -43,7 +43,8 @@ for the action, including the one that returns the last claims.
 Such a promise is about one action only. With an added action that returned claims and took the
 assets without paying the writer, every promise of the option was still proved. `only exercise lowers
 Exercise.supply` closes that, so the existing form is enough and payments need no form of their own
-for "every action".
+for "every action". Eight other protocols had the same gap. Where a flag says that a payment was made,
+as in the launchpad, the promise is that only the paying action sets it: `only finish lowers 1 - sale.paid`.
 
 Matching the text of the flows would miss both a change of rounding and a change of accounting.
 For example, a borrower can still pay exactly `n` while the loan forgives `n + 1`. The promise

@@ -26,3 +26,4 @@ promise refundable: anyone can refund(n) when Pledge.supply < goal
 promise delivered: anyone can withdraw when Pledge.supply >= goal
 promise exclusive: never withdraw with refund
 promise funded: withdraw -> owner : Pledge.supply money
+promise sole: only withdraw, refund lower campaign.money

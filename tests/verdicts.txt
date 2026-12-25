@@ -4,6 +4,12 @@ account paced: proved for every `Account` that passes its test
 account calm: proved
 aftermarket honored: proved for every `Reserved` that passes its test
 aftermarket returned: proved for every `Reserved` that passes its test
+aftermarket paid: proved
+aftermarket filled: proved
+aftermarket settled: proved
+aftermarket sold: proved
+aftermarket spent: proved
+aftermarket held: proved
 auction rising: proved for every `Lot` that passes its test
 auction exclusive: proved
 auction refunded: proved for every `Lot` that passes its test
@@ -21,12 +27,15 @@ crowdfunding refundable: proved
 crowdfunding delivered: proved
 crowdfunding exclusive: proved
 crowdfunding funded: proved
+crowdfunding sole: proved
 dutch floor: proved for every `Lot` that passes its test
 dutch recovered: proved for every `Lot` that passes its test
 dutch reserve: proved for every `Lot` that passes its test
+dutch sole: proved
 escrow protected: proved for every `Deal` that passes its test
 escrow exclusive: proved
 escrow paid: proved for every `Deal` that passes its test
+escrow sole: proved
 exchange solvent: proved
 exchange exit: proved
 fund golden: proved
@@ -44,6 +53,8 @@ insurance release: proved
 launchpad fair: proved
 launchpad refundable: proved
 launchpad exclusive: proved
+launchpad raised: proved
+launchpad once: proved
 lending fair: proved
 lending repayable: proved
 lending books: proved
@@ -64,6 +75,10 @@ regulated mine: proved
 rental lasting: proved for every `Rented` that passes its test
 rental returned: proved for every `Rented` that passes its test
 rental recovered: proved for every `Listed` that passes its test
+rental paid: proved
+rental renewed: proved
+rental rented: proved
+rental sole: proved
 subscription limited: proved
 subscription free: proved for every `Plan` that passes its test
 subscription served: proved for every `Plan` that passes its test

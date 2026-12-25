@@ -77,3 +77,10 @@ option	lapse by writer	leak(n) by anyone, before until\n  caller -> written : n 
 loans	settle by borrower	forgive(n) by borrower, before deadline\n  require n < due\n  loan becomes loan(due: due - n)\n\nsettle by borrower	sole: NOT PROVED for forgive
 gifts	reclaim by shop	leak(n) by anyone\n  caller -> card : n Credit\n  card -> caller : n asset\n\nreclaim by shop	sole: NOT PROVED for leak
 escrow	, where deal.price >= price.amount		paid: NOT PROVED for release
+aftermarket	promise honored	steal by anyone, after deadline\n  reserved -> caller : rest\n\npromise honored	held: NOT PROVED for steal
+rental	promise lasting	prolong by renter, before until\n  rented becomes rented(until: until + period)\n\npromise lasting	sole: NOT PROVED for prolong
+launchpad	promise fair	steal by anyone, after until\n  require paid == 0 and Ticket.supply >= minimum\n  sale -> caller : Ticket.supply money\n  sale becomes sale(paid: 1)\n\npromise fair	once: NOT PROVED for steal
+dutch	promise floor	steal by anyone, before start\n  lot -> caller : rest\n\npromise floor	sole: NOT PROVED for steal
+crowdfunding	promise backed	steal by anyone, before until\n  campaign -> caller : rest\n\npromise backed	sole: NOT PROVED for steal
+escrow	promise protected	steal by arbiter, before until\n  deal -> caller : rest\n\npromise protected	sole: NOT PROVED for steal
+launchpad	promise fair	promise closed: close -> owner : sale.token token\npromise fair	closed: NOT PROVED for close, which `owner` approves, so the script does not check what `owner` gets

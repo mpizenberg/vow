@@ -19,3 +19,4 @@ settle(n) by arbiter, before until
 promise protected: buyer can expire
 promise exclusive: never settle with expire
 promise paid: release -> seller : price
+promise sole: only release, refund, expire, settle lower deal.price

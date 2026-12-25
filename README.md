@@ -69,7 +69,7 @@ later improved, so only the second still tells how it does on contracts it has n
    then in three. All are fixed, and what guards each is in
    [decisions](docs/decisions.md#what-an-adversary-found). The last one compared generated protocols with the
    reference, and still found a theft, so more may be left.
-2. 22 of the 75 promises are about states that anyone can make without a script. They hold for the states that
+2. 22 of the 90 promises are about states that anyone can make without a script. They hold for the states that
    pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
 3. Regulated tokens follow our own roster, not CIP-113.
 4. Five scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending and loans.
