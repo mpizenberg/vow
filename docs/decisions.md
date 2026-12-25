@@ -296,6 +296,12 @@ all. A builtin that multiplies many points at once makes this cheaper from four 
 28% for ten. It needs a script that goes through the other inputs, and all of them to have the same owner. No
 other protocol would use it.
 
+*Rejected: a curve as a parameter of the type.* Only the two groups of BLS12-381 have the operations that this
+proof needs, and in the second one points are twice as long and multiplying costs twice as much. For Ed25519
+and secp256k1, scripts can only verify signatures, always from the same generator, which can't check
+`(g^d, u^d)`. So the parameter would have one good value. The source names no curve, and proofs of promises don't
+depend on it. A better one would only change what is stored, how it is checked and what a wallet computes.
+
 *Rejected: a shorter challenge.* 16 bytes instead of 28 would save 528, and the margin that Seedelf chose.
 
 A wallet that is free to choose needs none of this. The payer can derive a one-time `Key` from the public key
