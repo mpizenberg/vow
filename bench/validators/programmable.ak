@@ -17,6 +17,7 @@ pub type HoldingRedeemer {
     gap: Data,
     pay: Data,
   }
+  Close { own: Data, sign: Data }
   Seize { own: Data, who: Data, coin: Data, sign: Data, pay: Data }
   Redeem { own: Data, sign: Data, coin: Data, issuer: Data }
   UnknownHolding
@@ -53,7 +54,6 @@ validator holding {
     let input = at(inputs, own)
     let out = second(input)
     let value = un_value_data(second(out))
-    let next = at(outputs, own)
     let policy = un_list_data(datum_of(out))
     let name = tail_list(policy)
     let tokens = lookup_value(
@@ -61,8 +61,6 @@ validator holding {
       un_b_data(head_list(name)),
       _,
     )
-    let left = tokens(un_value_data(second(next)))
-    let n = tokens(value) - left
     // Whoever holds most claims is the coin itself.
     let rules = fn(coin) {
       let coin = second(at(reference_inputs, coin))
@@ -70,7 +68,7 @@ validator holding {
       tail_list(un_list_data(datum_of(coin)))
     }
     let signed = fn(who, sign) { approves(withdrawals, signatories, who, sign) }
-    let sends = fn(pay) {
+    let sends = fn(pay, n) {
       let new = at(outputs, pay)
       comes_last(inputs, pay)
         |> both(first(first(new)) == first(first(out)))
@@ -83,19 +81,26 @@ validator holding {
         |> both(fourth(new) == none())
         |> both(n <= tokens(un_value_data(second(new))))
     }
-    ( first(input) == ref )
-      |> both(n >= 1)
-      |> both(
-          next == with_value(
-            out,
-            insert_value(
-              un_b_data(head_list(policy)),
-              un_b_data(head_list(name)),
-              left,
-              value,
+    // The holding stays, with less.
+    let gives = fn(allows) {
+      let next = at(outputs, own)
+      let left = tokens(un_value_data(second(next)))
+      let n = tokens(value) - left
+      ( n >= 1 )
+        |> both(
+            next == with_value(
+              out,
+              insert_value(
+                un_b_data(head_list(policy)),
+                un_b_data(head_list(name)),
+                left,
+                value,
+              ),
             ),
-          ),
-        )
+          )
+        |> both(allows(n))
+    }
+    ( first(input) == ref )
       |> both(
           when as_holding(redeemer) is {
             Transfer { sign, coin, rule, gap, pay, .. } -> {
@@ -121,18 +126,21 @@ validator holding {
                       un_b_data(head_list(tail_list(slots))),
                     ),
                   )
-                |> both(sends(pay))
+                |> both(gives(sends(pay, _)))
             }
+            Close { sign, .. } ->
+              signed(owner_of(out), sign) |> both(tokens(value) == 0)
             Seize { who, coin, sign, pay, .. } -> {
               let issuer = rules(coin)
               let officer = head_list(tail_list(issuer))
               ( un_i_data(who) >= 0 )
                 |> both(signed(at([officer, head_list(issuer)], who), sign))
-                |> both(sends(pay))
+                |> both(gives(sends(pay, _)))
             }
             Redeem { sign, coin, issuer, .. } ->
               signed(owner_of(out), sign)
                 |> both(signed(head_list(rules(coin)), issuer))
+                |> both(gives(fn(_) { True }))
             _ -> fail
           },
         )

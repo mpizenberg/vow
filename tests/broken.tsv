@@ -99,5 +99,6 @@ programmable	given gap: Gap from rules.denylist	given gap: Gap from rules.denyli
 programmable	new holding(to, token) : n token	new holding(to, rules.denylist) : n token	`holding` doesn't say that it can hold this asset.
 programmable	redeem(n) by owner, rules.issuer	redeem(n) by owner, denied.issuer	I don't know what `denied` is.
 programmable	seize(n, to: Owner) by 1 of [rules.officer, rules.issuer]\n  given rules: Coin from token\n  holding -> new holding(to, token) : n token	seize(n, to: Owner) by 1 of [rules.officer, rules.issuer]\n  given rules: Coin from token\n  holding -> new holding(to, token) : n token\n  holding -> caller : 1 token	inside: NOT PROVED for seize
+programmable	close by owner\n  require holding.token == 0	close by owner	inside: NOT PROVED for close
 regulated	only transfer, move, seize lower holding.token	only transfer, move lower total holding.token	mine: proved
 regulated	holding -> new holding(to) : n token	holding -> new holding(to) : n token\n  holding -> caller : 1 token	inside: NOT PROVED for transfer

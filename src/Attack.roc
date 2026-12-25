@@ -110,7 +110,7 @@ Attack :: [].{
     impostors = |output| match output {
         Constr(tag, [address, value, datum, script]) => {
             altered = people(datum).join_map(|person| broken(person).map(|nobody| { what: "someone who is ${nobody.what}", data: replaced(datum, person, nobody.data) }))
-                .concat(numbers(datum).map(|n| { what: "${n.to_str()} below zero", data: replaced(datum, Data.I(n), Data.I(Int.minus(Int.of(-1), n))) }))
+                .concat(numbers(datum).drop_if(|n| n.is_negative()).map(|n| { what: "${n.to_str()} below zero", data: replaced(datum, Data.I(n), Data.I(Int.minus(Int.of(-1), n))) }))
             altered.map(|x| { ..x, data: Data.Constr(tag, [address, value, x.data, script]) })
         }
         _ => []
@@ -271,3 +271,9 @@ inside : List(Data), (List(Data) -> Data) -> List({ what : Str, data : Data })
 inside = |items, wrap| items.map_with_index(|x, i| datum_variants(x).map(|v| {
     { what: "${i.to_str()}: ${v.what}", data: wrap(items.update(i, |_| v.data) ?? []) }
 })).join()
+
+# A number that is already below zero needs no change to be wrong.
+expect {
+    altered = |n| Attack.impostors(Data.Constr(0, [Data.I(Int.zero), Data.I(Int.zero), Data.Constr(0, [Data.I(Int.of(n))]), Data.I(Int.zero)])).len()
+    altered(-1) == 0 and altered(1) == 1
+}

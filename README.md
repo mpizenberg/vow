@@ -53,7 +53,9 @@ roc build src/main.roc --specialize=no --output=vow
   tokens. Loans have no compounding, no penalty and one kind of collateral. Aftermarket sells one item
   at a time.
 - `marketplace` follows WayUp, which continues JPG Store's contracts. It has listings with royalties, a fee that the
-  market can waive, and offers for any item of a collection. A listing can hold several items, but an offer asks for one.
+  market can waive, and offers for any item of a collection. A listing can hold several items. An offer
+  asks for one, though Vow can also ask for a list of named items, a fixed number of a collection, or one after another
+  until enough are sold. Only a number that the seller picks for one sale can't be written.
 
 Two groups of protocols were held out, each written against a compiler that was finished at the time:
 
@@ -76,6 +78,6 @@ later improved, so only the second still tells how it does on contracts it has n
 2. 27 of the 106 promises are about states that anyone can make without a script. They hold for the states that
    pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
 3. `programmable` does what CIP-113 is for, but its tokens can't join a CIP-113 registry, and holdings of one
-   owner [can't be joined](docs/decisions.md#the-rules-of-a-token-are-found-through-the-token).
+   owner [can't be joined](docs/decisions.md#an-action-is-about-one-state-of-a-kind).
 4. Five scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending and loans.
 5. Compiling the largest contract takes 7 seconds. Checking its promises takes 0.3.

@@ -185,16 +185,25 @@ state.
 
 *Not done, though CIP-113 has it:*
 
-- Joining holdings. Whoever gets a hundred payments has a hundred outputs, and pays from each of them. An
-  action could end a holding beside another of the same owner if the script checked that the other
-  one gets everything, and that nobody else counts it too. This takes a new way for a state to end,
-  in every part of the compiler.
 - The upkeep of a denylist. A transfer proves that its owner is in a gap between two neighbours, which a fact
   states. To add someone means to replace one gap by two, and an action creates one state of a kind. So
   whoever holds the denylist's tokens is trusted to publish gaps that are true.
 - Statements signed by a key, such as "this owner passed our checks until May". The one who checks has to
   approve the transfer itself, or publish a fact.
 - New rules for all tokens at once.
+
+## An action is about one state of a kind
+
+*Rejected: an action that joins two holdings of one owner.*
+
+Whoever gets a hundred payments of a programmable token has a hundred holdings, each with its own ada, and pays from
+each of them. To join two, an action would need a name for the second one. The script of the one that ends
+would check that the other one runs to join exactly this one, as a loan does with its pool, or one deposit
+could count for two. Promises about totals would have to judge both together.
+
+That is possible, for two at a time. But that an action means one state is what keeps scripts and proofs simple, and
+taking one state for another caused several of the thefts below. Larger scripts would also make every
+transfer dearer. What remains is that an empty holding can be closed, which gives its ada back.
 
 ## Rounding protects one side only
 
