@@ -45,6 +45,8 @@ roc build src/main.roc --specialize=no --output=vow
 - They are much cheaper than audited code. Filling an order costs 3,510 lovelace of work and 6,690 for
   a reference to the script in Vow. The audited cardano-swaps v2 script, on the same trade, costs
   25,578 and 44,805. It also keeps beacon tokens, which ours does not.
+- The Seedelf wallet on mainnet pays 28,446 and 9,435 to spend a private payment, and ours 20,230 and 2,175.
+  Creating its token costs [about 9,000 more](docs/decisions.md#an-owner-whom-nobody-can-recognize) in ours.
 - Most of a fee is the price of any transaction, 155,381 lovelace plus its bytes. The scripts' part is
   2 to 11% of a journey. A total that is 1% lower means scripts that are 5 to 25% cheaper.
 - `protocols` follow the Fallen Icarus contracts in purpose, not in every feature. They have no beacon
@@ -69,7 +71,7 @@ later improved, so only the second still tells how it does on contracts it has n
    then in three. All are fixed, and what guards each is in
    [decisions](docs/decisions.md#what-an-adversary-found). The last one compared generated protocols with the
    reference, and still found a theft, so more may be left.
-2. 22 of the 90 promises are about states that anyone can make without a script. They hold for the states that
+2. 23 of the 95 promises are about states that anyone can make without a script. They hold for the states that
    pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
 3. Regulated tokens follow our own roster, not CIP-113.
 4. Five scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending and loans.

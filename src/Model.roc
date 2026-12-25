@@ -22,6 +22,8 @@ Model :: [].{
         Owner(Expr),
         Key(Expr),
         Raw(Expr),
+        # A generator and the public value of a secret, as compressed points.
+        Stealth(Expr, Expr),
         Items(Expr, Syntax.Type),
         Group(List((Str, Model.Val))),
         StateOf(Str),
@@ -68,22 +70,24 @@ Model :: [].{
 
     # A script knows that an address is real by an output for it, and the others by what they contain.
     # `AtLeast` is a list with that many elements.
-    Shape := [Address, Credential, Hash, Bytes, All(Model.Shape), AtLeast(U64)].{
+    Shape := [Address, Credential, Hash, Bytes, Point, All(Model.Shape), AtLeast(U64)].{
         is_eq : Model.Shape, Model.Shape -> Bool
         is_eq = |a, b| match (a, b) {
-            (Address, Address) | (Credential, Credential) | (Hash, Hash) | (Bytes, Bytes) => Bool.True
+            (Address, Address) | (Credential, Credential) | (Hash, Hash) | (Bytes, Bytes) | (Point, Point) => Bool.True
             (All(x), All(y)) => x == y
             (AtLeast(n), AtLeast(m)) => n == m
             _ => Bool.False
         }
     }
 
+    # `Secret` needs a proof that someone knows how many times the first point makes the second one.
     # `OutOf` needs that many different elements of a list to approve. Its last part turns an element
     # into an approval.
-    Approval := [Signature(Expr), Credential(Expr), OutOf(U64, Expr, [Keys, Credentials, Addresses])].{
+    Approval := [Signature(Expr), Credential(Expr), Secret(Expr, Expr), OutOf(U64, Expr, [Keys, Credentials, Addresses])].{
         is_eq : Model.Approval, Model.Approval -> Bool
         is_eq = |a, b| match (a, b) {
             (Signature(x), Signature(y)) | (Credential(x), Credential(y)) => x == y
+            (Secret(g, u), Secret(h, v)) => g == h and u == v
             (OutOf(n, xs, a_kind), OutOf(m, ys, b_kind)) => n == m and xs == ys and a_kind == b_kind
             _ => Bool.False
         }

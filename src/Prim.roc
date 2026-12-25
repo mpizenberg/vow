@@ -65,6 +65,10 @@ Prim :: [].{
     mk_nil = 49.U64
     mk_nil_pair = 50.U64
     serialise = 51.U64
+    g1_plus = 54.U64
+    g1_times = 56.U64
+    g1_compress = 58.U64
+    g1_uncompress = 59.U64
     blake2b_224 = 72.U64
     int_to_bytes = 73.U64
     bytes_to_int = 74.U64

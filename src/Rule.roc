@@ -235,6 +235,7 @@ restated = |protocol, kind, d, c| {
         AtLeastZero(p) | IsZero(p) if Poly.vars(p).all(visible_number) => [Model.Fact.map(f, number)]
         Approved(Signature(e)) if visible_part(e) => [Model.Fact.Approved(Signature(part(e)))]
         Approved(Credential(e)) if visible_part(e) => [Model.Fact.Approved(Credential(part(e)))]
+        Approved(Secret(g, u)) if visible_part(g) and visible_part(u) => [Model.Fact.Approved(Secret(part(g), part(u)))]
         Approved(OutOf(n, e, group)) if visible_part(e) => [Model.Fact.Approved(OutOf(n, part(e), group))]
         _ => []
     })

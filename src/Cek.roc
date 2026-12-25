@@ -5,6 +5,7 @@
 
 import Const
 import Data
+import G1
 import Int
 import Kind
 import Prim
@@ -30,6 +31,8 @@ Cek :: [].{
         VDelay(Uplc, Cek.Env),
         VBuiltin(U64, U64, List(Cek.Value)),
         VConstr(U64, List(Cek.Value)),
+        # No script can contain one, so it is not a constant.
+        VPoint(G1),
     ]
 
     Env := [Nil, Bind(U64, Cek.Value, Cek.Env)]
@@ -415,8 +418,20 @@ call = |f, args| {
                 ok(Const.CBool(!quantities(rest).any(Int.is_negative)))
             }
         }
-        _ => Err(Unsupported(Prim.name(f)))
+        _ => on_points(f, args)
     }
+}
+
+on_points : U64, List(Cek.Value) -> Try(Cek.Value, Cek.Failure)
+on_points = |f, args| match args {
+    [VConst(CBytes(b))] if f == Prim.g1_uncompress => match G1.uncompress(b) {
+        Ok(point) => Ok(VPoint(point))
+        Err(_) => Err(BuiltinFailed(Prim.name(f)))
+    }
+    [VPoint(a)] if f == Prim.g1_compress => ok(Const.CBytes(G1.compress(a)))
+    [VPoint(a), VPoint(b)] if f == Prim.g1_plus => Ok(VPoint(G1.plus(a, b)))
+    [VConst(CInt(n)), VPoint(a)] if f == Prim.g1_times => Ok(VPoint(G1.times(a, n)))
+    _ => Err(Unsupported(Prim.name(f)))
 }
 
 as_data : Const -> Data

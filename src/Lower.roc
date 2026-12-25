@@ -609,6 +609,8 @@ real = |e, shape, name| {
         # As long as any hash or name. Longer ones could make a transaction too large.
         Bytes => Expr.at_most(length, Expr.int(64))
         Hash => Expr.same_int(length, Expr.int(28))
+        # Any point but the identity, whose first byte is the highest.
+        Point => Expr.Formula.Check(Expr.Call(Prim.lt_bytes, [Expr.Call(Prim.g1_compress, [point(e)]), Expr.bytes([0xc0])]))
         # A key or a script.
         Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash, name)])
         AtLeast(n) => Expr.Formula.Switch(Expr.Call(Prim.null_list, [Expr.Rest(Expr.as_list(e), n - 1)]), [Expr.Formula.All([]), Expr.Formula.Reject])
@@ -618,6 +620,9 @@ real = |e, shape, name| {
         }
     }
 }
+
+point : Expr -> Expr
+point = |e| Expr.Call(Prim.g1_uncompress, [Expr.as_bytes(e)])
 
 approved : Model.Approval, Str -> Expr.Formula
 approved = |a, name| {
@@ -629,6 +634,14 @@ approved = |a, name| {
             # A script approves by running, which a withdrawal makes it do.
             Expr.same_data(Expr.Fst(Expr.at(Expr.as_map(tx(6)), hint(name))), cred),
         ])
+        # A Schnorr proof with a challenge and an answer. The challenge depends on someone who signs the
+        # transaction, so the proof is worth nothing in another one.
+        Secret(g, u) => {
+            multiple = |e, times_by| Expr.Call(Prim.g1_times, [hint("${name}:${times_by}"), point(e)])
+            nonce = Expr.Call(Prim.g1_compress, [Expr.Call(Prim.g1_plus, [multiple(g, "answer"), multiple(u, "challenge")])])
+            told = [nonce, Expr.as_bytes(u), Expr.as_bytes(signer)].fold(Expr.as_bytes(g), |all, b| Expr.Call(Prim.append_bytes, [all, b]))
+            Expr.same_int(Expr.Call(Prim.bytes_to_int, [Expr.Lit(Const.CBool(Bool.True)), Expr.Call(Prim.blake2b_224, [told])]), hint("${name}:challenge"))
+        }
         OutOf(n, list, group) => {
             who = |i| hint("${name}:who:${i.to_str()}")
             # Members in increasing order are different members, and all negative positions mean the

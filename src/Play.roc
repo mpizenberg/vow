@@ -5,6 +5,7 @@ import Cek
 import Const
 import Data
 import Expr
+import G1
 import Int
 import Kind
 import Ledger
@@ -115,6 +116,16 @@ key_of = |name| Blake2b.hash224(name.to_utf8())
 wallet : Str -> Ledger.Address
 wallet = |name| { pay: Ledger.Cred.Key(key_of(name)), stake: Ok(Ledger.Cred.Key(key_of("${name}'s stake"))) }
 
+secret_of : Str -> Int
+secret_of = |name| Int.from_bytes(Blake2b.hash256("${name}'s secret".to_utf8()))
+
+# One of the many registers of a person, which nobody else can tell is theirs.
+register : Str, Str -> List(Data)
+register = |name, which| {
+    base = G1.times(G1.generator, Int.from_bytes(Blake2b.hash256("${name} ${which}".to_utf8())))
+    [base, G1.times(base, secret_of(name))].map(|point| Data.B(G1.compress(point)))
+}
+
 asset_of : Str -> (List(U8), List(U8))
 asset_of = |name| if name == "ada" { ([], []) } else { (key_of("${name}'s policy"), name.to_utf8()) }
 
@@ -139,6 +150,7 @@ slots = |source, type, value, at| {
         (Named("Party"), Called(who, [])) => Ok([Ledger.address_data(wallet(who))])
         (Named("Owner"), Called(who, [])) => Ok([Ledger.Cred.to_data(Ledger.Cred.Key(key_of(who)))])
         (Named("Key"), Called(who, [])) | (Named("Bytes"), Called(who, [])) => Ok([Data.B(key_of(who))])
+        (Named("Stealth"), Called(who, [])) => Ok(register(who, Str.inspect(at)))
         (Named("Asset"), Called(name, [])) => Ok(asset(name))
         (Named("Money"), Worth(n, _, name)) => Ok(asset(name).append(Data.I(n)))
         (Named("Price"), Worth(n, d, name)) => Ok(asset(name).append(Data.I(n)).append(Data.I(d)))
@@ -496,10 +508,10 @@ due = |amount, way, owes, number, e| {
     Ok(if Int.is_lt(start, end) == owes { end } else { start })
 }
 
-# Has the right people sign, and those that a new state names paid.
-approvals : Scene, Draft, List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
-approvals = |scene, d, facts| facts.map_with_index(|f, i| (f, i.to_str())).fold({ draft: d, hints: [] }, |acc, (f, i)| match f {
-    Approved(a) => approve(scene, acc, a, "sign:${i}")
+# Has the right people sign, and those that a new state names paid. Only who acts can prove a secret.
+approvals : Scene, Draft, List(Str), List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
+approvals = |scene, d, actors, facts| facts.map_with_index(|f, i| (f, i.to_str())).fold({ draft: d, hints: [] }, |acc, (f, i)| match f {
+    Approved(a) => approve(scene, acc, actors, a, "sign:${i}")
     Real(e, Address) => {
         someone = address_of(data_at(scene, e) ?? Data.B([]))
         { draft: { ..acc.draft, shown: acc.draft.shown.append(someone) }, hints: acc.hints.append(("paid:${i}", Shown(someone))) }
@@ -507,8 +519,8 @@ approvals = |scene, d, facts| facts.map_with_index(|f, i| (f, i.to_str())).fold(
     _ => acc
 })
 
-approve : Scene, { draft : Draft, hints : List((Str, Hint)) }, Model.Approval, Str -> { draft : Draft, hints : List((Str, Hint)) }
-approve = |scene, acc, a, name| {
+approve : Scene, { draft : Draft, hints : List((Str, Hint)) }, List(Str), Model.Approval, Str -> { draft : Draft, hints : List((Str, Hint)) }
+approve = |scene, acc, actors, a, name| {
     signed = |h| { draft: sign(acc.draft, h), hints: acc.hints.append((name, Signer(h))) }
     match a {
         Signature(key) => match data_at(scene, key) {
@@ -519,13 +531,26 @@ approve = |scene, acc, a, name| {
             Ok(Constr(0, [B(h)])) => signed(h)
             _ => acc
         }
+        Secret(g, u) => {
+            (base, public) = (bytes_at(scene, Expr.as_bytes(g)), bytes_at(scene, Expr.as_bytes(u)))
+            point = G1.uncompress(base) ?? G1.generator
+            knows = |who| G1.compress(G1.times(point, secret_of(who))) == public
+            who = actors.find_first(knows) ?? (actors.first() ?? "")
+            # A key that nothing else uses signs, so the signature doesn't tell who it is.
+            once = key_of("${who}'s key ${scene.world.count.to_str()}")
+            nonce = Int.from_bytes(Blake2b.hash256("${who} ${Str.inspect(base)} ${Str.inspect(once)}".to_utf8()))
+            challenge = Int.from_bytes(Blake2b.hash224(base.concat(G1.compress(G1.times(point, nonce))).concat(public).concat(once)))
+            (_, answer) = Int.div_mod(Int.minus(nonce, Int.times(challenge, secret_of(who))), G1.order) ?? (Int.zero, Int.zero)
+            proof = [("${name}:challenge", Exactly(Data.I(challenge))), ("${name}:answer", Exactly(Data.I(answer)))]
+            { draft: sign(acc.draft, once), hints: acc.hints.append((name, Signer(once))).concat(proof) }
+        }
         # The first members of a group act for it.
         OutOf(n, list, group) => {
             var $acc = acc
             var $i = 0.U64
             while $i < n {
                 k = $i.to_str()
-                one = approve(scene, $acc, Model.Approval.member(Expr.Item(list, $i), group), "${name}:${k}")
+                one = approve(scene, $acc, actors, Model.Approval.member(Expr.Item(list, $i), group), "${name}:${k}")
                 $acc = { ..one, hints: one.hints.append(("${name}:who:${k}", Exactly(Data.I(Int.of_u64($i))))) }
                 $i = $i + 1
             }
@@ -621,7 +646,7 @@ spend = |w, d, live, uses, e| {
         $hints = $hints.append(paid.hint)
         $k = $k + 1
     }
-    signed = approvals(scene, $d, case.rule.facts)
+    signed = approvals(scene, $d, uses.map(|u| u.who), case.rule.facts)
     $d = signed.draft
     $hints = $hints.concat(signed.hints)
     $d = { ..$d, timed: timing($d.timed, case.rule.facts) }
@@ -685,7 +710,7 @@ spend = |w, d, live, uses, e| {
             birth = creation_case(w, c.kind, first_deal.deal.action)
             changed = { ..scene, live: Ok({ kind: c.kind, input: { ..live.input, output: made.output } }) }
             found = if c.claim.is_ok() and c.kind != live.kind {
-                approvals(changed, kept, minted_facts(w, c.kind, birth))
+                approvals(changed, kept, uses.map(|u| u.who), minted_facts(w, c.kind, birth))
             } else {
                 { draft: kept, hints: [] }
             }
@@ -731,6 +756,7 @@ filled = |source, type, path, choice, value| {
         Named("Party") => [Ledger.address_data(wallet(path))]
         Named("Owner") => [Ledger.Cred.to_data(Ledger.Cred.Key(key_of(path)))]
         Named("Key") | Named("Bytes") => [Data.B(key_of(path))]
+        Named("Stealth") => register("someone", path)
         Named(name) => match source.types.find_first(|t| t.name == name) {
             Ok(t) => t.fields.join_map(|f| filled(source, f.type, "${path}.${f.name}", choice, value))
             Err(_) => [number("")]
@@ -822,7 +848,7 @@ by_rule = |scene, kind, state, r, published, value, e| {
     named = hints.map(|h| (h, Exactly(Data.I(value(h))))).concat(exact(scene.given)).concat(sources(published))
     placed = named.concat(paid.map(|(name, _)| (name, Position(name)))).append(("own", Position("own state"))).append(("side", Position("own other")))
     blank = { states: [], others: paid, mints: [], gains: [], signers: [], published: published.map(|p| p.input), shown: [], timed: timing({ from: Bool.False, until: Bool.False }, r.facts), live: [] }
-    signed = approvals(scene, blank, r.facts)
+    signed = approvals(scene, blank, ["someone"], r.facts)
     guide = script.spends.find_first_index(|c| c.rule.name == Lower.guided) ?? 0
     beside = match scene.beside {
         Ok(b) => [{ kind: b.kind, input: b.input, next: Err(Gone), case: guide, hints: [("own", Position("own other")), ("whole", Position("own state")), ("turn", Turn(state.ref))] }]
@@ -926,7 +952,7 @@ open = |w, d, u, action, window, at| {
         made = born(scene, c, number, [], e)?
         name = u.label ?? "unnamed"
         case = creation_case(w, c.kind, action)
-        signed = approvals(scene, before, minted_facts(w, c.kind, case))
+        signed = approvals(scene, before, [u.who], minted_facts(w, c.kind, case))
         draft = signed.draft
         minted = if c.claim.is_ok() {
             minting(w, c.kind, scene.next_id, case, signed.hints.concat(chosen).concat([("seed", Seed(u.who)), ("new", Position(name))]))

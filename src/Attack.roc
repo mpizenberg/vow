@@ -145,11 +145,12 @@ nobodies = |tx| {
     }))
 }
 
-# The addresses and credentials in some data.
+# The addresses, credentials and points in some data.
 people : Data -> List(Data)
 people = |d| match d {
     Constr(_, [B(hash)]) if hash.len() == 28 => [d]
     Constr(0, [Constr(_, [B(hash)]), Constr(_, _)]) if hash.len() == 28 => [d]
+    B(point) if point.len() == 48 => [d]
     Constr(_, items) | Array(items) => items.join_map(people)
     _ => []
 }
@@ -179,6 +180,11 @@ broken = |person| match person {
             { what: "staked by nobody and someone", data: Data.Constr(tag, [credential, Data.Constr(1, [credential])]) },
         ])
     }
+    B(point) => [
+        { what: "no point of the group", data: Data.B(point.drop_last(1).append(250)) },
+        { what: "half a point", data: Data.B(point.take_first(24)) },
+        { what: "anyone", data: Data.B([0xc0].concat(List.repeat(0, 47))) },
+    ]
     _ => []
 }
 

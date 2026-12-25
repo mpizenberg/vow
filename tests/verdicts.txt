@@ -79,6 +79,11 @@ rental paid: proved
 rental renewed: proved
 rental rented: proved
 rental sole: proved
+seedelf found: proved
+seedelf mine: proved
+seedelf saved: proved
+seedelf free: proved for every `Purse` that passes its test
+seedelf forever: proved
 subscription limited: proved
 subscription free: proved for every `Plan` that passes its test
 subscription served: proved for every `Plan` that passes its test

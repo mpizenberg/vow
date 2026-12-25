@@ -259,6 +259,49 @@ output, off chain. Until there was one, 17 of our 61 promises rested on a condit
 mentioned and nobody could check. Journeys run the test on every state that they make, and on altered ones with
 people who don't exist and numbers below zero.
 
+## An owner whom nobody can recognize
+
+*Rejected: a builtin function for proofs, to call in a `require`.*
+
+[Seedelf](https://github.com/logical-mechanism/Seedelf-Wallet) is a wallet in which every payment has
+different points in its datum, all of them for the same secret. The rest of it was already in the language: the
+token that names a wallet is a claim that is never issued, and a state without actions keeps scripts for
+ever. Only the owner was missing. As a type, `Stealth` goes wherever an owner does, so any protocol can have
+one, and proofs know nothing more than that someone approved.
+
+The proof is Schnorr's, with the hash that Seedelf uses. It covers one signer of the transaction, or it could be
+copied into another one. Seedelf sends the nonce `R` and checks `g^z = R u^c`. We send the challenge `c`, compute
+`R = g^z u^c` and check its hash. That takes one point less to decode, which costs as much as two thirds of a
+multiplication, and 20 bytes less. The signer is read from the transaction instead of repeated.
+
+| One private payment spent | Vow | Seedelf on chain | Its later source |
+| --- | ---: | ---: | ---: |
+| Script bytes | 145 | 629 | 546 |
+| CPU | 267,309,188 | 336,814,746 | 332,387,403 |
+| Memory | 16,581 | 72,113 | 53,801 |
+| Redeemer bytes | 69 | 118 | 118 |
+| Lovelace for all this | 25,441 | 43,073 | 40,452 |
+
+98% of what is left is arithmetic on points. Three things differ from Seedelf:
+
+- Creating a wallet's token costs about 9,000 more, because the script checks that the points are real.
+  Seedelf leaves this to the wallet. Ending it costs about 20,000 less, since one script does both parts.
+- Anyone can spend a payment to Seedelf whose datum isn't a register. Ours stays locked, as for any other state,
+  and its test tells beforehand.
+- The name of the token is a hash. Seedelf's starts with `5eed0e1f` and a tag that its owner picks, so a list of
+  tokens is enough to find it. Our tag is in the datum, next to the points.
+
+*Rejected: one proof for all the payments that one person spends.* With random factors, one equation covers them
+all. A builtin that multiplies many points at once makes this cheaper from four payments on: by 10% for four and
+28% for ten. It needs a script that goes through the other inputs, and all of them to have the same owner. No
+other protocol would use it.
+
+*Rejected: a shorter challenge.* 16 bytes instead of 28 would save 528, and the margin that Seedelf chose.
+
+A wallet that is free to choose needs none of this. The payer can derive a one-time `Key` from the public key
+of the payee and publish what the payee needs to find it. Spending such a payment costs 183,912 instead of
+207,398, and two of them 192,557 instead of 234,536. But it can't spend what is under a register.
+
 ## Every state runs its own script
 
 *Rejected: one script that checks all the states of a transaction in a single run.*

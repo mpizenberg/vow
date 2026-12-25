@@ -87,7 +87,8 @@ only pay someone whom the old state names.
 
 - **Who:** `by anyone`, `by owner`, `by 2 of [a, b, c]`, `by 2 of owners`. Someone listed twice
   counts twice. An `Owner` is a key or a script, a `Party` is an address that also says where to pay,
-  and a `Key` can only sign.
+  and a `Key` can only sign. A `Stealth` is someone who proves that they know a secret, without saying
+  who they are. It can't be part of a group.
 - **When:** `before t`, `after t`. The transaction's validity must lie entirely on that side.
 - **Parameters:** `n` is a whole number above zero. Others have a type: `until: Time`. `t in menu` picks an
   element of a list.
@@ -127,7 +128,8 @@ amount is `n asset`, a `Money` such as `t.premium`, or `rest` to end a state and
   break this is refused.
 - What the caller pays to themselves isn't checked.
 - A `Party` that an action stores in a state must get something in the same transaction, if only their
-  change. This proves that they can be paid later.
+  change. This proves that they can be paid later. A `Stealth` that an action stores is checked too, for
+  8,000 lovelace.
 - Amounts of ada include the deposit that the ledger asks of every output.
 
 ## Fact
@@ -172,8 +174,11 @@ to whoever approves it, since scripts don't check what people pay to themselves.
 ## Types
 
 `Int`, `Time` and `Duration` (milliseconds), `Fraction` (0 to 1), `Ratio`, `Asset`, `Money` (an amount
-of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Bytes`,
+of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Stealth`, `Bytes`,
 `List<T>`, and your own: `type Terms(premium: Money, until: Time)`.
+
+A `Stealth` is two points of BLS12-381, `g` and `u = g^x`, where `x` is the secret. Whoever pays someone
+picks a random `d` and stores `(g^d, u^d)`, which only they can spend and nobody else can link to them.
 
 `ada` is an asset. `n * price` is a `Money`. Numbers have no size limit, but nothing below zero can be
 stored or moved. A `Bytes` that an action stores has at most 64 bytes. A list that an action stores can
@@ -195,6 +200,9 @@ rejected: mallory creates order(mallory, Gold, 3/0 Usd, 9000) holding 100 Gold a
 alice creates order(alice, Gold, 3/2 Usd, 9000) holding 100 Gold as order
 carol repay() on pool with loan given Quote(300, 50_000)
 ```
+
+A name given for a `Stealth` stands for new points each time. Whoever acts proves that they know the secret,
+so `rejected: bob spend() on purse` tests that it isn't Bob's.
 
 ## Commands
 

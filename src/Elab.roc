@@ -182,6 +182,7 @@ decode = |source, type, slot, path, at| {
         Named("Owner") => one(Model.Val.Owner(slot(0)))
         Named("Key") => one(Model.Val.Key(slot(0)))
         Named("Bytes") => one(Model.Val.Raw(slot(0)))
+        Named("Stealth") => Ok({ val: Model.Val.Stealth(slot(0), slot(1)), reads: [], facts: [], used: 2 })
         Named("Asset") => Ok({ val: Model.Val.AssetOf(asset), reads: [], facts: [], used: 2 })
         Named("Money") => {
             amount = "${path}.amount"
@@ -217,6 +218,7 @@ encode = |source, type, path, v, at| {
         }
         (Named("Fraction"), Num(r)) | (Named("Ratio"), Num(r)) => Ok([Computed("${path}.num", r.num), Computed("${path}.den", r.den)])
         (Named("Party"), Party(e)) | (Named("Owner"), Owner(e)) | (Named("Key"), Key(e)) | (Named("Bytes"), Raw(e)) => Ok([Stored(e)])
+        (Named("Stealth"), Stealth(g, u)) => Ok([Stored(g), Stored(u)])
         (ListOf(_), Items(e, _)) => Ok([Stored(Expr.Call(Prim.list_data, [e]))])
         (Named("Asset"), AssetOf(a)) => Ok(of_asset(a))
         (Named("Money"), Money(a, amount)) if amount.is_whole() => Ok(of_asset(a).append(Computed("${path}.amount", amount.num)))
@@ -359,6 +361,7 @@ shapes = |v, at| match v {
     Owner(e) => Ok([Model.Fact.Real(e, Credential)])
     Key(e) => Ok([Model.Fact.Real(e, Hash)])
     Raw(e) => Ok([Model.Fact.Real(e, Bytes)])
+    Stealth(g, u) => Ok([Model.Fact.Real(g, Point), Model.Fact.Real(u, Point)])
     AssetOf(a) | Money(a, _) | Price(a, _) => Ok([a.policy, a.name].map(|b| Model.Fact.Real(Expr.from_bytes(b), Bytes)))
     Group(fields) => fields.map_try(|(_, x)| shapes(x, at)).map_ok(|all| all.join())
     Items(list, Named(type)) => {
@@ -609,6 +612,7 @@ what_is = |v| match v {
     Owner(_) => "an owner"
     Key(_) => "a key"
     Raw(_) => "bytes"
+    Stealth(_, _) => "a stealth owner"
     Items(_, _) => "a list"
     Group(_) => "a record"
     StateOf(_) => "a state"
@@ -633,7 +637,10 @@ condition = |scope, e| match eval(scope, e)? {
 approval : Scope, Syntax.Exp -> Try(Model.Approval, Syntax.Error)
 approval = |scope, e| match e {
     Quorum(n, members, _) => {
-        parts = members.map_try(|m| approval(scope, m))?
+        parts = members.map_try(|m| match approval(scope, m)? {
+            Secret(_, _) => error(Syntax.Exp.pos(m), "`${Syntax.Exp.show(m)}` can only approve alone, not in a group.")
+            one => Ok(one)
+        })?
         keys = parts.join_map(|p| match p {
             Signature(k) => [k]
             _ => []
@@ -641,7 +648,7 @@ approval = |scope, e| match e {
         credentials = parts.join_map(|p| match p {
             Signature(k) => [Expr.constr(0, [k])]
             Credential(c) => [c]
-            OutOf(_, _, _) => []
+            _ => []
         })
         Ok(if keys.len() == parts.len() { Model.Approval.OutOf(n, Expr.list_of(keys), Keys) } else { Model.Approval.OutOf(n, Expr.list_of(credentials), Credentials) })
     }
@@ -655,7 +662,8 @@ approval = |scope, e| match e {
         Party(address) => Ok(Model.Approval.member(address, Addresses))
         Owner(credential) => Ok(Model.Approval.Credential(credential))
         Key(hash) => Ok(Model.Approval.Signature(hash))
-        _ => error(Syntax.Exp.pos(e), "`${Syntax.Exp.show(e)}` can't approve anything. It should be a Party, an Owner or a Key.")
+        Stealth(g, u) => Ok(Model.Approval.Secret(g, u))
+        _ => error(Syntax.Exp.pos(e), "`${Syntax.Exp.show(e)}` can't approve anything. It should be a Party, an Owner, a Key or a Stealth.")
     }
 }
 
