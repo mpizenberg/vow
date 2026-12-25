@@ -1,7 +1,7 @@
 protocol Escrow
 
 state Deal(buyer: Party, seller: Party, arbiter: Key, price: Money, until: Time)
-  holds price, staked by buyer
+  holds price, staked by buyer, where deal.price >= price.amount
 
 release by buyer
   deal -> seller : rest
@@ -18,3 +18,4 @@ settle(n) by arbiter, before until
 
 promise protected: buyer can expire
 promise exclusive: never settle with expire
+promise paid: release -> seller : price

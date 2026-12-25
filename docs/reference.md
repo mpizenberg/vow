@@ -164,6 +164,10 @@ says that every unit of debt forgiven must reach the lender. Only payments marke
 count, including `rest` in assets the state `holds` when it goes to that recipient. A fractional
 minimum rounds up. A promise adds no check to the script.
 
+It says nothing about other actions, which could forgive the same debt for free. Pair it with a promise
+about them, such as `only pay, settle, seize, unlock lower loan.due`. A minimum can't use what the action
+itself chooses or reads: its parameters, an element picked from a list, or a fact.
+
 ## Types
 
 `Int`, `Time` and `Duration` (milliseconds), `Fraction` (0 to 1), `Ratio`, `Asset`, `Money` (an amount

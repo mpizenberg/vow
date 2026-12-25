@@ -45,3 +45,4 @@ promise repayable: borrower can settle
 promise recovered: borrower can unlock
 promise credited: pay -> lender : due - final due asset
 promise repaid: settle -> lender : due asset
+promise sole: only pay, settle, seize, unlock lower loan.due

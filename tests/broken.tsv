@@ -73,3 +73,7 @@ swaps	price: Price, until: Time)\n  holds give, price.asset	price: Price, extra:
 swaps	price: Price, until	price: Price, asset: Int, until	`order.asset` names two amounts
 subscription	plan -> service : price	plan -> service : price * 2 / 2	received: proved
 subscription	plan -> service : price	plan -> service : price * 2 / 2, rounding for plan	received: proved
+option	lapse by writer	leak(n) by anyone, before until\n  caller -> written : n Exercise\n  written -> caller : n give\n\nlapse by writer	sole: NOT PROVED for leak
+loans	settle by borrower	forgive(n) by borrower, before deadline\n  require n < due\n  loan becomes loan(due: due - n)\n\nsettle by borrower	sole: NOT PROVED for forgive
+gifts	reclaim by shop	leak(n) by anyone\n  caller -> card : n Credit\n  card -> caller : n asset\n\nreclaim by shop	sole: NOT PROVED for leak
+escrow	, where deal.price >= price.amount		paid: NOT PROVED for release

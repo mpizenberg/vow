@@ -13,3 +13,5 @@ at 100 to 200: judge settle(600) on fourth
 bob creates deal(bob, alice, judge, 1_000 Usd, 5000) holding 1_000 Usd as fifth
 bob creates deal(bob, alice, judge, 1_000 Usd, 5000) holding 1_000 Usd as sixth
 bob release() on fifth, bob release() on sixth
+
+rejected: mallory creates deal(mallory, alice, judge, 1_000 Usd, 5000) holding 999 Usd as short

@@ -12,10 +12,12 @@ exercise(n) by anyone, before until
 
 promise covered: anyone can exercise(n)
 promise proceeds: exercise -> writer : (Exercise.supply - final Exercise.supply) * strike
+promise sole: only exercise lowers Exercise.supply
 ```
 
-The first promise protects the holder. The second protects the writer. Returning three claims at
-a strike of 3/2 must pay the writer at least five units, even if those were the last three claims.
+The first promise protects the holder. The other two protect the writer. Returning three claims at
+a strike of 3/2 must pay the writer at least five units, even if those were the last three claims,
+and no other action takes claims back.
 
 - [The language](docs/reference.md), in one page
 - [Decisions](docs/decisions.md), with what was rejected and why
@@ -67,7 +69,7 @@ later improved, so only the second still tells how it does on contracts it has n
    then in three. All are fixed, and what guards each is in
    [decisions](docs/decisions.md#what-an-adversary-found). The last one compared generated protocols with the
    reference, and still found a theft, so more may be left.
-2. 21 of the 71 promises are about states that anyone can make without a script. They hold for the states that
+2. 22 of the 75 promises are about states that anyone can make without a script. They hold for the states that
    pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
 3. Regulated tokens follow our own roster, not CIP-113.
 4. Five scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending and loans.

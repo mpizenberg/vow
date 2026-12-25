@@ -26,6 +26,7 @@ dutch recovered: proved for every `Lot` that passes its test
 dutch reserve: proved for every `Lot` that passes its test
 escrow protected: proved for every `Deal` that passes its test
 escrow exclusive: proved
+escrow paid: proved for every `Deal` that passes its test
 exchange solvent: proved
 exchange exit: proved
 fund golden: proved
@@ -35,6 +36,7 @@ gifts backed: proved
 gifts usable: proved
 gifts expiry: proved
 gifts honored: proved
+gifts sole: proved
 insurance covered: proved
 insurance fair: proved
 insurance exit: proved
@@ -51,11 +53,13 @@ loans repayable: proved
 loans recovered: proved
 loans credited: proved
 loans repaid: proved
+loans sole: proved
 option covered: proved
 option backed: proved
 option exclusive: proved
 option recovered: proved
 option proceeds: proved
+option sole: proved
 regulated mine: proved
 rental lasting: proved for every `Rented` that passes its test
 rental returned: proved for every `Rented` that passes its test

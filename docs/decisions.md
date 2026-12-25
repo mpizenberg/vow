@@ -40,6 +40,11 @@ The arrow already says who gets which asset and how much. In a promise the amoun
 on what the action delivers, across its marked outputs. The compiler checks it against every rule
 for the action, including the one that returns the last claims.
 
+Such a promise is about one action only. With an added action that returned claims and took the
+assets without paying the writer, every promise of the option was still proved. `only exercise lowers
+Exercise.supply` closes that, so the existing form is enough and payments need no form of their own
+for "every action".
+
 Matching the text of the flows would miss both a change of rounding and a change of accounting.
 For example, a borrower can still pay exactly `n` while the loan forgives `n + 1`. The promise
 `pay -> lender : due - final due asset` catches the missing unit. When a payment comes from
