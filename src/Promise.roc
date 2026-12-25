@@ -408,6 +408,9 @@ can = |source, checked, who, name, args, conditions, at| {
     if !deal.given.is_empty() {
         return Ok(Broken("${name} also needs a statement from outside", [], Err(NoRule)))
     }
+    if !deal.choices.is_empty() {
+        return Ok(Broken("${name} needs a choice from a list that could be empty", [], Err(NoRule)))
+    }
     # The exact amounts a wallet computes for one use.
     used = amounts(deal)
     amounts_given = deal.params.map(|p| Poly.minus(Poly.named(p), Poly.of(1)))
@@ -433,7 +436,15 @@ can = |source, checked, who, name, args, conditions, at| {
         settled = |p| concrete(Poly.replace(p, after.map(|x| { ..x, name: "final ${x.name}" })))
         known = Tighten.known(protocol, kind, { ..r, facts: kind.genuine })
         conditions_met = known.concat(Tighten.hypotheses(stated)).concat(amounts_given).concat(claims).concat(used.rounding)
-        checks = r.facts.map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
+        # A transition that issues claims must also pass the new state's minting policy.
+        mint = checked.creates.keep_if(|m| m.actions.contains(name)).join_map(|m| match r.next {
+            Turns(c) => {
+                values = Rule.becoming(kind, r, c)
+                m.facts.map(|f| Model.Fact.map(f, |p| Poly.replace(p, values)))
+            }
+            _ => m.facts
+        })
+        checks = r.facts.concat(mint).map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
             # Whoever acts gives values that make sense.
             Approved(_) | Real(_, _) | Every(_) | Different(_, _) => Bool.True
             # Seals prove that the states are genuine, but a state can't end before all have returned.

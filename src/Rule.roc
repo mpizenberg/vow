@@ -93,11 +93,11 @@ Rule :: [].{
     ## What the amounts of an action divide by.
     divisors : Model.Deal -> List(Poly)
     divisors = |d| {
-        issued = match d.next {
+        claims = match d.next {
             Become(c) => c.holds
             _ => []
         }
-        moves = d.moves.concat(issued).concat(d.creates.join_map(|c| c.holds))
+        moves = d.moves.concat(claims).concat(d.creates.join_map(|c| c.holds))
         Unique.of(moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| r.by))
     }
 
@@ -106,7 +106,7 @@ Rule :: [].{
     ## throughout when it does at both ends.
     throughout : Model.Deal, List(Model.Fact) -> Try(List(Model.Fact), Syntax.Error)
     throughout = |d, facts| facts.map_try(|f| {
-        polys = polys_of(f)
+        polys = Model.Fact.bounds(f)
         if polys.any(|p| Poly.degree(p, "now") > 1) {
             return Err({ at: d.at, message: "`${d.action}` multiplies the time by itself. A script only knows an interval, and can't tell what happens inside it." })
         }
@@ -169,6 +169,10 @@ Rule :: [].{
         }
     }
 
+    ## Claims handed out when one state becomes another.
+    issued : Model.Creation -> Poly
+    issued = |c| c.holds.fold(Poly.zero, |sum, m| if m.into { Poly.minus(sum, m.amount.num) } else { Poly.plus(sum, m.amount.num) })
+
     ## What the state a rule leads to calls its amounts and numbers, with their values. Only for a
     ## state that takes the place of this one.
     becoming : Model.Kind, Rule.Rule, Model.Creation -> List({ name : Str, value : Poly })
@@ -178,7 +182,11 @@ Rule :: [].{
             before = Rule.quantity(kind, a.asset)
             { name: a.name, value: after.find_first(|x| x.name == before).map_ok(|x| x.value) ?? Poly.named(before) }
         })
-        amounts.concat(stored(kind, r))
+        values = amounts.concat(stored(kind, r))
+        match c.claim {
+            Ok(name) if c.kind != kind.name => values.append({ name: "${name}.supply", value: Rule.through_finals(kind, r, Rule.issued(c)) })
+            _ => values
+        }
     }
 
     ## Every quantity and number that a rule changes, with its value afterwards.
@@ -247,7 +255,7 @@ restated = |protocol, kind, d, c| {
         Approved(OutOf(n, e, group)) if visible_part(e) => [Model.Fact.Approved(OutOf(n, part(e), group))]
         _ => []
     })
-    issued = c.holds.fold(Poly.zero, |sum, m| if m.into { Poly.minus(sum, m.amount.num) } else { Poly.plus(sum, m.amount.num) })
+    issued = Rule.issued(c)
     supply = kind.claim.map_ok(|name| Poly.named("${name}.supply")) ?? Poly.zero
     if Poly.vars(issued).all(visible_number) { facts.append(Model.Fact.IsZero(Poly.minus(supply, number(issued)))) } else { facts }
 }
@@ -395,8 +403,10 @@ rule = |kind, deals, anywhere| {
     }
     moves = deals.join_map(|d| d.moves)
     flows = forward(moves.keep_if(|m| m.into), Bool.True).concat(forward(moves.drop_if(|m| m.into), Bool.False)).concat(forward(first.payments, Bool.True))
-    issued = made.map_ok(|c| c.holds.map(|m| if m.into { Poly.negate(m.amount.num) } else { m.amount.num })) ?? []
-    few = if issued.is_empty() { [] } else { [Model.minority(issued.fold(Poly.zero, Poly.plus))] }
+    few = match made {
+        Ok(c) if !c.holds.is_empty() => [Model.minority(Rule.issued(c))]
+        _ => []
+    }
     var $sum = { unknown: [], facts: first.facts.concat(flows).concat(few), nets: [], made, beside: made_beside(first.payments), ends }
     for d in deals {
         additive(d)?
@@ -738,6 +748,7 @@ expect {
     ends = |p| Rule.throughout(deal, [Model.Fact.AtLeastZero(p)]).map_ok(|fs| fs.join_map(numbers_of).keep_if(|v| v.starts_with("now"))) ?? []
     unclear = Poly.minus(Poly.named("a"), Poly.named("b"))
     ends(now) == ["now.from"]
+        and Rule.throughout(deal, [Model.Fact.IsZero(now)]).map_ok(|fs| fs.join_map(numbers_of)) == Ok(["now.from", "now.until"])
         and ends(Poly.negate(now)) == ["now.until"]
         and ends(Poly.times(now, unclear)).any(|v| v == "now.from")
         and ends(Poly.times(now, unclear)).any(|v| v == "now.until")

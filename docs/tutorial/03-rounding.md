@@ -53,14 +53,14 @@ cancel by maker
 ```console
 $ vow rules market.vow
 Order: take
-  hints 
+  no hints
   fact -1 - net:order.give >= 0
   fact order.price.den * paid:0:order.price.asset + net:order.give * order.price.num >= 0
   change order.give: net:order.give
   pays order.price.asset: paid:0:order.price.asset
 
 Order: cancel
-  hints 
+  no hints
   fact approved
 ```
 
@@ -68,8 +68,15 @@ Order: cancel
 is what the output for Alice holds. So the main fact reads: *what Alice got, times the denominator, is at
 least what left the order, times the numerator*.
 
-Where is `n`? It is gone. `hints` lists the numbers that must be in the redeemer, and it is empty. The
-script sees how much Gold left by comparing the state before and after, and that *is* `n`.
+Where is `n`? The script sees how much Gold left by comparing the state before and after, and that *is*
+`n`. The first inequality says at least one unit left. `no hints` means no extra amounts or choices
+are needed. The redeemer still tells the script where to look for the order and the payment.
+This protocol has no parameters, so we can use an empty journey (`/dev/null`) to build it.
+
+```console
+$ vow build market.vow /dev/null | grep '"action": "take"'
+        { "action": "take", "tag": 0, "redeemer": ["input of the state, and output that continues it", "output of payment 0"] },
+```
 
 > **Inside the compiler.** Each action becomes a set of inequalities between polynomials, some of them about
 > amounts that only the people acting know. The compiler eliminates these, as you would solve a system by
@@ -159,7 +166,9 @@ total fee 775646
 ```
 
 Bob and Carol trade in the same transaction, with one run of the script. Their effects add up, and only the
-sum is checked. Alice waits for her money, but one `cancel` gives her all of it.
+sum is checked. They take 351 Gold together. The minimum increase in the Usd balance is
+`ceil(351 × 3/2) = 527`. Who pays the odd unit? The transaction builder proposes a split and the
+traders check it before signing. Alice waits for her money, but one `cancel` gives her all of it.
 
 This is a choice for each protocol, and not one that the language makes for you. Pay directly when a state
 is used once, like a sale. Let the money pile up when many people use the same state.

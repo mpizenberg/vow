@@ -38,8 +38,9 @@ only for states that pass one. A wallet that skips the test loses the guarantee,
 alternative costs a script run for each new order. *Ask yourself* whether this should be the choice of each
 protocol: one word on a state, to pay for the check on chain.
 
-**No beacon tokens.** The Fallen Icarus protocols can be found by a query for a token. States of Vow can
-only be found at the address of their script, and filtered by an indexer that reads datums.
+**No beacon tokens.** The Fallen Icarus protocols can be found by a query for a token. For a Vow
+listing without a claim, an indexer searches the script address and filters by datum. If you already
+know a pool’s claim, you can also find the pool by its balance of that token.
 
 ## Limits that protocols will meet
 
@@ -78,6 +79,134 @@ an action that gives it back to someone, who then starts again.
 
 The [reference](../reference.md) also has `Bytes`, the parts of an asset (`asset.policy`, `asset.name`),
 `owner.hash`, `Duration`, `let` with parameters, and the exact limits of lists and stored bytes.
+
+## The last lovelace
+
+Alice's gallery wants to buy the Monet from chapter 2 for a public museum. Visitors pledge ada.
+If the campaign reaches 100 ada, anyone can send the pot to the museum. Otherwise each holder can
+return their pledges for a refund. Paying the museum and buying the painting are separate transactions.
+The campaign can't guarantee the museum buys anything.
+
+You're reviewing a one-character change to the [crowdfunding protocol](../../protocols/crowdfunding.vow).
+A reviewer says the new version is safe because it never pays the wrong amount and nobody can both
+withdraw and refund. Are those the promises you need?
+
+```console
+$ sed '/^  require Pledge.supply >= goal/s/>=/>/' ../protocols/crowdfunding.vow > galleryfund.vow
+
+$ grep -E '^  require|^promise' galleryfund.vow
+  require Pledge.supply > goal
+  require Pledge.supply < goal
+promise backed: keeps campaign.money == Pledge.supply
+promise refundable: anyone can refund(n) when Pledge.supply < goal
+promise delivered: anyone can withdraw when Pledge.supply >= goal
+promise exclusive: never withdraw with refund
+promise funded: withdraw -> owner : Pledge.supply money
+promise sole: only withdraw, refund lower campaign.money
+```
+
+Before you run the checker, write a three-row table for the last lovelace. Who can act after the
+deadline at 99,999,999, 100,000,000 and 100,000,001 lovelace? Which row would you put in a journey?
+
+<details>
+<summary>Review and repair</summary>
+
+| Pledged at the deadline | Refund | Withdraw |
+| ---: | --- | --- |
+| 99,999,999 | yes | no |
+| 100,000,000 | no | no |
+| 100,000,001 | no | yes |
+
+At exactly the goal the museum cannot collect and the holders cannot get a refund. No further
+contribution can rescue them. The deadline closed that route. See which promise spots the gap.
+
+```console
+$ vow check galleryfund.vow
+backed: proved
+refundable: proved
+delivered: NOT PROVED for withdraw, for example with campaign.money = 3, campaign.until = 24, Pledge.supply = 3, campaign.goal = 3, a transaction valid from 49 to 100.
+exclusive: proved
+funded: proved
+sole: proved
+```
+
+Now build it. Bob and Carol reach the goal together in the last interval. Dan has no special role.
+He should be able to trigger the payout, with the museum receiving every lovelace.
+
+```
+# galleryfund.journey
+given money = ada
+
+alice open(10_000_000, 100_000_000, 5000, museum) as fund
+at 4000 to 5000: bob contribute(50_000_000) on fund, carol contribute(40_000_000) on fund
+rejected at 5000 to 5100: bob refund(50_000_000) on fund
+at 5000 to 5100: dan withdraw() on fund
+```
+
+```console
+$ vow play galleryfund.vow galleryfund.journey
+Campaign 943 bytes
+line 4: fee 214103, 913 bytes, cpu 18547011, mem 53162
+line 5: fee 221479, 1085 bytes, cpu 19888794, mem 48156
+line 6: fee 205005, 745 bytes, cpu 9594840, mem 34783  rejected by Campaign script
+line 7: fee 203410, 681 bytes, cpu 13591752, mem 50945  UNEXPECTED: rejected by Campaign script
+  NEVER USED: Campaign withdraw
+  NEVER USED: Campaign refund
+  NEVER USED: Campaign last refund
+total fee 843997
+```
+
+Restore the inclusive threshold. Keep the promises and the journey identical.
+
+```console
+$ vow check ../protocols/crowdfunding.vow
+backed: proved
+refundable: proved
+delivered: proved
+exclusive: proved
+funded: proved
+sole: proved
+
+$ vow play ../protocols/crowdfunding.vow galleryfund.journey
+Campaign 943 bytes
+line 4: fee 214103, 913 bytes, cpu 18547011, mem 53162
+line 5: fee 221479, 1085 bytes, cpu 19884880, mem 48156
+line 6: fee 205005, 745 bytes, cpu 9592883, mem 34783  rejected by Campaign script
+line 7: fee 204692, 681 bytes, cpu 21512865, mem 63267
+  NEVER USED: Campaign refund
+  NEVER USED: Campaign last refund
+total fee 845279
+```
+
+The two unused rules suggest your next test. Take one lovelace off Carol's pledge. Bob can then
+refund, and Alice and Carol can return the remaining claims together. Try it without changing the
+protocol.
+
+```console
+$ head -5 galleryfund.journey | sed 's/40_000_000/39_999_999/' > shortfall.journey
+
+$ echo 'rejected at 5000 to 5100: dan withdraw() on fund' >> shortfall.journey
+
+$ echo 'at 5000 to 5100: bob refund(50_000_000) on fund' >> shortfall.journey
+
+$ echo 'at 5100 to 5200: alice refund(10_000_000) on fund, carol refund(39_999_999) on fund' >> shortfall.journey
+
+$ vow play ../protocols/crowdfunding.vow shortfall.journey
+Campaign 943 bytes
+line 4: fee 214103, 913 bytes, cpu 18547011, mem 53162
+line 5: fee 221479, 1085 bytes, cpu 19884880, mem 48156
+line 6: fee 203410, 681 bytes, cpu 13588342, mem 50945  rejected by Campaign script
+line 7: fee 206580, 745 bytes, cpu 20012955, mem 49056
+line 8: fee 207520, 771 bytes, cpu 14578609, mem 52303
+  NEVER USED: Campaign withdraw
+total fee 1053092
+```
+
+The reviewer's two claims were true. `exclusive` ruled out **both** exits at once. Only the two
+`can` promises together ruled out **neither**. When you review your next contract, draw the same
+table for each boundary and ask who can still get out.
+
+</details>
 
 ## If you have an hour
 

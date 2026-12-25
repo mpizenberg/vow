@@ -296,7 +296,7 @@ hint_meaning = |hint| match hint.split_on(":") {
 show_rule : Rule.Rule -> Str
 show_rule = |r| {
     line = |l| "${l.asset.key}: ${l.amount.to_str()}"
-    ["${r.kind}: ${r.name}", "  hints ${r.hints->Str.join_with(", ")}"]
+    ["${r.kind}: ${r.name}", if r.hints.is_empty() { "  no hints" } else { "  hints ${r.hints->Str.join_with(", ")}" }]
         .concat(r.facts.map(|f| "  fact ${Model.Fact.to_str(f)}"))
         .concat(r.changes.map(|c| "  change ${line(c)}"))
         .concat(match r.next {
@@ -316,9 +316,14 @@ report = |scripts, done| {
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
         mem = p.runs.fold(0, |n, r| n + r.outcome.cost.mem)
-        refused = if p.tx.outputs.all(Ledger.is_allowed) { [] } else { ["the ledger refuses an output"] }
-        verdict = if Play.accepted(p) == !p.rejected { "" } else { "  UNEXPECTED: ${p.runs.map(|r| "${r.kind} ${Str.inspect(r.outcome.result)}").concat(p.tests.map(|t| "the test of ${t.kind} ${Str.inspect(t.outcome.result)}")).concat(refused)->Str.join_with(", ")}" }
-        unfit = if refused.is_empty() and !p.runs.is_empty() and p.runs.all(|r| r.outcome.result.is_ok()) and p.tests.any(|t| t.outcome.result.is_err()) { "  UNEXPECTED: leaves a state that fails its test" } else { "" }
+        failed = Play.refusals(p)
+        verdict = if failed.is_empty() {
+            if p.rejected { "  UNEXPECTED: accepted" } else { "" }
+        } else {
+            prefix = if p.rejected { "" } else { "UNEXPECTED: " }
+            "  ${prefix}rejected by ${failed->Str.join_with(", ")}"
+        }
+        unfit = if !failed.is_empty() and !p.runs.is_empty() and Play.accepted({ ..p, tests: [] }) { "  UNEXPECTED: leaves a state that fails its test" } else { "" }
         fooled = p.tests.join_map(|t| Attack.impostors(t.context).keep_if(|x| Play.test(t.kind, t.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: the test of ${t.kind} accepts ${x.what}"))->Str.join_with("")
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }

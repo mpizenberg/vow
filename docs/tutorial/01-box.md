@@ -18,11 +18,12 @@ Three of Vow's six concepts are already here.
   fields and holds ada.
 - An **action** is something that people may do. `open` can only be done by the friend, and only after the
   day. An action refers to a state by its name in lower case, so `box` is the `Box` that is being opened.
-- A **flow** is a movement of value, written `from -> to : amount`. The caller is whoever submits the
-  transaction. `rest` means everything that is left, and giving it away ends the state.
+- A **flow** is a movement of value, written `from -> to : amount`. Think of `caller` as the
+  wallet side of the transaction. `rest` gives it everything left and ends the state.
 
-There is no validator, no redeemer type and no datum type. The source says what may happen, and the compiler
-works out what has to be checked.
+You write no validator, redeemer type or datum encoding. The compiler derives them. In particular,
+`by friend` checks approval. It doesn't require an output to Bob. There is no single sender address
+on Cardano. Bob can sign a transaction that sends all the ada straight to a bike shop.
 
 ## A story to test it
 
@@ -37,36 +38,37 @@ at 5000 to 5100: bob open() on gift
 ```
 
 `as gift` names the new UTxO, so that later lines can use it. `at 4000 to 4100` is the validity interval of
-the transaction, in milliseconds. `rejected` says that this transaction must fail.
+the transaction, in milliseconds. We use tiny times to make the arithmetic easy. Amounts of `ada` are
+in lovelace. `rejected` means the attempt must fail and the gift remains available for the next line.
 
 ```console
 $ vow play box.vow box.journey
 Box 144 bytes
 line 2: fee 169109, 312 bytes, cpu 0, mem 0
-line 3: fee 180929, 510 bytes, cpu 2475927, mem 13325
-line 4: fee 179588, 475 bytes, cpu 3079903, mem 16025
+line 3: fee 180929, 510 bytes, cpu 2475927, mem 13325  rejected by Box script
+line 4: fee 179588, 475 bytes, cpu 3079903, mem 16025  rejected by Box script
 line 5: fee 181299, 510 bytes, cpu 4404283, mem 17326
 total fee 710925
 ```
 
-These are real transactions. The scripts are compiled to UPLC, the transactions are built and serialized,
-and the scripts run on them with the cost parameters of mainnet. So you see the size of the script, then the
-fee in lovelace, the size, the CPU and the memory of each transaction. If a line that should be rejected
-were accepted, or the other way around, it would say `UNEXPECTED`.
+Read the line numbers against the file, including its comment. Line 3 has Bob's approval but starts
+too early. Line 4 starts on time but has only Carol's approval. On line 5 both checks pass. If any of
+those outcomes changed you would see `UNEXPECTED`.
 
-The first transaction costs no CPU. **No script runs when someone locks assets at an address**, in Vow or
-anywhere else on Cardano. Keep this in mind, because it comes back in chapters 5 and 7.
+`vow play` compiles and runs the actual UPLC in a local model. It builds script contexts with simulated
+wallets and estimates fees using the repository's mainnet cost parameters. The first size is the script's.
+Each attempt then shows lovelace, transaction bytes, CPU and memory. Even rejected attempts count in this
+total. Nothing is submitted, and the model doesn't check wallet balances across transactions.
 
-In a journey, whoever acts signs the transaction, and nobody else does. So the third line tests that Carol
-can't open Bob's box. But a story only tests what you thought of. The rest of this chapter shows two better
-ways.
+Why zero CPU on line 2? **Creating an output at a script address doesn't invoke its spending validator.**
+Alice could even put nonsense in the datum. In chapters 5 and 7 we'll see two ways to deal with that.
 
 ## What the script checks
 
 ```console
 $ vow rules box.vow
 Box: open
-  hints 
+  no hints
   fact approved
   fact now.from - box.day >= 0
 ```
@@ -75,8 +77,8 @@ There is one way to spend a `Box`, called `open`. It requires two facts: the fri
 of the validity interval is not before the day. Nothing else needs a check. The ledger already balances the
 transaction, so if the box is an input and Bob signs, he decides where the ada goes.
 
-The redeemer is derived too. `vow build` gives the scripts with everything that a transaction builder needs.
-Here, the redeemer is a single number:
+The redeemer is derived too. `vow build` gives the scripts and describes their arguments.
+Here, the redeemer is a single number.
 
 ```console
 $ vow build box.vow box.journey | grep redeemer
@@ -104,8 +106,8 @@ $ vow check box.vow
 mine: proved for every `Box` that passes its test
 ```
 
-Try promises that are false. In the first command anyone can open the box. In the second, the window closes
-before it opens:
+Try two changes. First, leave the action alone and *claim* anyone can open the box. Then keep the
+original promise and give the action an empty time window.
 
 ```console
 $ sed 's/friend can open/anyone can open/' box.vow > wrong.vow; vow check wrong.vow
@@ -117,7 +119,8 @@ mine: NOT PROVED for open, which is never possible.
 
 `can` is a strong word. It means that this person needs nobody else's approval, no statement from outside,
 and that no check of the script can stop them once the action's own time window is open. If the action takes
-an amount, it is true for every amount that can exist. This is how you find funds that are locked forever.
+an amount, the promise covers all eligible amounts. Bob still needs his key or the cooperation of his
+approving script, enough ada for fees and a transaction that fits. This is how you look for stuck funds.
 *Being stuck is as bad as being robbed* is one of the design principles of Vow.
 
 The correct promise is proved "for every `Box` that passes its test". Chapter 7 explains what this test is.
@@ -182,12 +185,12 @@ mine: proved for every `Box` that passes its test
 
 $ vow rules early.vow
 Box: open
-  hints 
+  no hints
   fact approved
   fact now.from - box.day >= 0
 
 Box: early
-  hints 
+  no hints
   fact approved
   fact approved
 ```

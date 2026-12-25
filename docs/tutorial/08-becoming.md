@@ -107,7 +107,7 @@ Written 992 bytes, Listed 603 bytes
 line 2: fee 177601, 505 bytes, cpu 0, mem 0
 line 3: fee 240649, 1160 bytes, cpu 46267727, mem 120734
 line 4: fee 221920, 1045 bytes, cpu 29560982, mem 61472
-line 5: fee 218982, 1043 bytes, cpu 10541062, mem 35841
+line 5: fee 218982, 1043 bytes, cpu 10541062, mem 35841  rejected by Written script
 line 6: fee 203093, 644 bytes, cpu 17248494, mem 56360
   NEVER USED: Written last exercise
   NEVER USED: Listed cancel
@@ -126,7 +126,7 @@ has to preserve it, and `buy` has to make it true.
 ```console
 $ vow rules option.vow | awk -v RS= '/Written: exercise/'
 Written: exercise
-  hints 
+  no hints
   fact 4611686018427387903 - Exercise.supply >= 0
   fact written.until - now.until >= 0
   fact -1 + net:Exercise >= 0
@@ -142,7 +142,7 @@ the compiler proved that. Only the birth of the state checks it:
 ```console
 $ vow rules option.vow | awk -v RS= '/Written: buy/'
 Written: buy
-  hints 
+  no hints
   fact written.until - now.until >= 0
   fact a real value
   fact a real value
@@ -251,8 +251,9 @@ line 4: fee 209181, 762 bytes, cpu 22529100, mem 65295
 total fee 634437
 ```
 
-The redeemer holds the position of the choice, and the script reads that element. It doesn't look at the
-others.
+Positions start at zero. Bob picks the second offer with `buy(1)`, so he pays 3 Usd and can still
+exercise at 6000. The redeemer holds the position and the script reads just that element. A list
+can be empty, so a promise that anyone can buy from an arbitrary menu would need more evidence.
 
 ## Try it
 
@@ -270,33 +271,56 @@ paid: proved
 sole: proved
 ```
 
-None! `Written` requires as many claims as Gold when it is created. So this `buy` is refused every time.
-There are no options, and any promise about all of them is true. Nobody is robbed, but the protocol is
-useless. Two things catch it. One is a promise that something *can* happen. Here is the same one for the
-correct contract, then for the wrong one:
+All five promises still hold. They describe the rights of people who already have a `Written`
+option. The minting policy still demands one claim per unit of Gold. For a nonempty listing, the
+two scripts can no longer agree on the new state. And someone can still create a fully backed
+`Written` directly. None of those five promises says a buyer can get there from a listing.
+
+Take Alice's exact offer of 1,000 Gold. Predict which script will refuse it. Run just the purchase
+so a later attempt to exercise a missing option doesn't obscure the result.
 
 ```console
-$ echo "promise sold: anyone can buy when listed.give <= 4_611_686_018_427_387_903" > sold; cat option.vow sold > good.vow; vow check good.vow | grep sold
+$ head -3 option.journey > buy.journey
+
+$ vow play wrong.vow buy.journey
+Written 992 bytes, Listed 612 bytes
+line 2: fee 177601, 505 bytes, cpu 0, mem 0
+line 3: fee 240531, 1158 bytes, cpu 45926592, mem 118303  UNEXPECTED: rejected by Written script
+  NEVER USED: Written exercise
+  NEVER USED: Written last exercise
+  NEVER USED: Written lapse
+  NEVER USED: Written buy
+  NEVER USED: Listed cancel
+  NEVER USED: Listed buy
+total fee 418132
+```
+
+The `Listed` script accepts the payment and the output with 2,000 claims issued. The `Written`
+policy reads 1,000 Gold backing them and refuses to mint. Both quantities are far below the supply
+limit. We can isolate the disagreement by writing a promise for this size of listing.
+
+```console
+$ echo "promise sold: anyone can buy when listed.give == 1000" > sold
+
+$ cat option.vow sold > good.vow; vow check good.vow | grep sold
 sold: proved for every `Listed` that passes its test
 
 $ cat wrong.vow sold > bad.vow; vow check bad.vow | grep sold
-sold: NOT PROVED for buy, for example with listed.strike.den = 4, listed.until = 101, listed.give = 4611686018427387903, a transaction valid from 49 to 100.
+sold: NOT PROVED for buy, for example with listed.strike.den = 4, listed.until = 101, listed.give = 1000, a transaction valid from 49 to 100.
 ```
 
-(The condition is there because at most half of the claims can go out, so nobody can buy more Gold than
-that.)
-
-The other is a journey.
-
-The `buy` is refused, so there is no option for the next line:
+Now generalize. What is the largest listing the correct protocol can sell? The state must keep
+a majority of 2⁶³ − 1 claims, so at most 2⁶² − 1 can go to the buyer.
 
 ```console
-$ vow play wrong.vow option.journey
-option.journey:4:1: There is no state labelled `option`.
+$ sed 's/listed.give == 1000/listed.give <= 4_611_686_018_427_387_903/' good.vow > capped.vow; vow check capped.vow | grep sold
+sold: proved for every `Listed` that passes its test
 ```
 
-A proof that nothing bad can happen is worth little for a contract in which nothing can happen. So always
-write a journey, and look at every line that says `UNEXPECTED` or `NEVER USED`.
+> **Inside the compiler.** To prove `sold`, the checker expresses the new state's balances, fields
+> and supply in terms of the listing and the purchase. It must prove the checks of both the spending
+> script and the minting policy for that *same output*. Proving that some well-backed option could
+> be minted somewhere would tell this buyer nothing.
 
 </details>
 

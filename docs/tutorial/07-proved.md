@@ -7,14 +7,21 @@ much is as dangerous as not trusting it.
 
 | `vow check` says | It means |
 | --- | --- |
-| `proved` | True in every transaction that the scripts accept, whatever else is in it |
-| `proved for every Order that passes its test` | The same, for states that you checked before using them |
-| `NOT PROVED ..., for example with ...`, and `vow counterexample` gives a transaction | False. The compiled scripts accepted this transaction |
-| `NOT PROVED ..., for example with ...` | False, or true for a reason that you didn't write down. These numbers fit all that the compiler knows |
-| `NOT PROVED ..., I found no transaction that breaks it` | Nobody knows. It may be true, and too hard for the prover |
+| `proved` | The property follows from the generated rules under Vow's model and assumptions |
+| `proved for every Order that passes its test` | The proof also relies on the wallet checking the input state |
+| `NOT PROVED` with a `vow counterexample` command | The compiler found a violation in the model and replayed a context accepted by the compiled script |
+| `NOT PROVED` with numbers alone | These numbers fit the proof's hypotheses. Check whether such a state can arise |
+| `NOT PROVED` without numbers | Read the reason. A missing proof alone doesn't establish that the promise is false |
 
-A `can` promise may also fail without an example: because the action is never possible, or needs someone
-else's approval, or a statement from outside.
+A safety promise ranges over accepted transactions. A `can` promise asks a different question. Can
+the named person use this action **on its own**, with the required assets and approvals, in its time
+window, for each amount covered by the promise? A single blocked withdrawal can refute it. There may
+be no accepted transaction to replay. And being able to exit doesn't mean anyone will submit the exit.
+
+A replay supplies UPLC and its argument to an evaluator. It does not construct the chain history that
+would give you those inputs, find a slot in the interval, or obtain real signatures. Separate three
+questions when you review an example. Does the script accept it? Could the ledger include it? Can
+this protocol reach the starting state?
 
 There is also `promise fair: assumes "the oracle is honest"`. It is never checked. It puts a sentence for
 readers in the output of `vow build`.
@@ -59,15 +66,21 @@ bob take(200) on order
 ```
 
 ```console
-$ vow play market.vow order.journey | grep UNEXPECTED || echo "all as expected"
-all as expected
+$ vow play market.vow order.journey
+Order 379 bytes
+line 2: fee 177161, 495 bytes, cpu 0, mem 0  rejected by Order test
+line 3: fee 177161, 495 bytes, cpu 0, mem 0
+line 4: fee 205861, 935 bytes, cpu 21177607, mem 36881
+  NEVER USED: Order cancel
+total fee 560183
 ```
 
 The first line is `rejected` by the test. On chain, nothing would stop it: Mallory's order would exist, and
 nobody should touch it.
 
-A state with a claim needs no test. A script runs when its claims are minted, and checks the new state. This
-is why `vault.vow` says `proved`, and `market.vow` doesn't.
+A genuine pool has a minting policy that checked its creation. This is why `vault.vow` can say
+`proved` for `exit`. A wallet must still identify the right pool by its claim. A familiar script address
+alone tells you very little.
 
 > **Decision: say what was checked.** Before the test existed, the compiler said that such promises hold "if
 > the fields make sense". Of the 61 promises that we had then, 17 rested on that condition, and nobody could
@@ -98,7 +111,8 @@ After multiplying out, the goal *is* the fact, so one step is enough.
 
 > **Inside the compiler.** The search for a proof is about 100 lines, full of heuristics, and could be
 > wrong. It doesn't matter: each proof that it finds is replayed by a checker of [about 40
-> lines](../../src/Proof.roc), which only expands polynomials. To trust a proof, you trust the checker.
+> lines](../../src/Proof.roc), which checks the polynomial identities. You still rely on the compiler to
+> give it the right hypotheses and goal.
 
 ## Where a proof looks
 
@@ -228,9 +242,10 @@ paid: proved
 sole: proved
 ```
 
-The mistake is the same, and now the promise fails. A `Money` is an amount *of an asset*, and amounts of two
-assets can't be compared. So an action that can change the asset breaks every promise about the amount. The
-second command adds the line that was missing.
+The mistake is the same, and now the promise fails. A `Money` is an amount *of an asset*.
+A promise comparing its amount before and after the transaction also checks that the asset stays
+the same. The second command adds the line that was missing. `vow check` reports a broken promise without
+changing the script. Only the new `require` stops the trade.
 
 > **Decision: amounts follow their asset.** Until this tutorial was written, both versions were proved. The
 > first idea was a new promise, `only reprice changes sale.price`. But then `sale.price.amount` would have
@@ -270,8 +285,8 @@ sole: NOT PROVED for cancel, for example with sale.price = 50001, a transaction 
 mine: proved for every `Sale` that passes its test
 ```
 
-`mine` is proved, and `sole` isn't any more. To a promise, a state that ends holds nothing and all its
-numbers are zero, so `cancel` "lowers" the price. That is why the lists in this tutorial name the actions
+`mine` is proved, and `sole` isn't any more. To a promise, a sale that ends holds nothing and all its
+fields count as zero, so `cancel` "lowers" the price. That is why the lists in this tutorial name the actions
 that end a state: `only buy, cancel lower ...`.
 
 It is worth writing a `can` promise for each person who has something in a state. If you can't write one,

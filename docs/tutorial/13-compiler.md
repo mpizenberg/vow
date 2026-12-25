@@ -32,7 +32,7 @@ flowchart TD
     script -->|"Play, Attack"| tests["Journeys and attacks"]
 ```
 
-All of it is about 12,600 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
+All of it is about 12,700 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
 includes big integers, an evaluator for UPLC, a model of the ledger, and curve arithmetic for `Stealth`.
 
 ## 1. What an action moves
@@ -54,7 +54,7 @@ The pool shows its net changes, so `s` is `net:Share` and `r` is `-net:asset`.
 ```console
 $ vow rules short.vow
 Pool: redeem
-  hints 
+  no hints
   fact 4611686018427387903 - Share.supply >= 0
   fact -1 + net:Share >= 0
   fact net:Share * pool.asset + Share.supply * net:asset >= 0
@@ -62,13 +62,13 @@ Pool: redeem
   change asset: net:asset
 
 Pool: last redeem
-  hints 
+  no hints
   fact -1 + Share.supply >= 0
   change Share: Share.supply
   change asset: -pool.asset
 
 Pool: open
-  hints 
+  no hints
   fact -1 + pool.asset >= 0
   fact -pool.asset + Share.supply == 0
   fact 4611686018427387903 - Share.supply >= 0
@@ -80,7 +80,7 @@ never leave.
 
 ## 3. Adding checks, and proving them away
 
-`Tighten` adds everything that keeps a state sound: `where` conditions, numbers above zero, divisors above
+`Tighten` adds everything that keeps a state sound: `where` conditions, nonnegative fields, divisors above
 zero, a genuine state. Then it tries to prove each one from the others, and drops those that follow. In
 `last redeem` there is no check that the pool is genuine. Whoever returns *all* shares in circulation shows
 by that that no other pool has them.
@@ -103,7 +103,17 @@ $ vow counterexample wrong.vow fair | cut -c 1-100
 590296010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83
 ```
 
-The second command prints a script and its argument in hexadecimal. You can run them in any evaluator.
+Here `cut` shows only the first 100 characters. Take it off to get both hex strings on each line,
+the script followed by its context. With the Rust evaluator built by `./verify`, try an independent
+replay from the `play` directory.
+
+```console
+$ vow counterexample wrong.vow fair | ../measure/target/release/measure
+ok 18023086 37285
+```
+
+`ok` means the evaluator saw the script accept. The property failed precisely because that transaction
+was allowed.
 
 ## 5. A formula, not a program
 
@@ -190,8 +200,9 @@ $ vow build short.vow short.journey | cut -c 1-150
 }
 ```
 
-For each case there is what goes in the redeemer. Everything is a position or a number. Building the
-transaction is up to the wallet: put the continuation at the position of its input, find the signatures,
-compute the rounded amounts. There is no library for this yet.
+In this example, `redeem` takes one position. Other protocols may also need typed values, such as a
+new price, or a proof for a hidden owner. Building the transaction is up to the wallet. It must put the
+continuation at the position of its input, find the signatures and compute the rounded amounts.
+There is no library for this yet.
 
 Next: [Decisions to question](14-questions.md)

@@ -108,3 +108,9 @@ gifts	reclaim by shop	swap(other: Asset) by anyone\n  card becomes card(asset: o
 gifts	reclaim by shop, after until\n	swap(other: Asset) by anyone\n  card becomes card(asset: other)\n\npromise free: anyone can swap\n\nreclaim by shop, after until\n	free: NOT PROVED for swap
 aftermarket	reprice(to: Money) by seller	part(n, new: Money) by anyone\n  require new.amount == price.amount - n\n  caller -> seller : n price.asset\n  sale becomes sale(price: new)\n\npromise credited: part -> seller : sale.price.amount - final sale.price.amount sale.price.asset\n\nreprice(to: Money) by seller	credited: NOT PROVED for part, which can change the asset that `sale.price.amount` counts
 aftermarket	reprice(to: Money) by seller	part(n, new: Money) by anyone\n  require new.amount == price.amount - n and new.asset == price.asset\n  caller -> seller : n price.asset\n  sale becomes sale(price: new)\n\npromise credited: part -> seller : sale.price.amount - final sale.price.amount sale.price.asset\n\nreprice(to: Money) by seller	credited: proved
+option	rounding for writer	rounding for writre	The remainder can only go to one end of the flow.
+option	promise covered	promise sold: anyone can buy\npromise covered	sold: NOT PROVED for buy needs a choice from a list that could be empty
+account	by 2 of owners	by 18446744073709551616 of owners	This approval count is too large.
+account	by 2 of owners	by 0 of owners	Ask for at least one approval
+account	by 2 of owners	by 2 of [agent]	This group has too few members to approve.
+lending	where time since since >= 0	where time since since == 0	This may stop being true as time passes.

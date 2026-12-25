@@ -806,7 +806,7 @@ turned = |kind, q, value, c| {
     held = if same_kind or c.claim.is_err() {
         value
     } else {
-        kept = c.holds.fold(Poly.of(Model.whole_supply), |n, m| if m.into { Poly.plus(n, m.amount.num) } else { Poly.minus(n, m.amount.num) })
+        kept = Poly.minus(Poly.of(Model.whole_supply), Rule.issued(c))
         Expr.Call(Prim.insert_coin, [Expr.Free("hash:${c.kind}"), Expr.Free("${Model.variable(c.kind)}.id"), Lower.arrange(kept, q.read), value])
     }
     Expr.constr(0, [address, Expr.Call(Prim.value_data, [held]), datum_with(identity.concat(slot_exprs(c, q)), c.mark), no_script])

@@ -58,7 +58,7 @@ Two things are new:
 - `state Loan(...) of Pool`: a loan belongs to one pool. Only actions on this pool create and end it.
 - `total loan.debt`: the sum over *all* loans that belong to this pool.
 
-To keep the example short, the pledge is always twice the debt, whatever the two are worth. Chapter 11
+To keep the example short, the pledge must have at least twice as many units as the debt, regardless of value. Chapter 11
 brings prices.
 
 ## The script can't add up all loans
@@ -92,7 +92,7 @@ back. Look at `borrow`:
 ```console
 $ vow rules credit.vow | awk -v RS= '/Pool: borrow/'
 Pool: borrow
-  hints 
+  no hints
   fact 4611686018427387903 - Share.supply >= 0
   fact -1 - net:asset >= 0
   fact -1 + paid:0:seal of Pool >= 0
@@ -113,7 +113,7 @@ You never write seals. But they appear in rules and in counterexamples, and they
 > the same contract in Aiken, independently, and comparing. This is why every protocol in this repository
 > has a second version in Aiken, and both must give the same verdict on every altered transaction.
 
-## A deadlock that you wouldn't test
+## Could the last lender get stuck?
 
 Now the promises:
 
@@ -142,7 +142,7 @@ mine: proved
 exit: proved
 ```
 
-Now each loan is worth at least 1, so there are no more loans than the total debt. If the total is zero,
+Now each loan records at least 1 unit of debt, so there are no more loans than the total debt. If the total is zero,
 there are none. The [insurance protocol](../../protocols/insurance.vow) needs the same line.
 
 ```
@@ -169,10 +169,10 @@ Pool 1502 bytes, Loan 1502 bytes
 line 6: fee 220304, 855 bytes, cpu 19068809, mem 58888
 line 7: fee 215724, 772 bytes, cpu 19003525, mem 42882
 line 8: fee 226860, 975 bytes, cpu 28875754, mem 68742
-line 9: fee 224193, 973 bytes, cpu 14626829, mem 41849
+line 9: fee 224193, 973 bytes, cpu 14626829, mem 41849  rejected by Pool script
 line 10: fee 226860, 975 bytes, cpu 28875754, mem 68742
 line 11: fee 226527, 912 bytes, cpu 36890381, mem 101008
-line 12: fee 224803, 878 bytes, cpu 35345479, mem 98972
+line 12: fee 224803, 878 bytes, cpu 35345479, mem 98972  rejected by Pool script
 line 13: fee 224823, 878 bytes, cpu 35393479, mem 99272
 line 14: fee 214580, 746 bytes, cpu 19003525, mem 42882
 line 15: fee 209964, 644 bytes, cpu 13226592, mem 47887
@@ -181,11 +181,12 @@ total fee 2214638
 
 `with loan` names the second state that an action uses.
 
-> **Decision: a member never acts without its pool.** The alternative was to let a loan prove its origin
+> **Decision.** Creating or ending a loan requires its pool. The alternative was to let a loan prove its origin
 > through a chain of transactions, or to give loans their own script. Now a loan and its pool share one
 > script, and the loan's part of it is tiny: it checks that the pool's part runs and looks after it. The
 > price is **contention**: every borrower and every lender needs the same UTxO, so there is one transaction
-> at a time. Many people can deposit in the same transaction, but loans are made one by one. And an action
+> at a time for those operations. A loan can change on its own if it preserves what the pool counts.
+> Many people can deposit together, but loans are made one by one. An action
 > that uses both has to *end* the loan, so it can't be repaid in parts. If your protocol can work with
 > separate positions, like the option, it scales better.
 
@@ -200,10 +201,10 @@ total fee 2214638
 
 Nothing limits `until`. Someone can borrow the whole pool until the year 5000, and `seize` won't help before
 that. `exit` is proved because it only speaks of a pool in which nothing is lent. Bind the date to the
-present, here to at most 30 days:
+present. Allow at most 30 days and refuse loans that have already expired.
 
 ```console
-$ sed 's/who: Owner) by anyone/&, after until - 2_592_000_000/' sound.vow > bound.vow; vow check bound.vow
+$ sed 's/who: Owner) by anyone/&, before until, after until - 2_592_000_000/' sound.vow > bound.vow; vow check bound.vow
 fair: proved
 mine: proved
 exit: proved

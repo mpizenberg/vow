@@ -56,6 +56,14 @@ Model :: [].{
             _ => Bool.False
         }
 
+        ## Polynomials this fact bounds below by zero. Equality bounds both directions.
+        bounds : Model.Fact -> List(Poly)
+        bounds = |fact| match fact {
+            AtLeastZero(p) => [p]
+            IsZero(p) => [p, Poly.negate(p)]
+            _ => []
+        }
+
         map : Model.Fact, (Poly -> Poly) -> Model.Fact
         map = |fact, f| match fact {
             AtLeastZero(p) => Model.Fact.AtLeastZero(f(p))

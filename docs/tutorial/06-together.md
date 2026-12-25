@@ -48,8 +48,28 @@ $ vow check fair.vow
 solvent: proved
 ```
 
-`total sellA.n` is the sum of `n` over all uses of `sellA` in this transaction. Everybody gets the same
-price, large or small, first or last.
+## Find the price yourself
+
+Let the reserves start at `a` and `b`. Traders bring `x = total sellA.n` units of A and
+`y = total sellB.n` units of B. The totals belong to this pool in this transaction. At a single
+price `p` in B per A, the A sellers take `x × p` B and the B sellers take `y / p` A.
+
+Try `a = 100`, `b = 400`, `x = 20`, `y = 80`. The two sides can trade directly at 4. Both
+reserves stay put. Now let the B sellers stay home. The price falls to 400/120 and the A sellers
+can take at most 66 whole B. The pool ends with 120 × 334 = 40,080, a little above 40,000.
+
+Why does this work for *any* mix? Ignore rounding for one line. The price we chose satisfies
+`p × (a + x) = b + y`, so
+
+    final A = a + x - y / p = b / p
+    final B = b + y - x × p = a × p
+
+Multiply them. The price cancels, leaving `a × b`. Rounding in favor of the pool can only increase
+the reserves above those ideal amounts.
+
+**Who checks each trader's cut?** The pool script checks totals. A builder could give Bob's share
+of the proceeds to Carol without changing either reserve. Bob's wallet must check his inputs,
+outputs and minimum acceptable return before he signs. The proof of `solvent` is for the pool.
 
 ```
 # fair.journey
@@ -70,7 +90,8 @@ line 7: fee 203043, 746 bytes, cpu 19929354, mem 42994
 total fee 633157
 ```
 
-Three trades cost about 20,000 lovelace more than one, instead of two more transactions.
+Compare lines 6 and 7. The CPU and memory are identical. The batch costs about 20,000 lovelace
+more because its transaction is larger. It saves two separate transaction fees.
 
 > **Decision: one moment pays off here.** If trades ran in order, whoever builds the transaction could put
 > their own before and after yours. With one price there is no before and after. In a
@@ -79,7 +100,7 @@ Three trades cost about 20,000 lovelace more than one, instead of two more trans
 > make an exchange immune: someone can still trade in the transaction before yours, or leave your order out.
 
 > **Inside the compiler.** `vow rules fair.vow` lists `sellA.n` and `sellB.n` as hints. The price contains
-> both totals, so the inequalities multiply the two unknowns, and elimination doesn't apply. Then the
+> both totals, so the inequalities contain products of unknowns and elimination doesn't apply. Then the
 > redeemer states the totals. The script doesn't trust them: it checks that they are not negative, and that
 > they agree with what moved.
 
@@ -195,7 +216,21 @@ solvent: NOT PROVED for sellA + sellB, for example with fee.num = 100, sellB.n =
 exit: proved
 ```
 
-This is almost [the exchange](../../protocols/exchange.vow) of this repository.
+The proof covers every allowed fee. Set the actual 0.3% in the journey as 3/1000.
+
+```console
+$ (echo "given fee = 3/1000"; cat fair.journey) > fee.journey; vow play fee.vow fee.journey
+Pool 992 bytes
+line 6: fee 209516, 810 bytes, cpu 15487706, mem 43293
+line 7: fee 229054, 1239 bytes, cpu 21346967, mem 47446
+line 8: fee 207450, 748 bytes, cpu 21343053, mem 47446
+  NEVER USED: Pool add
+  NEVER USED: Pool remove
+  NEVER USED: Pool last remove
+total fee 646020
+```
+
+The [repository journey](../../protocols/exchange.journey) also exercises `add` and `remove`.
 
 </details>
 

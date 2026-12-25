@@ -63,18 +63,38 @@ $ vow play treasury.vow treasury.journey
 Fund 619 bytes
 line 2: fee 171837, 374 bytes, cpu 0, mem 0
 line 3: fee 206727, 855 bytes, cpu 22387185, mem 48977
-line 4: fee 204873, 855 bytes, cpu 10273286, mem 31982
+line 4: fee 204873, 855 bytes, cpu 10273286, mem 31982  rejected by Fund script
 line 5: fee 195458, 630 bytes, cpu 12967440, mem 37022
 line 6: fee 206902, 859 bytes, cpu 22385228, mem 48977
-line 7: fee 188407, 511 bytes, cpu 4383111, mem 16299
+line 7: fee 188407, 511 bytes, cpu 4383111, mem 16299  rejected by Fund script
 line 8: fee 194635, 642 bytes, cpu 6736615, mem 21408
-line 10: fee 169197, 314 bytes, cpu 0, mem 0
+line 10: fee 169197, 314 bytes, cpu 0, mem 0  rejected by Fund test
 total fee 1538036
 ```
 
 `alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
 
 The last line is about a fund with one owner. `2 of owners` could never close it, so its test refuses it.
+Does a passing test mean two different people have to agree? Try a fund with three entries.
+
+```
+# twins.journey
+alice creates fund([alice, alice, carol], 100_000_000, 0, 0) holding 900_000_000 ada as fund
+alice close() on fund
+```
+
+```console
+$ vow play treasury.vow twins.journey
+Fund 619 bytes
+line 2: fee 171837, 374 bytes, cpu 0, mem 0
+line 3: fee 188871, 511 bytes, cpu 6734658, mem 21408
+  NEVER USED: Fund pay
+  NEVER USED: Fund renew
+total fee 360708
+```
+
+Alice alone can close this fund. A wallet offering *two distinct signers* must also check that the
+keys in the list are distinct. Read the actual list before funding the account.
 
 If an `Owner` is a script, it approves by *running* in the same transaction, which a withdrawal of zero from
 its reward account makes it do. This is how a Vow contract asks another contract, written in any language,
@@ -110,9 +130,9 @@ promise refunded: raise -> bidder : lot.money money
 promise rising: only settle lowers lot.money
 ```
 
-Mallory wants to win cheaply. She bids 1 ada and gives an address that doesn't exist. The next bidder has to
-pay her back, no ledger accepts an output to such an address, and so nobody can outbid her. Aiken's own type
-checks don't stop this, because they don't check that a hash has 28 bytes.
+Mallory wants to stop the auction. Suppose she could bid one unit and provide an address with a
+short payment hash. The next bidder couldn't pay her back. Settlement would also have to send
+the item to that impossible address. Both ways out would be blocked.
 
 ```console
 $ vow check auction.vow
@@ -121,7 +141,7 @@ rising: proved for every `Lot` that passes its test
 
 $ vow rules auction.vow | awk -v RS= '/Lot: raise/'
 Lot: raise
-  hints 
+  no hints
   fact -now.until + lot.until >= 0
   fact -1 + net:lot.money >= 0
   fact a real value
@@ -156,7 +176,7 @@ Without `staked by`, nobody decides. That is the default for pools, where the ad
 
 ## Someone who stays hidden
 
-A `Stealth` is a person whom nobody can recognize:
+Alice wants to receive several gifts without putting the same public identifier on every purse.
 
 ```vow
 # purse.vow
@@ -184,14 +204,15 @@ mine: proved for every `Purse` that passes its test
 $ vow play purse.vow purse.journey
 Purse 145 bytes
 line 2: fee 171881, 375 bytes, cpu 0, mem 0
-line 3: fee 207391, 673 bytes, cpu 267293188, mem 16481
+line 3: fee 207391, 673 bytes, cpu 267293188, mem 16481  rejected by Purse script
 line 4: fee 207398, 673 bytes, cpu 267309188, mem 16581
 total fee 586670
 ```
 
 Alice publishes two points, `g` and `g^x`, where only she knows `x`. Bob picks a random `d` and stores
-`(g^d, g^xd)`. These are new points each time. Only Alice can spend them, and nobody else can link two of
-them. To spend, she proves that she knows `x` without telling it.
+`(g^d, g^xd)`. With fresh randomness, two purses don't display the same owner.
+Bob still knows whom he paid, and amounts or later spending can reveal connections. To spend,
+Alice proves that she knows `x` without telling it.
 
 Bob made this purse, and the second line of the journey shows that he can't spend it. He knows `d`, but not
 `x`, so his proof is wrong.

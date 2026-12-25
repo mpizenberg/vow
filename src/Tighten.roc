@@ -98,11 +98,11 @@ Tighten :: [].{
 
     ## What facts say about numbers, as polynomials that are never negative.
     hypotheses : List(Model.Fact) -> List(Poly)
-    hypotheses = |facts| facts.join_map(|f| numeric(f) ?? [])
+    hypotheses = |facts| facts.join_map(Model.Fact.bounds)
 
     ## Whether a proof that a fact follows was found and checked. Only facts about numbers have one.
     follows : List(Poly), Model.Fact -> Bool
-    follows = |hyps, f| numeric(f).is_ok() and Tighten.hypotheses([f]).all(|p| {
+    follows = |hyps, f| !Model.Fact.bounds(f).is_empty() and Model.Fact.bounds(f).all(|p| {
         # Without its common factors a goal is easier to prove, but false where a factor is zero.
         simple = Poly.simplest(p, Poly.vars(p).map(Poly.named))
         proved = |depth| (if simple == p { [p] } else { [simple, p] }).any(|goal| match Proof.find(hyps, goal, depth) {
@@ -261,13 +261,6 @@ after = |protocol, kind, r| {
         _ => []
     }
     next.concat(new_beside(protocol, kind, r)).concat(same_parts(protocol, kind, r)).map(|f| during(f, Poly.named("now.from")))
-}
-
-numeric : Model.Fact -> Try(List(Poly), [NotNumeric])
-numeric = |f| match f {
-    AtLeastZero(p) => Ok([p])
-    IsZero(p) => Ok([p, Poly.negate(p)])
-    _ => Err(NotNumeric)
 }
 
 # What using an action says about the state it uses: amounts are positive, unless the action may be

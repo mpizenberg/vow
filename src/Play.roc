@@ -95,9 +95,16 @@ Play :: [].{
         { ..r, code, context, outcome: Cek.run_script(Uplc.from_script(code) ?? Uplc.Error, context) }
     })
 
-    ## Whether the ledger and every script accept, and new states are worth using.
+    ## Refusal by a wallet test is different from refusal on chain.
+    refusals : Play.Played -> List(Str)
+    refusals = |p| {
+        ledger = if p.tx.outputs.all(Ledger.is_allowed) { [] } else { ["the ledger (invalid output)"] }
+        ledger.concat(p.runs.keep_if(|r| r.outcome.result.is_err()).map(|r| "${r.kind} script"))
+            .concat(p.tests.keep_if(|t| t.outcome.result.is_err()).map(|t| "${t.kind} test"))
+    }
+
     accepted : Play.Played -> Bool
-    accepted = |p| p.tx.outputs.all(Ledger.is_allowed) and p.runs.all(|r| r.outcome.result.is_ok()) and p.tests.all(|t| t.outcome.result.is_ok())
+    accepted = |p| Play.refusals(p).is_empty()
 
     test : Str, List(U8), Data -> Play.Test
     test = |kind, code, context| { kind, code, context, outcome: Cek.run_script(Uplc.from_script(code) ?? Uplc.Error, context) }
@@ -546,9 +553,14 @@ Actors : [Anyone, Only(List(Str))]
 actors_of : Syntax.Event -> Actors
 actors_of = |e| Only(e.uses.join_map(|u| [u.who].concat(u.others)))
 
-# Has those who act sign if they are asked to, and those that a new state names paid.
-approvals : Scene, Draft, Actors, List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
-approvals = |scene, d, actors, facts| facts.map_with_index(|f, i| (f, i.to_str())).fold({ draft: d, hints: [] }, |acc, (f, i)| match f {
+# Signatures, address witnesses and interval bounds required by a spending or minting rule.
+witnesses : Scene, Draft, Actors, List(Model.Fact) -> { draft : Draft, hints : List((Str, Hint)) }
+witnesses = |scene, d, actors, facts| facts.map_with_index(|f, i| (f, i.to_str())).fold({ draft: d, hints: [] }, |acc, (f, i)| match f {
+    AtLeastZero(p) | IsZero(p) => {
+        t = acc.draft.timed
+        timed = { from: t.from or Poly.mentions(p, "now.from"), until: t.until or Poly.mentions(p, "now.until") }
+        { ..acc, draft: { ..acc.draft, timed } }
+    }
     Approved(a) => approve(scene, acc, actors, a, "sign:${i}")
     Real(e, Address) => {
         someone = address_of(data_at(scene, e) ?? Data.B([]))
@@ -703,10 +715,9 @@ spend = |w, d, live, uses, e| {
         $hints = $hints.append(paid.hint)
         $k = $k + 1
     }
-    signed = approvals(scene, $d, actors_of(e), case.rule.facts)
+    signed = witnesses(scene, $d, actors_of(e), case.rule.facts)
     $d = signed.draft
     $hints = $hints.concat(signed.hints)
-    $d = { ..$d, timed: timing($d.timed, case.rule.facts) }
     stays = |output| {
         next_label = if creates { live.label } else { new_label ?? live.label }
         { output, next_label }
@@ -781,7 +792,7 @@ spend = |w, d, live, uses, e| {
             birth = creation_case(w, c.kind, first_deal.deal.action)
             changed = { ..scene, live: Ok({ kind: c.kind, input: { ..live.input, output: made.output } }) }
             found = if c.claim.is_ok() and c.kind != live.kind {
-                approvals(changed, kept, actors_of(e), minted_facts(w, c.kind, birth))
+                witnesses(changed, kept, actors_of(e), minted_facts(w, c.kind, birth))
             } else {
                 { draft: kept, hints: [] }
             }
@@ -923,8 +934,8 @@ by_rule = |scene, kind, state, r, published, value, e| {
         Ok(c) => [{ label: "new", kind: c.kind, output: "pay:${k.to_str()}" }]
         Err(_) => []
     })
-    blank = { states: [], others: paid.concat(everyone.map(|o| ("each", o))), mints: [], gains: [], signers: [], published: published.map(|p| p.input), shown: [], timed: timing({ from: Bool.False, until: Bool.False }, r.facts), live: created }
-    signed = approvals(scene, blank, Anyone, r.facts)
+    blank = { states: [], others: paid.concat(everyone.map(|o| ("each", o))), mints: [], gains: [], signers: [], published: published.map(|p| p.input), shown: [], timed: { from: Bool.False, until: Bool.False }, live: created }
+    signed = witnesses(scene, blank, Anyone, r.facts)
     guide = script.spends.find_first_index(|c| c.rule.name == Lower.guided) ?? 0
     beside = match scene.beside {
         Ok(b) => [{ kind: b.kind, input: b.input, next: Err(Gone), case: guide, hints: [("own", Position("own other")), ("whole", Position("own state")), ("turn", Turn(state.ref))] }]
@@ -941,12 +952,6 @@ by_rule = |scene, kind, state, r, published, value, e| {
     burnt = mints.fold([], |v, m| Ledger.add(v, Ledger.set([], script.hash, m.name, m.amount)))
     Ok(gain({ ..signed.draft, states, mints }, "someone", Ledger.add(Ledger.add(given, Ledger.negate(taken)), burnt)))
 }
-
-timing : { from : Bool, until : Bool }, List(Model.Fact) -> { from : Bool, until : Bool }
-timing = |timed, facts| facts.fold(timed, |t, f| match f {
-    AtLeastZero(p) => { from: t.from or Poly.mentions(p, "now.from"), until: t.until or Poly.mentions(p, "now.until") }
-    _ => t
-})
 
 # The position of the creation rule for an action, or of the rule for states made by others.
 creation_case : World, Str, Str -> U64
@@ -1062,7 +1067,7 @@ open = |w, d, u, action, e| {
         made = born(scene, c, number, [], e)?
         name = u.label ?? "unnamed"
         case = creation_case(w, c.kind, action)
-        signed = approvals(scene, before, actors_of(e), minted_facts(w, c.kind, case))
+        signed = witnesses(scene, before, actors_of(e), minted_facts(w, c.kind, case))
         draft = signed.draft
         minted = if c.claim.is_ok() {
             minting(w, c.kind, scene.next_id, case, signed.hints.concat(chosen).concat([("seed", Seed(u.who)), ("new", Position(name))]))

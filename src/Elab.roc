@@ -355,11 +355,8 @@ kind = |base, s| {
         if facts.join_map(polys_of).join_map(Poly.vars).any(|v| v.starts_with("total ") and !members.any(|m| v.starts_with(m))) {
             return error(Syntax.Exp.pos(e), "A state only knows totals over the states that belong to it.")
         }
-        lasts = |f| match f {
-            AtLeastZero(p) => Poly.degree(p, "now") == 0 or Poly.all_positive(Poly.linear_in(p, "now").factor)
-            _ => Bool.True
-        }
-        if facts.all(lasts) { Ok(facts) } else { error(Syntax.Exp.pos(e), "This may stop being true as time passes.") }
+        lasts = |p| Poly.degree(p, "now") <= 1 and Poly.all_positive(Poly.linear_in(p, "now").factor)
+        if facts.join_map(Model.Fact.bounds).all(lasts) { Ok(facts) } else { error(Syntax.Exp.pos(e), "This may stop being true as time passes.") }
     })?.join()
     shape = d.names.map_try(|(name, v)| shapes(base.source, v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
     # Whoever locks assets in a state without claims is the only one who knows what is in it.
@@ -1131,11 +1128,7 @@ statement = |scope, kinds, d, s| match s.what {
     Given(_, _, _) => Ok((d, scope))
     Flow(f) => match f.each {
         Ok(pick) => pay_each(scope, d, pick, f, s.at).map_ok(|next| (next, scope))
-        Err(_) => {
-            from = holder(scope, f.from, s.at)?
-            to = holder(scope, f.to, s.at)?
-            flow(scope, kinds, d, from, to, f, s.at).map_ok(|next| (next, scope))
-        }
+        Err(_) => flow(scope, kinds, d, f, s.at).map_ok(|next| (next, scope))
     }
 }
 
@@ -1188,8 +1181,10 @@ money = |scope, amount, at| match amount {
     Rest => error(at, "Say how much the payment must cover, as in `lot.money money`.")
 }
 
-flow : Scope, List(Model.Kind), Model.Deal, Holder, Holder, { amount : Syntax.Amount, favors : Try(Str, [Exact]), .. }, Syntax.Pos -> Try(Model.Deal, Syntax.Error)
-flow = |scope, kinds, d, from, to, f, at| {
+flow : Scope, List(Model.Kind), Model.Deal, { from : Syntax.End, to : Syntax.End, amount : Syntax.Amount, favors : Try(Str, [Exact]), .. }, Syntax.Pos -> Try(Model.Deal, Syntax.Error)
+flow = |scope, kinds, d, f, at| {
+    from = holder(scope, f.from, at)?
+    to = holder(scope, f.to, at)?
     (asset, amount) = match (f.amount, from, to) {
         (Rest, State(k), Caller) if d.side == Ok(k) => return Ok(d)
         (Rest, State(k), Caller) if d.state == Ok(k) => return leads_to(d, End(Err(ToCaller)), at)
@@ -1198,20 +1193,16 @@ flow = |scope, kinds, d, from, to, f, at| {
         (Rest, _, _) => return error(at, "Only a state has a `rest` to give, to the caller or to a party.")
         _ => money(scope, f.amount, at)?
     }
-    names = |h| match h {
-        Caller => ["caller", scope.caller]
-        State(k) => [Model.variable(k)]
-        Fresh(k, _) => [Model.variable(k)]
-        Someone(_) => []
+    names : Syntax.End, Holder -> List(Str)
+    names = |end, h| match (end, h) {
+        (_, Caller) => ["caller", scope.caller]
+        (New(name, _), _) => [name]
+        (Party(e), _) => [Syntax.Exp.show(e)]
     }
     receiver = match f.favors {
-        Ok(who) if names(to).contains(who) => Ok(Up)
-        Ok(who) if names(from).contains(who) => Ok(Down)
-        # A party is not known by name here, so favoring neither end means favoring the party.
-        Ok(_) => match (from, to) {
-            (_, Someone(_)) => Ok(Up)
-            _ => error(at, "The remainder can only go to one end of the flow.")
-        }
+        Ok(who) if names(f.to, to).contains(who) => Ok(Up)
+        Ok(who) if names(f.from, from).contains(who) => Ok(Down)
+        Ok(_) => error(at, "The remainder can only go to one end of the flow.")
         Err(_) => if amount.is_whole() { Ok(Exact) } else { error(at, "This amount may not be a whole number. Say who gains the remainder, as in `rounding for pool`.") }
     }
     round = receiver?

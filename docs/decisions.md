@@ -130,6 +130,12 @@ go out. The rest depends on what the old state said, and anyone can make an old 
 shared script would tell, but every action on a loan would pay for the bytes of the offer's, about 13,000
 lovelace.
 
+For a `can` promise, both scripts must accept the same transition. Consider a listing of 1,000 Gold
+that issues 2,000 exercise claims. The spending rule permits it and the supply cap leaves ample room,
+but the minting policy requires one Gold per claim. Checking just the spending rule proved a purchase
+that failed. The proof now substitutes the actual output balances, fields and issued supply into the
+policy's conditions. [The option exercise](tutorial/08-becoming.md#try-it) checks both outcomes.
+
 ## One script per kind of state
 
 *Rejected: one script for the whole protocol.*

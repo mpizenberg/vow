@@ -2,7 +2,17 @@
 
 A script never learns what time it is. It only sees the validity interval of the transaction: "somewhere
 between 2000 and 3000". Whoever builds the transaction chooses this interval, so whoever submits it chooses
-what the script knows. This chapter is about not being fooled by that.
+what the script knows. A finite interval includes its start and excludes its end. Vow uses the
+end itself as a conservative bound when computing amounts.
+
+| Validity interval | `before 5000` | `after 5000` |
+| --- | --- | --- |
+| [4900, 5000) | yes | no |
+| [4900, 5100) | no | no |
+| [5000, 5100) | no | yes |
+
+A transaction straddling a deadline fits neither side. Two transactions can meet at the deadline
+without overlapping. We'll use that property for a covered option.
 
 ## Time as a right
 
@@ -29,7 +39,7 @@ promise paced: only draw lowers job.money
 ```console
 $ vow rules salary.vow
 Job: draw
-  hints 
+  no hints
   fact approved
   fact net:job.money + job.rate * now.from - job.rate * job.start - job.drawn >= 0
   fact -1 - net:job.money >= 0
@@ -37,6 +47,9 @@ Job: draw
   becomes Job
   sets job.drawn: -net:job.money + job.drawn
 ```
+
+The first payment can be at most 1,000 Usd. Notice how little `paced` promises on its own. It
+lists the one action that can reduce the balance. Deleting the `require` would leave it true.
 
 The script uses `now.from`, the start of the interval. So it is 500, the shortest time possible. For the
 worker time is a right, so the doubt counts against them.
@@ -54,7 +67,7 @@ $ vow play salary.vow salary.journey
 Job 422 bytes
 line 2: fee 179229, 542 bytes, cpu 0, mem 0
 line 3: fee 204122, 870 bytes, cpu 21063224, mem 45269
-line 4: fee 202374, 870 bytes, cpu 9439461, mem 29496
+line 4: fee 202374, 870 bytes, cpu 9439461, mem 29496  rejected by Job script
 line 5: fee 204122, 870 bytes, cpu 21067138, mem 45269
 total fee 789847
 ```
@@ -91,19 +104,21 @@ mine: proved for every `Lot` that passes its test
 
 $ vow rules lot.vow
 Lot: buy
-  hints 
+  no hints
   fact now.from - lot.start >= 0
   fact lot.high - lot.drop * now.from + lot.drop * lot.start >= 0
   fact paid:0:ada - lot.high + lot.drop * now.from - lot.drop * lot.start >= 0
   pays ada: paid:0:ada
 
 Lot: cancel
-  hints 
+  no hints
   fact approved
 ```
 
-The line above it says that the price isn't negative. **A flow can't be below zero.** Once the price would
-be, nobody can buy, so an auction like this needs an end or a lowest price.
+The second fact checks that the price at the **start** of the interval is nonnegative. Once even
+that highest price is negative, the transaction fails. An interval can still straddle the zero
+crossing. If you want a hard deadline or a floor, write it explicitly, as in
+[the Dutch auction](../../protocols/dutch.vow).
 
 An early version of the compiler decided from the formula which end of the interval to check, and an
 attacker always bought at the lowest price. Now the rule is simple. A condition on time must hold *at every
@@ -176,13 +191,47 @@ paid: proved
 returned: proved for every `Rented` that passes its test
 ```
 
-Both promises are proved, and Eve can still lose her violin. Can you see how? `before start` stops a rental
-from starting in the past. Nothing stops it from starting in the year 3000, for the price of one day.
-`returned` is true. The violin will come back, a thousand years from now.
+Both promises are proved. Can you make Eve wait a thousand years for the next rental?
 
-The fix is to bound both sides: `rent(start: Time) by anyone, before start, after start - 86_400_000`. Two
-of our own protocols had this bug, and an adversary found it. **The compiler can't know that a thousand
-years is wrong. It proves what you promise, not what you meant.** Chapter 7 returns to this.
+```
+# violin.journey
+eve creates shelf(eve, 10 Usd) holding 1 Violin as fiddle
+at 1000 to 2000: mallory rent(32_503_680_000_000) on fiddle as rental
+rejected at 86_402_000 to 86_403_000: eve expire() on rental
+```
+
+```console
+$ vow play violin.vow violin.journey
+Shelf 420 bytes, Rented 420 bytes
+line 2: fee 175665, 461 bytes, cpu 0, mem 0
+line 3: fee 204737, 883 bytes, cpu 21257430, mem 46283
+line 4: fee 195347, 713 bytes, cpu 7930202, mem 29832  rejected by Rented script
+  NEVER USED: Shelf expire
+total fee 575749
+```
+
+The `before start` condition prevents backdating. It still lets Mallory book the violin for the
+year 3000 at the price of one day.
+The token never left the contract. `returned` says someone can put it back on the shelf once
+`until` arrives. It says nothing about how soon that is, or whether anyone will do it.
+
+Decide how far ahead a customer may book. Give them one day, then try the same rental.
+
+```console
+$ sed 's/before start$/before start, after start - 86_400_000/' violin.vow > bounded.vow
+
+$ head -3 violin.journey > attempt.journey; vow play bounded.vow attempt.journey
+Shelf 445 bytes, Rented 445 bytes
+line 2: fee 175665, 461 bytes, cpu 0, mem 0
+line 3: fee 203778, 889 bytes, cpu 8821081, mem 34131  UNEXPECTED: rejected by Shelf script
+  NEVER USED: Shelf rent
+  NEVER USED: Shelf expire
+total fee 379443
+```
+
+This time you *want* the `UNEXPECTED` rejection. The same journey still expects the old rental to
+succeed. With the new rule, `start` is at most one day after the lower bound. Add the rental day,
+and the shelf is locked for at most two days before anyone can call `expire`.
 
 > **Inside the compiler.** Conditions of a state (`where`, in chapter 8) may mention time only if they stay
 > true once they are: `time since start >= 0` is accepted, `time since start <= 100` is an error. The
@@ -226,16 +275,17 @@ sole: proved
 free: proved for every `Job` that passes its test
 ```
 
-Each condition is there because something goes wrong without it:
+Read `where` as a condition on every version of the job. See what each part buys you.
 
-- `before end`, and `drawn <= ...`. A worker who draws after the end takes more than they earned until then.
-  The flow to them in `dismiss` would be below zero, so it is refused, and the worker empties the job.
+- `before end` closes the draw window as dismissal opens. The bound on `drawn` rules out an
+  overdrawn job at creation and prevents a negative final payment. Removing just the deadline
+  still leaves that cap, but lets a draw compete with dismissal.
 - `by anyone`. The worker can't draw after the end. If only the boss could `dismiss`, they could keep the
   last wages waiting forever.
 - `job.money >= ...`. The boss could promise wages and not lock them. `where` holds as long as the state
   exists: actions must preserve it, and a wallet can test it before the work starts (chapter 7).
 
-`free` is the promise that finds these. Without the conditions:
+Remove the funding and accounting conditions together and check `free` again.
 
 ```console
 $ sed 's/, before end//; s/staked by boss,$/staked by boss/; /^    where/d' notice.vow > wrong.vow; vow check wrong.vow | grep free

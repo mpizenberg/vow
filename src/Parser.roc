@@ -429,8 +429,8 @@ flow = |c| {
     if peek(c5) == "," {
         (_, c6) = word(skip(c5), "rounding")?
         (_, c7) = word(c6, "for")?
-        (who, end) = name_token(c7, "who gains the remainder")?
-        Ok(({ from, to, amount, each, favors: Ok(who) }, end))
+        (who, end) = path(c7)?
+        Ok(({ from, to, amount, each, favors: Ok(Syntax.Exp.show(who)) }, end))
     } else {
         Ok(({ from, to, amount, each, favors: Err(Exact) }, c5))
     }
@@ -515,13 +515,16 @@ prefixed = |c| {
             if token(c).kind == Number {
                 (n, c1) = number_token(c)?
                 if peek(c1) == "of" {
+                    count = n.to_u64() ? |_| { at, message: "This approval count is too large." }
+                    if count == 0 { return fail(c, "Ask for at least one approval, or write `by anyone`.") }
                     if peek(skip(c1)) != "[" {
                         (group, end) = path(skip(c1))?
-                        return Ok((Syntax.Exp.Listed(n.to_u64() ?? 0, group, at), end))
+                        return Ok((Syntax.Exp.Listed(count, group, at), end))
                     }
                     (members, c3) = separated(skip(skip(c1)), path)?
                     (_, end) = word(c3, "]")?
-                    return Ok((Syntax.Exp.Quorum(n.to_u64() ?? 0, members, at), end))
+                    if count > members.len() { return fail(c, "This group has too few members to approve.") }
+                    return Ok((Syntax.Exp.Quorum(count, members, at), end))
                 }
                 Ok((Syntax.Exp.Number(n), c1))
             } else {
@@ -568,7 +571,10 @@ event = |c| {
         (_, y) = word(x, "to")?
         (until, z) = number_token(y)?
         (_, end) = word(z, ":")?
-        (Ok({ from: from.to_u64() ?? 0, until: until.to_u64() ?? 0 }), end)
+        too_big = { at, message: "This time is too large for a journey." }
+        span = { from: from.to_u64() ? |_| too_big, until: until.to_u64() ? |_| too_big }
+        if span.from >= span.until { return fail(c1, "The validity interval must start before it ends.") }
+        (Ok(span), end)
     } else {
         (Err(Anytime), if rejected and peek(c1) == ":" { skip(c1) } else { c1 })
     }
@@ -644,6 +650,8 @@ expect match Parser.parse("protocol P\nstate S holds a b") {
     Err(e) => e == { at: { line: 2, col: 17 }, message: "I expected `of`, `holds`, `staked by` or `where` here." }
     Ok(_) => Bool.False
 }
+
+expect ["5 to 5", "6 to 5", "0 to 18446744073709551616"].all(|span| Parser.journey("at ${span}: bob open() on gift").is_err())
 
 expect match Parser.parse("protocol P\nstate S(a: Int, b: Int)\n  where a <= 1\n  where b <= 1") {
     Ok(p) => p.states.map(|s| s.invariants.len()) == [2]

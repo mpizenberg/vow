@@ -51,6 +51,10 @@ total fee 755777
 ```
 
 `each c in cuts` turns one flow into many, each with an output of its own. The promise has the same form.
+Try pricing the first transaction before building it. The seller receives 101 Usd, the artist
+receives `ceil(101/20) = 6`, and the studio receives `ceil(101/40) = 3`. That is **110 Usd**
+plus the ada to carry the outputs and pay fees. The cuts are added to the price. Each fraction is
+bounded individually, but their sum can exceed one. The second sale needs only the seller's output.
 
 One warning. The payment to the seller carries the reference of chapter 2, but the outputs of `each` that
 come after it have no datum. If someone in the list is a script that needs one, their money is locked.
@@ -83,17 +87,26 @@ In chapter 9, `total` was about states that belong to a pool, which keeps count.
 holdings. Here it means something else: in every transaction, what leaves one holding goes to another. So no
 token ever gets to a normal wallet, where the rules don't apply.
 
-Give people a way out, and it breaks:
+Remove just the guard on `close`. Which promise catches it?
 
 ```console
-$ sed 's/^promise mine/leave(n) by owner\n  holding -> caller : n token\n\n&/' coin.vow > wrong.vow; vow check wrong.vow
-mine: NOT PROVED for leave, for example with holding.token going from 50000 to 24999, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
-inside: NOT PROVED for leave, for example with holding.token going from 50000 to 24999, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+$ sed '/require holding.token == 0/d' coin.vow > wrong.vow; vow check wrong.vow
+mine: NOT PROVED for close, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 ```
 
-`mine` also fails, since there is a new way to lower a holding. If the issuer has to approve each
-withdrawal, you would write `only leave lowers total holding.token`. Then readers know that there is exactly
-one door.
+Both promises catch this change. What if you decide that `close` belongs on the list of permitted
+actions and add it to `mine`?
+
+```console
+$ sed 's/only transfer lowers/only transfer, close lower/' wrong.vow > loose.vow; vow check loose.vow
+mine: proved
+inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+```
+
+`mine` now allows the escape. `inside` still catches it because it asks where the tokens went.
+If you really want an issuer-approved withdrawal, require the issuer's approval in the action and
+list that action as an exception in the promise. A list of exceptions alone checks no signatures.
 
 This promise needs care in the scripts. Two transfers in one transaction must not count the same new
 holding. And there is a subtler problem.

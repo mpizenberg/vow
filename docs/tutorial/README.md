@@ -1,11 +1,24 @@
 # Learn Vow
 
-This tutorial teaches Vow from nothing. It assumes that you know Cardano: UTxOs, datums, validity intervals,
-what a minting policy is, and preferably what double satisfaction is. It does not assume that you have
-written many validators.
+You know how to spend a UTxO. Can you tell whether a hundred people trading against the same pool can
+leave its shareholders worse off? In [chapter 6](06-together.md) you'll build that exchange, break it
+with two individually safe actions, and prove a repair. By the end you'll be able to review a protocol
+from the promises it makes to each person who uses it.
 
-Each chapter adds one idea to a small protocol. You break the protocol on purpose, and see what the compiler
-says about it. Two kinds of notes go with the lessons:
+Start with a birthday gift. We assume you know Cardano's addresses, datums, validity intervals and
+minting policies. You need no Roc or Vow experience. Here is how to read your first protocol.
+
+| On Cardano | In Vow | Ask yourself |
+| --- | --- | --- |
+| A UTxO at a script address | **State** | What does its datum say and what does its value back? |
+| An allowed spend or creation | **Action** | Who must approve, and when? |
+| A change in value | **Flow** | Which output settles this debt? |
+| A token issued by a state | **Claim** | What can I get by returning it? |
+| A reference input identified by a token | **Fact** | Whose word am I taking? |
+| A property to check before deployment | **Promise** | Who loses if it fails? |
+
+Before running each broken example, predict who can lose what. Then look for the smallest transaction
+that tells you whether you were right. Two kinds of notes go with the lessons.
 
 > **Decision.** Why the language is like this, what the alternative was, and what the choice costs.
 
@@ -37,7 +50,7 @@ Larger protocols:
 Looking back:
 
 13. [From source to script](13-compiler.md): the whole compiler, on one example
-14. [Decisions to question](14-questions.md): what Vow gives up, and what is worth another look
+14. [Decisions to question](14-questions.md), including [a final review of a crowdfunding campaign](14-questions.md#the-last-lovelace)
 
 The [reference](../reference.md) has the whole language in one page. The [decisions](../decisions.md) have
 the measurements behind most notes.
@@ -53,8 +66,16 @@ export PATH="$PWD:$PATH"
 mkdir play && cd play
 ```
 
-A block that starts with a file name is a file to save under that name. If it says `continued`, add it to
-the end of that file. Lines that start with `$` are commands to run there, followed by what they print.
+Stay in `play` for all chapters. Save a block headed `# box.vow` as `box.vow`, including the comment,
+replacing any previous contents. For `, continued`, append the block with a blank line before it.
+Run lines beginning with `$` without the prompt. The other lines show the expected output. Commands
+reuse scratch files such as `wrong.vow`. You can skip the answers in the folded sections.
 
-All of this is tested: `./verify` saves the same files, runs the same commands, and fails if one of them
-prints anything else.
+Use `vow play` to run a particular story, `vow rules` to see which other transactions could pass, and
+`vow check` to prove a promise or find where it might fail. Read the verdicts even when the command
+exits successfully. A failed promise is a result of checking a well-formed protocol.
+
+Chapter 13 includes an optional independent replay. Build its evaluator with
+`(cd ../measure && cargo build --release)` from `play` if you want to run it.
+
+From the repository root, `./verify` replays the numbered chapters and compares every console transcript.

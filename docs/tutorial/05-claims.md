@@ -25,8 +25,8 @@ promise fair: never lowers pool.asset / Share.supply
 promise exit: anyone can redeem(s)
 ```
 
-- A **claim** is a token that a state issues and takes back. It is created when it flows out of the state,
-  and destroyed when it flows back in. `Share.supply` is how many are out.
+- A **claim** is a token that a state issues and takes back. Issuing shares sends them out of the pool.
+  Redeeming shares returns them. `Share.supply` counts only those outside the pool.
 - `new pool` creates the state. In the same action, later flows call it `pool`.
 - `redeem` is `by anyone`. Whoever returns a share had it, and that is all the proof that is needed.
 
@@ -64,7 +64,7 @@ Three people can act on the pool in one transaction. What does the script verify
 ```console
 $ vow rules vault.vow | head -8
 Pool: deposit + redeem
-  hints 
+  no hints
   fact 4611686018427387903 - Share.supply >= 0
   fact net:Share * pool.asset + Share.supply * net:asset >= 0
   fact -1 + final Share.supply >= 0
@@ -86,6 +86,9 @@ shares for `r` Gold.
     ----------------------------------------------------------
     their sum    (s - q) * asset + (n - r) * supply  >=  0
 
+Try line 6. Deposits total 1,600 Gold, Alice takes out 1,000, and the opening price is one Gold
+per share. The script sees `net:asset = 600` and `net:Share = -600`. The two terms cancel.
+
 The script can't see `n`, `q`, `r` or `s`. It sees `n - r` and `s - q`, the net changes, and that is all it
 needs. Now write the promise `fair` as "the share price afterwards is at least the price before", and
 multiply out the divisions. You get the same line. For this contract, *the script checks the promise*, and
@@ -103,7 +106,7 @@ $ (cat vault.vow; echo; echo "gift(n) by anyone"; echo "  caller -> pool : n ass
 
 $ vow rules gift.vow | head -8
 Pool: deposit + redeem + gift
-  hints 
+  no hints
   fact 4611686018427387903 - Share.supply >= 0
   fact net:Share * pool.asset + Share.supply * net:asset >= 0
   fact -1 + final Share.supply >= 0
@@ -127,7 +130,13 @@ exit: proved
 ```
 
 It works until the pool earns something. Then a share is worth more than one unit, and new shares are too
-cheap. In the example, a huge deposit halved the price: each old share went from 50,000 to about 25,000.
+cheap. Play it on paper with small numbers. Alice opens with 1 Gold and 1 share, then gives the pool
+9 Gold for free. Bob deposits 10 Gold. At the old price he should get 1 share. The broken contract
+hands him 10, leaving Alice with a claim worth only 20/11 Gold.
+
+The example above also dilutes the price, from 50,000 to about 25,000. Its enormous final balance
+illustrates a limit of the model. The compiled script accepted that context, but the balance is too
+large for a Cardano output. A replay checks UPLC, and a small example helps you judge reachability.
 
 The second mistake is rounding the wrong way:
 
@@ -146,8 +155,8 @@ exit: NOT PROVED for deposit + redeem, for example with Share.supply = 230584300
 ## How a pool proves that it is genuine
 
 Anyone can lock Gold at the address of the vault, with any datum. So how does a script know that a pool is
-real? The usual answer is an authentication token, minted once and kept in the UTxO. And shares are minted
-and burned on every deposit.
+real? The usual answer is an authentication token, minted once and kept in the UTxO. A separate share policy would mint
+on deposits and burn on withdrawals.
 
 Vow does both with one token. When a pool is created, *all* the shares that will ever exist are minted into
 it: 2^63 - 1 of them. Issuing shares moves some out. `Share.supply` is what the pool no longer holds.
@@ -161,8 +170,8 @@ pool.
 
 > **Decision: shares are never minted after the start.** This saves one script execution and about 70 bytes
 > in every action, and no other token is needed. It has costs that you should know. An explorer shows a
-> supply of 2^63 - 1, whatever is really in circulation. And the name of the token is a hash of the output
-> that created the pool, so it can't be called `vGOLD`. For a token that people see in their wallets, that
+> supply of 2^63 - 1, whatever is really in circulation. And the token name comes from the reference of an input
+> spent to create the pool, so it can't be called `vGOLD`. For a token that people see in their wallets, that
 > is a real loss.
 
 > **Inside the compiler.** An earlier version let all shares go out. An adversary opened a pool of a
@@ -171,6 +180,25 @@ pool.
 > of every action, and can be left out only when another check implies it.
 
 ## Try it
+
+Set a launch time on `open`. Which script can enforce it when there is no pool input yet?
+
+```console
+$ sed 's/open(n) by anyone/&, after 5000/' vault.vow > launch.vow
+
+$ sed 's/alice open/at 5000 to 5100: alice open/' vault.journey > launch.journey
+
+$ vow play launch.vow launch.journey | head -2
+Pool 688 bytes
+line 4: fee 203614, 776 bytes, cpu 15470782, mem 45980
+
+$ sed 's/5000 to 5100/4900 to 5000/' launch.journey | head -4 > early.journey; vow play launch.vow early.journey | head -2
+Pool 688 bytes
+line 4: fee 203033, 776 bytes, cpu 12468419, mem 39665  UNEXPECTED: rejected by Pool script
+```
+
+The minting policy sees the lower bound, even on the first transaction. The second journey
+still expects success, so opening early produces `UNEXPECTED`. Now change the exits.
 
 1. The pool should take a fee of 1% on withdrawals. Change `redeem`. Which promise could break? To repair
    it, you may need `when`, which limits a promise to states in which a condition holds: `anyone can
@@ -193,8 +221,8 @@ steady: proved
 ```
 
 The fee stays in the pool, so the price of the remaining shares rises, and `fair` holds. But `exit` is not
-proved, and the example shows why. When the last share returns, 1% of the Gold is left, and no share gives a
-right to it. A pool only ends when it is empty, so this withdrawal is refused.
+proved, and the example shows why. Redeeming every share would pay out `floor(102 × 99/100) = 100` Gold.
+Two units would remain with no share giving a right to them. A pool only ends when it is empty, so this withdrawal is refused.
 
 Whoever is last can't return their last share. One way out is an action of their own, without the fee:
 
@@ -218,7 +246,18 @@ out: proved
 
 `exit` still fails, as it should: it speaks of every withdrawal, also of the last. Add `when s <
 Share.supply` to it. And `steady` fails now, because `last` changes the supply too. It has done its job: it
-told you that the list of ways in and out has grown. Add `last` to it, if that is what you want.
+told you that the list of ways in and out has grown.
+
+```console
+$ sed 's/anyone can redeem(s)$/& when s < Share.supply/; s/redeem move/redeem, last move/' fee.vow > exits.vow; vow check exits.vow
+fair: proved
+exit: proved
+steady: proved
+out: proved
+```
+
+The two `can` promises now cover every positive return up to the outstanding supply. The last
+holder pays no fee. A holder who can buy up all the shares can use that exception too.
 
 </details>
 

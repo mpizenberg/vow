@@ -64,9 +64,10 @@ and stays out of `holds`.
 
 `claim Share of Pool`
 
-A token that the state issues and takes back, in any quantity. It is created when it flows out of the
-state and destroyed when it flows back. `Share.supply` is how much is out. Whoever returns a claim
-owned it, so `by anyone` is often enough. At most 2^62 can be out, so that nobody ever has enough to
+A token that the state issues and takes back, in any quantity. The policy mints 2^63 − 1 units once.
+Issuing a claim moves a unit out of the state and returning it moves one back. `Share.supply` counts
+units outside the state. Whoever returns a claim
+owned it, so `by anyone` is often enough. At most 2^62 − 1 can be out, so that nobody ever has enough to
 fake a state. When the last claims return and nothing that the state
 `holds` is left, the state ends, and the ada deposited for it goes with them.
 
@@ -161,7 +162,10 @@ negative, and an amount that this makes negative is refused.
 
 ## Promise
 
-A promise is about one state and what belongs to it. It is proved for every mix of simultaneous actions, or the compiler shows where it fails.
+Safety promises cover every allowed mix of simultaneous actions. A `can` promise checks one use of
+the action on its own, including the minting policy when the state gains a claim. A needed choice from
+a possibly empty list can block it. A failed proof may give a replayable example, numbers alone, or
+a reason the prover could not establish the promise.
 
 | Form | Meaning |
 | --- | --- |
@@ -225,8 +229,9 @@ carol repay() on pool with loan given Quote(300, 50_000)
 ```
 
 Only those who act sign: `rejected: bob cancel() on order` tests that it isn't Bob's. Several people can act
-together, as in `alice and bob control() on account`. The first of them gives and gets what moves. A transaction
-that the ledger would refuse is rejected too, such as one that takes more than a state holds.
+together, as in `alice and bob control() on account`. The first of them gives and gets what moves. The local model checks scripts,
+wallet tests and output values, including minimum ada. It estimates fees even for rejected attempts.
+It supplies wallet funds for each transaction and does not simulate a complete ledger history.
 A name given for a `Stealth` stands for new points each time. Whoever acts proves that they know the secret,
 which nobody else can do for them.
 

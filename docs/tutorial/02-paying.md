@@ -46,8 +46,8 @@ You know the danger. Each script looks for an output that pays Alice 50 ada. If 
 gets two paintings for the price of one. This is double satisfaction, the best known bug of Cardano
 contracts.
 
-In Vow you can't write it. A flow to a person is a payment *by this state*. It goes to an output of its own,
-whose datum is the reference of the UTxO that is being spent. An output that carries the reference of the
+For these sales Vow requires one payment output per input. The output's datum is the reference
+of the UTxO being spent. An output that carries the reference of the
 Monet can't pay for the Degas.
 
 ```console
@@ -113,12 +113,12 @@ Look at the rules again:
 ```console
 $ vow rules shop.vow
 Sale: buy
-  hints 
+  no hints
   fact -sale.price.amount + paid:0:sale.price.asset >= 0
   pays sale.price.asset: paid:0:sale.price.asset
 
 Sale: cancel / reprice
-  hints 
+  no hints
   fact approved
 ```
 
@@ -175,8 +175,23 @@ is an amount *of an asset*, so the new price can be 3 units of a token that Mall
 
 `paid` is still true: every `buy` pays the price. It just
 says nothing about the other actions. `sole` does, and it fails with an example. So **a payment promise
-needs a companion that says that no other action gets around it.** Every protocol in this repository that
-promises a payment has both.
+needs a companion that says that no other action gets around it.** For the original shop, Alice also
+authorizes `cancel` and `reprice`. Put those exceptions in writing.
+
+```vow
+# shop.vow, continued
+promise sole: only buy, cancel, reprice lower sale.price.amount
+```
+
+```console
+$ vow check shop.vow
+paid: proved
+mine: proved for every `Sale` that passes its test
+sole: proved
+```
+
+Even `sole` has a limit. If a new action could replace the seller while keeping the price, neither
+promise would protect Alice. Check who can change the recipient too.
 
 > **Decision: two promises instead of a stronger one.** We tried to make the compiler list all actions that
 > avoid a payment. A new theft would only have added a name to a list that nobody reads twice, where a
