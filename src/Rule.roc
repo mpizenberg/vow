@@ -173,7 +173,7 @@ Rule :: [].{
     ## state that takes the place of this one.
     becoming : Model.Kind, Rule.Rule, Model.Creation -> List({ name : Str, value : Poly })
     becoming = |kind, r, c| {
-        after = Rule.finals(kind, r)
+        after = remaining(kind, r)
         amounts = c.assets.map(|a| {
             before = Rule.quantity(kind, a.asset)
             { name: a.name, value: after.find_first(|x| x.name == before).map_ok(|x| x.value) ?? Poly.named(before) }
@@ -183,18 +183,13 @@ Rule :: [].{
 
     ## Every quantity and number that a rule changes, with its value afterwards.
     finals : Model.Kind, Rule.Rule -> List({ name : Str, value : Poly })
-    finals = |kind, r| r.changes.map(|c| {
-        name = Rule.quantity(kind, c.asset)
-        value = if c.amount == Poly.named(Rule.net(c.asset.key)) {
-            Poly.named("final ${name}")
-        } else {
-            change = Rule.through_finals(kind, r, c.amount)
-            Poly.plus(Poly.named(name), if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change })
+    finals = |kind, r| (match r.next {
+        # A name may stand for another asset than before.
+        Turns(c) if c.kind == kind.name => {
+            named = Rule.becoming(kind, r, c)
+            named.drop_if(|x| x.value == Poly.named(x.name)).concat(remaining(kind, r).drop_if(|x| named.any(|n| n.name == x.name)))
         }
-        { name, value }
-    }).concat(match r.next {
-        Turns(c) if c.kind == kind.name => stored(kind, r)
-        _ => []
+        _ => remaining(kind, r)
     }).concat(totals(kind, r))
 
     ## States a polynomial with final amounts instead of net changes.
@@ -205,6 +200,19 @@ Rule :: [].{
         { name: Rule.net(c.asset.key), value: if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change } }
     }))
 }
+
+# What is left of the assets that a rule moves, by the names that the state had for them.
+remaining : Model.Kind, Rule.Rule -> List({ name : Str, value : Poly })
+remaining = |kind, r| r.changes.map(|c| {
+    name = Rule.quantity(kind, c.asset)
+    value = if c.amount == Poly.named(Rule.net(c.asset.key)) {
+        Poly.named("final ${name}")
+    } else {
+        change = Rule.through_finals(kind, r, c.amount)
+        Poly.plus(Poly.named(name), if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change })
+    }
+    { name, value }
+})
 
 published : Model.Read -> Bool
 published = |x| Expr.free(x.expr).any(|n| n.starts_with("fact:"))
@@ -418,17 +426,23 @@ rule = |kind, deals, anywhere| {
     in_total = |p| Poly.replace(p, anywhere.map(|x| { name: "total ${x}", value: if summed.contains(x) { Poly.named(x) } else { Poly.zero } }))
     changed = made_numbers($sum).map(|x| "final ${x.name}")
     unchanged = |p| Poly.replace(p, Poly.vars(p).keep_if(|v| v.starts_with("final ") and !changed.contains(v)).map(|v| { name: v, value: Poly.named(v.drop_prefix("final ")) }))
-    finals = |p| unchanged(Poly.replace(p, $sum.nets.map(|n| {
-        name = Rule.quantity(kind, n.asset)
-        change = if Ok(n.asset.key) == kind.claim { Poly.negate(n.amount) } else { n.amount }
-        { name: "final ${name}", value: Poly.plus(Poly.named(name), change) }
+    held = match made {
+        Ok(c) if c.kind == kind.name => c.assets
+        _ => []
+    }
+    shown_after = held.concat($sum.nets.map(|n| { name: Rule.quantity(kind, n.asset), asset: n.asset }).drop_if(|n| held.any(|h| h.name == n.name)))
+    finals = |p| unchanged(Poly.replace(p, shown_after.map(|x| {
+        net = $sum.nets.find_first(|n| n.asset.key == x.asset.key).map_ok(|n| n.amount) ?? Poly.zero
+        change = if Ok(x.asset.key) == kind.claim { Poly.negate(net) } else { net }
+        { name: "final ${x.name}", value: Poly.plus(Poly.named(Rule.quantity(kind, x.asset)), change) }
     })))
     facts = Rule.throughout(first, $sum.facts.map(|f| Model.Fact.map(f, |p| in_total(finals(p)))))?
     nets = $sum.nets.map(|n| { ..n, amount: in_total(n.amount) }).drop_if(|n| Poly.is_zero(n.amount))
     not_zero = deals.join_map(Rule.divisors)
     solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made, beside: $sum.beside, ends }, not_zero)
-    # An asset that the source doesn't list as held is only read where it moves.
-    unlisted = nets.map(|n| n.asset).drop_if(|a| Ok(a.key) == kind.claim or kind.holds.any(|h| h.asset.key == a.key))
+    # An asset that the source doesn't list as held is only read where it moves, or where the state
+    # comes to hold it.
+    unlisted = nets.map(|n| n.asset).concat(made.map_ok(|c| c.assets.map(|a| a.asset).drop_if(|a| nets.any(|n| n.asset.key == a.key))) ?? []).drop_if(|a| Ok(a.key) == kind.claim or kind.holds.any(|h| h.asset.key == a.key))
     found = unlisted.map(|a| { name: Rule.quantity(kind, a), expr: Expr.Call(Prim.lookup_coin, [a.policy, a.name, Expr.Free("${Model.variable(kind.name)}.value")]) })
     next = match (first.next, solved.made) {
         (Stay, _) => Stays

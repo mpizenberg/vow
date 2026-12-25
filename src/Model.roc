@@ -116,16 +116,21 @@ Model :: [].{
     # `made` is the state that the payment creates, if any.
     Payment : { to : Expr, asset : Model.Asset, amount : Ratio, round : Model.Rounding, made : Try(Model.Creation, [Nothing]) }
 
+    # The asset that a number of a state is an amount of.
+    Unit : { name : Str, asset : Model.Asset }
+
     # One piece of the datum of a new state. Numbers go by the name the new state gives them.
     Slot : [Stored(Expr), Computed(Str, Poly)]
 
     # `stake` is the staking part of the address, `claim` the claim on the state. `assets` are what
-    # the new state calls the assets it holds. When another state becomes this one, `holds` only
+    # the new state calls the assets it holds, and `units` also has the numbers in its fields that count
+    # an asset. When another state becomes this one, `holds` only
     # has the claims, and other assets move into or out of the state it was.
     Creation : {
         kind : Str,
         slots : List(Model.Slot),
-        assets : List({ name : Str, asset : Model.Asset }),
+        assets : List(Model.Unit),
+        units : List(Model.Unit),
         holds : List(Model.Move),
         stake : Expr,
         claim : Try(Str, [NoClaim]),
@@ -170,6 +175,8 @@ Model :: [].{
         fields : List(Syntax.Param),
         # Assets whose amounts matter, by label.
         holds : List({ label : Str, asset : Model.Asset }),
+        # What it holds, and the numbers in its fields that count an asset.
+        units : List(Model.Unit),
         claim : Try(Str, [NoClaim]),
         # The kind whose actions create and end this one. Both share a script.
         of : Try(Str, [Free]),

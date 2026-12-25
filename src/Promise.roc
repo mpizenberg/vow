@@ -176,6 +176,24 @@ added = |kind, whose, r, name| {
 own_asset : Model.Kind, Str -> Str
 own_asset = |kind, name| kind.holds.find_first(|h| Rule.quantity(kind, h.asset) == name).map_ok(|h| h.asset.key) ?? ""
 
+# The numbers of a state that count another asset after a rule than before.
+recounted : Model.Kind, Rule.Rule -> List(Str)
+recounted = |kind, r| match r.next {
+    Turns(c) if r.kind == kind.name and c.kind == kind.name => c.units.drop_if(|u| kind.units.any(|k| k.name == u.name and k.asset.key == u.asset.key)).map(|u| u.name)
+    _ => []
+}
+
+# Amounts of two assets can't be compared. So where a rule makes one of these numbers count another asset,
+# the verdict doesn't depend on how much it is.
+comparable : Model.Protocol, Model.Kind, Model.Kind, Rule.Rule, List(Str) -> Try({}, Promise.Verdict)
+comparable = |protocol, kind, whose, r, names| match recounted(kind, r).find_first(|n| names.contains(n)) {
+    Ok(n) => Err(match sure(protocol, whose, r, [Model.Fact.AtLeastZero(Poly.of(-1))]) {
+        Broken(place, numbers, rule) => Broken("${place}, which can change the asset that `${n}` counts", numbers, rule)
+        verdict => verdict
+    })
+    Err(_) => Ok({})
+}
+
 positive : Poly -> Model.Fact
 positive = |p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))
 
@@ -189,12 +207,16 @@ steps = |source, checked, excepted, e, at, goal| {
     own = "${Model.variable(kind.name)}."
     # Once no claims are out, nobody has a share that could be worth less.
     shared = kind.claim.map_ok(|c| [Poly.named("${c}.supply")]) ?? []
+    named = [before.num, before.den].join_map(Poly.vars)
     judged = |r, whose, leads| {
+        match comparable(protocol, kind, whose, r, named.map(|n| n.drop_prefix("total "))) {
+            Err(verdict) => return verdict
+            Ok(_) => {}
+        }
         after = Ratio.map(before, leads)
         exists = before.by.drop_if(|p| shared.contains(p)).join_map(|p| [positive(p), positive(leads(p))])
         sure(protocol, whose, r, [goal(before, after)].concat([before, after].map(|x| Model.Fact.AtLeastZero(x.den))).concat(exists))
     }
-    named = [before.num, before.den].join_map(Poly.vars)
     if named.any(|v| is_overall(kind, v)) {
         if !named.all(|v| is_overall(kind, v) or v.starts_with("param:")) {
             return error(at, "A total over every `${kind.name}` can't be compared with one of them.")
@@ -266,7 +288,12 @@ pays = |source, checked, name, who, due, each, at| {
     } else {
         "which need not pay `${whom}` any `${asset.key}`"
     }
+    afterwards = [amount.num, amount.den].join_map(Poly.vars).keep_if(|v| v.starts_with("final ")).map(|v| v.drop_prefix("final "))
     judged = rules.map(|r| {
+        match comparable(checked.protocol, kind, kind, r, afterwards) {
+            Err(verdict) => return verdict
+            Ok(_) => {}
+        }
         paid = r.payments.keep_if(|p| p.made.is_err() and p.to == to).join_map(|p| p.lines)
         # The ledger's value comparison also rejects a negative remainder.
         finals = Rule.finals(kind, r)

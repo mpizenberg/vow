@@ -129,7 +129,10 @@ Syntax :: [].{
     }
 
     Use : {
+        # Gives and gets what moves.
         who : Str,
+        # Those who also sign.
+        others : List(Str),
         what : [Does(Str), Creates(Str, List(Syntax.Literal))],
         args : List(Syntax.Literal),
         # What outside sources publish, for each `given` of the action.

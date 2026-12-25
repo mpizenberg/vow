@@ -579,7 +579,7 @@ event = |c| {
 
 use : Cursor -> Got(Syntax.Use)
 use = |c| {
-    (who, c1) = name_token(c, "who acts")?
+    (people, c1) = separated_by(c, "and", |x| name_token(x, "who acts"))?
     (verb, c2) = name_token(c1, "an action")?
     (what, c3) = if verb == "creates" { name_token(c2, "a state")? } else { (verb, c2) }
     (args, c4) = if peek(c3) == "(" { parenthesized(c3, literal)? } else { ([], c3) }
@@ -588,7 +588,7 @@ use = |c| {
     (beside, c6) = label(c9, "with")?
     (facts, c8) = if peek(c6) == "given" { separated_by(skip(c6), "and", literal)? } else { ([], c6) }
     (new, c7) = label(c8, "as")?
-    Ok(({ who, what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, facts, on, beside, label: new }, c7))
+    Ok(({ who: people.first() ?? "", others: people.drop_first(1), what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, facts, on, beside, label: new }, c7))
 }
 
 label : Cursor, Str -> Got(Try(Str, [NoLabel]))

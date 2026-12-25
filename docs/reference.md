@@ -37,9 +37,9 @@ Everything in a transaction happens at once, so there is no order and no "then".
 | `total loan.debt` | the sum over all states that belong to the same one, or in a promise, over all states of a kind that belongs to none |
 
 Any number of people can act on the same state in one transaction. What they do adds up, and the
-script checks the sum, so a division is rounded once for all of them. An action that sets fields, pays
-someone, or creates or ends a state can't be added up, so it is used once and with no other. `vow rules`
-shows which actions go together.
+script checks the sum, so a division is rounded once for all of them. This is for actions that ask for the
+same approvals, times, conditions and facts. An action that sets fields, pays someone, or creates or ends a
+state can't be added up, so it is used once and with no other. `vow rules` shows which actions go together.
 
 ## State
 
@@ -138,6 +138,8 @@ script that needs one.
   change. This proves that they can be paid later. A `Stealth` that an action stores is checked too, for
   8,000 lovelace.
 - Amounts of ada include the deposit that the ledger asks of every output.
+- An action leaves the ada of a state as it is, unless it moves some. The ledger asks for more when a state holds
+  more assets or becomes a larger one, so whoever creates it must provide for that. Journeys give it 3 ada.
 
 ## Fact
 
@@ -180,7 +182,11 @@ says that every unit of debt forgiven must reach the lender. Only payments marke
 count, including `rest` in assets the state `holds` when it goes to that recipient. A fractional
 minimum rounds up. A promise adds no check to the script.
 
-It says nothing about other actions, which could forgive the same debt for free. Pair it with a promise
+`lowers`, `move` and `final` compare amounts of one asset. An action that can change which asset a number counts, by giving a
+new `Money`, `Price` or held asset, breaks the promise, unless it requires them to be the same asset:
+`require to.asset == price.asset`. An `Int` beside an `Asset` says nothing about what it counts. Prefer a `Money`.
+
+A payment promise says nothing about other actions, which could forgive the same debt for free. Pair it with a promise
 about them, such as `only pay, settle, seize, unlock lower loan.due`. A minimum can't use what the action
 itself chooses or reads: its parameters, an element picked from a list, or a fact. Nor can a promise say what an action pays
 to whoever approves it, since scripts don't check what people pay to themselves.
@@ -218,8 +224,11 @@ alice creates order(alice, Gold, 3/2 Usd, 9000) holding 100 Gold as order
 carol repay() on pool with loan given Quote(300, 50_000)
 ```
 
+Only those who act sign: `rejected: bob cancel() on order` tests that it isn't Bob's. Several people can act
+together, as in `alice and bob control() on account`. The first of them gives and gets what moves. A transaction
+that the ledger would refuse is rejected too, such as one that takes more than a state holds.
 A name given for a `Stealth` stands for new points each time. Whoever acts proves that they know the secret,
-so `rejected: bob spend() on purse` tests that it isn't Bob's.
+which nobody else can do for them.
 
 ## Commands
 

@@ -322,7 +322,7 @@ people who don't exist and numbers below zero.
 [Seedelf](https://github.com/logical-mechanism/Seedelf-Wallet) is a wallet in which every payment has
 different points in its datum, all of them for the same secret. The rest of it was already in the language: the
 token that names a wallet is a claim that is never issued, and a state without actions keeps scripts for
-ever. Only the owner was missing. As a type, `Stealth` goes wherever an owner does, so any protocol can have
+ever. Only the owner was missing. As a type, `Stealth` goes wherever one owner approves, so any protocol can have
 one, and proofs know nothing more than that someone approved.
 
 The proof is Schnorr's, with the hash that Seedelf uses. It covers one signer of the transaction, or it could be
@@ -539,6 +539,17 @@ Writing CIP-113 in Vow showed a fifth. In `regulated`, a holding made by hand co
 gets. If it stayed at its address in the same transaction, a transfer took it for the new holding, and the tokens
 could go anywhere, out of reach of the rules. The Aiken version had the same mistake. New states now come after all
 successors, unless no state of their kind can stay, and every journey is attacked with such a double.
+
+Writing the tutorial showed a sixth. The prover knew the assets of a state by the names of its fields. When an action
+put another asset in a field, `pool.asset` was still the old amount to it. Anyone could turn a pool of gold into a
+pool of junk. `never lowers pool.asset / Share.supply` and `anyone can redeem(s)` were still proved, and the script left
+out the pool's own `where`, as if it had been. A price could change from 50 dollars to 50 of anything. Amounts now follow the asset. What a state newly names is
+read from what it really holds, and must differ from its other assets. A promise about an amount fails when its asset
+can change. That needs no form of its own, such as `only reprice changes sale.price`: whoever writes
+`sale.price.amount` means an amount of the same thing.
+
+Journeys used to have everyone sign whose approval was missing. They could not notice a wrong `by`, and in three of ours
+someone acted without an approval that was needed. Now only those who act sign.
 
 An example that breaks a promise is now run before `vow check` says that there is one. In 1 of 48 cases
 the scripts refused it.

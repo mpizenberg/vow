@@ -11,6 +11,7 @@ import Data
 import Elab
 import Hex
 import Int
+import Ledger
 import Lower
 import Model
 import Parser
@@ -188,7 +189,7 @@ counterexample = |source, promise| {
 # `Play.example` makes up may not be accepted.
 breaking : Syntax.Protocol, Tighten.Checked, Rule.Rule, List((Str, Int)) -> Try(Play.Played, [NoExample])
 breaking = |syntax, checked, rule, numbers| match Play.example(syntax, checked, rule, numbers) {
-    Ok(p) if p.runs.all(|r| r.outcome.result.is_ok()) => Ok(p)
+    Ok(p) if Play.accepted(p) => Ok(p)
     _ => Err(NoExample)
 }
 
@@ -315,8 +316,9 @@ report = |scripts, done| {
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
         mem = p.runs.fold(0, |n, r| n + r.outcome.cost.mem)
-        verdict = if Play.accepted(p) == !p.rejected { "" } else { "  UNEXPECTED: ${p.runs.map(|r| "${r.kind} ${Str.inspect(r.outcome.result)}").concat(p.tests.map(|t| "the test of ${t.kind} ${Str.inspect(t.outcome.result)}"))->Str.join_with(", ")}" }
-        unfit = if !p.runs.is_empty() and p.runs.all(|r| r.outcome.result.is_ok()) and !Play.accepted(p) { "  UNEXPECTED: leaves a state that fails its test" } else { "" }
+        refused = if p.tx.outputs.all(Ledger.is_allowed) { [] } else { ["the ledger refuses an output"] }
+        verdict = if Play.accepted(p) == !p.rejected { "" } else { "  UNEXPECTED: ${p.runs.map(|r| "${r.kind} ${Str.inspect(r.outcome.result)}").concat(p.tests.map(|t| "the test of ${t.kind} ${Str.inspect(t.outcome.result)}")).concat(refused)->Str.join_with(", ")}" }
+        unfit = if refused.is_empty() and !p.runs.is_empty() and p.runs.all(|r| r.outcome.result.is_ok()) and p.tests.any(|t| t.outcome.result.is_err()) { "  UNEXPECTED: leaves a state that fails its test" } else { "" }
         fooled = p.tests.join_map(|t| Attack.impostors(t.context).keep_if(|x| Play.test(t.kind, t.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: the test of ${t.kind} accepts ${x.what}"))->Str.join_with("")
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }

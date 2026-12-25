@@ -325,6 +325,7 @@ kind = |base, s| {
         name: s.name,
         fields: s.fields,
         holds,
+        units: holds.map(|h| { name: "${own}.${h.label}", asset: h.asset }).concat(units(own, d.names)),
         claim,
         of: s.of,
         script: match (s.of, alike(base.source, s)) {
@@ -447,6 +448,18 @@ held_assets = |scope, s| s.holds.map_try(|e| {
         AssetOf(a) => Ok({ label, asset: a })
         Money(a, _) => Ok({ label, asset: a })
         _ => error(Syntax.Exp.pos(e), "A state can only hold assets, and `${Syntax.Exp.show(e)}` is not one.")
+    }
+})
+
+# What the numbers among some values are amounts of.
+units : Str, List((Str, Model.Val)) -> List(Model.Unit)
+units = |path, values| values.join_map(|(field, v)| {
+    name = "${path}.${field}"
+    match v {
+        Money(asset, _) => [{ name: "${name}.amount", asset }]
+        Price(asset, _) => [{ name: "${name}.num", asset }, { name: "${name}.den", asset }]
+        Group(fields) => units(name, fields)
+        _ => []
     }
 })
 
@@ -880,7 +893,11 @@ deal = |base, kinds, a| {
         side: beside.map_ok(|k| k.name).map_err(|_| NoSide),
         reads: base_reads(own).concat(beside_reads).concat(chosen.concat(given).join_map(|c| c.reads)).concat(facts.join_map(|f| f.reads)),
     }
-    (acted, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
+    (told, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
+    acted = match told.next {
+        Become(c) => { ..told, next: Become(same_assets(told.facts, own.map_ok(|k| k.units) ?? [], c)) }
+        _ => told
+    }
     outside = given.map(|g| (g.name, g.val)).concat(facts.map(|f| (f.name, f.val)))
     finished = { ..acted, facts: acted.facts.concat(news(base.source, acted, own, outside, a.at)?) }
     read = finished.facts.join_map(|f| match f {
@@ -943,6 +960,20 @@ deal = |base, kinds, a| {
     }
 }
 
+# A new state counts the same assets as the old one where the action requires them to be equal.
+same_assets : List(Model.Fact), List(Model.Unit), Model.Creation -> Model.Creation
+same_assets = |facts, old, c| {
+    same = |p, q| p == q or facts.any(|f| match f {
+        SameData(x, y) => (x == Expr.from_bytes(p) and y == Expr.from_bytes(q)) or (x == Expr.from_bytes(q) and y == Expr.from_bytes(p))
+        _ => Bool.False
+    })
+    known = |all| all.map(|u| match old.find_first(|o| o.name == u.name) {
+        Ok(o) if same(o.asset.policy, u.asset.policy) and same(o.asset.name, u.asset.name) => o
+        _ => u
+    })
+    { ..c, assets: known(c.assets), units: known(c.units) }
+}
+
 # What an action must find out about the values it takes from outside: those it stores are real, and
 # the assets it moves are not others that the source calls by another name. A state that takes the
 # place of another one and has claims is checked when its claims are minted.
@@ -952,9 +983,9 @@ news = |source, d, own, outside, at| {
         Become(c) if c.claim.is_err() or Ok(c.kind) == own.map_ok(|k| k.name) => [c]
         _ => []
     }
-    made = next.concat(d.creates).concat(d.payments.join_map(|p| p.made.map_ok(|c| [c]) ?? []))
+    beside = d.creates.concat(d.payments.join_map(|p| p.made.map_ok(|c| [c]) ?? []))
     from_outside = |e| Expr.free(e).any(|n| n.starts_with("arg:") or n.starts_with("fact:"))
-    stored = made.join_map(|c| c.slots).join_map(|s| match s {
+    stored = next.concat(beside).join_map(|c| c.slots).join_map(|s| match s {
         Stored(e) if from_outside(e) => [e]
         _ => []
     })
@@ -972,15 +1003,22 @@ news = |source, d, own, outside, at| {
         _ => Bool.False
     })
     own_tokens = own.map_ok(tokens) ?? []
-    stored_assets = made.join_map(|c| new_pairs(c.assets.map(|a| a.asset).concat(own_tokens)))
+    created = beside.join_map(|c| new_pairs(c.assets.map(|a| a.asset).concat(own_tokens)))
     held = own.map_ok(|k| k.holds.map(|h| h.asset)).map_ok(|h| h.concat(own_tokens)) ?? []
+    is_held = |a| held.any(|h| h.key == a.key)
+    moving = d.moves.map(|m| m.asset)
+    # What the state comes to hold differs from the rest, and from what moves under another name.
+    replaced = next.join_map(|c| {
+        after = c.assets.map(|a| a.asset)
+        pairs(after.drop_if(is_held), after.concat(own_tokens).concat(moving))
+    })
     ends = match d.next {
         End(_) => Bool.True
         _ => Bool.False
     }
     # Those of the state that takes the place of this one.
-    unlisted = d.moves.map(|m| m.asset).drop_if(|a| ends or held.any(|h| h.key == a.key))
-    Ok(Unique.of(checks.concat(stored_assets).concat(pairs(unlisted, held.concat(unlisted)))))
+    unlisted = moving.drop_if(|a| ends or is_held(a))
+    Ok(Unique.of(checks.concat(created).concat(replaced).concat(pairs(unlisted, held.concat(unlisted)))))
 }
 
 polys_of : Model.Fact -> List(Poly)
@@ -1060,7 +1098,7 @@ creation = |scope, kinds, name, args, at| {
     }
     assets = held_assets({ ..scope, names: values.concat(scope.names) }, s)?.map(|h| { name: "${Model.variable(name)}.${h.label}", asset: h.asset })
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
-    Ok({ kind: name, slots: stored, assets, holds: [], stake: staking, claim, mark: mark(scope.source, s), first: first_slot(scope.source, s) })
+    Ok({ kind: name, slots: stored, assets, units: assets.concat(units(Model.variable(name), values)), holds: [], stake: staking, claim, mark: mark(scope.source, s), first: first_slot(scope.source, s) })
 }
 
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)

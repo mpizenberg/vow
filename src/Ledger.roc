@@ -244,6 +244,10 @@ Ledger :: [].{
     min_lovelace : Ledger.Output -> U64
     min_lovelace = |o| 4310 * (160 + output_bytes([], o).len())
 
+    ## Whether an output has no amount below zero, and enough lovelace for its size.
+    is_allowed : Ledger.Output -> Bool
+    is_allowed = |o| !o.value.any(|(_, tokens)| tokens.any(|(_, n)| n.is_negative())) and !Int.is_lt(Ledger.lovelace(o.value), Int.of_u64(Ledger.min_lovelace(o)))
+
     byte_order : List(U8), List(U8) -> [Before, Same, After]
     byte_order = |a, b| {
         pairs = List.map2(a, b, |x, y| (x, y))

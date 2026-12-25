@@ -24,6 +24,6 @@ at 100 to 200: bob lend(59_000_000) on spare
 at 1000 to 1100: alice draw() on spare
 alice pay(64_000_000) on spare
 at 9000 to 9100: bob redeem(59_000_000) on spare
-rejected at 9000 to 9100: bob close() on spare
+rejected at 9000 to 9100: alice close() on spare
 at 9000 to 9100: alice redeem(1_000_000) on spare
 alice close() on spare
