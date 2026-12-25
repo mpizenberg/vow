@@ -89,6 +89,12 @@ while IFS='	' read -r name old new answer; do
     done
 done < tests/broken.tsv
 
+echo "Following the tutorial"
+mkdir "$out/tutorial"
+tests/replay "$out/vow" "$out/tutorial" || problem "the tutorial can't be replayed"
+diff -r docs/tutorial "$out/tutorial" \
+    || problem "commands of the tutorial print something else. \`tests/replay VOW docs/tutorial\` updates it"
+
 echo
 awk '
     BEGIN { print "| Protocol | Fees, Vow | Aiken | Saved | CPU, Vow | Aiken | Memory, Vow | Aiken | Script bytes, Vow | Aiken | Lines, Vow | Aiken | Attacks |"

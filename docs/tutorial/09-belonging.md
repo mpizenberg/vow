@@ -1,0 +1,251 @@
+# 9. States that belong to a state
+
+A pool lends its assets. The pool has to know how much is lent out, and each loan needs its own pledge,
+borrower and end date. If all loans were in the datum of the pool, it would grow until it doesn't fit in a
+transaction. So each loan is a UTxO of its own.
+
+This raises a hard question. When a borrower repays, the pool lowers what it says is lent. How does it know
+that *this* loan is one that it made, and not a forgery that says "I owed a million, and I am paying it
+back"?
+
+```vow
+# credit.vow
+protocol Credit(asset: Asset, pledge: Asset, fee: Fraction)
+
+state Pool(lent: Int) holds asset, where lent == total loan.debt
+claim Share of Pool
+
+state Loan(borrower: Owner, debt: Int, until: Time) of Pool
+  holds pledge, staked by borrower
+
+let worth = (pool.asset + lent) / Share.supply
+
+open(n) by anyone
+  caller -> new pool(0) : n asset
+  pool -> caller : n Share
+
+deposit(n) by anyone
+  caller -> pool : n asset
+  pool -> caller : n / worth Share, rounding for pool
+
+redeem(s) by anyone
+  caller -> pool : s Share
+  pool -> caller : s * worth asset, rounding for pool
+
+borrow(d, c, until: Time, who: Owner) by anyone
+  require c >= 2 * d
+  caller -> new loan(who, d, until) : c pledge
+  pool -> caller : d asset
+  pool becomes pool(lent: lent + d)
+
+repay by loan.borrower
+  caller -> pool : loan.debt * (1 + fee) asset, rounding for pool
+  loan -> caller : rest
+  pool becomes pool(lent: lent - loan.debt)
+
+seize by anyone, after loan.until
+  caller -> pool : loan.debt * (1 + fee) asset, rounding for pool
+  loan -> caller : rest
+  pool becomes pool(lent: lent - loan.debt)
+
+promise fair: never lowers worth
+promise mine: loan.borrower can repay
+promise exit: anyone can redeem(s) when lent == 0
+```
+
+Two things are new:
+
+- `state Loan(...) of Pool`: a loan belongs to one pool. Only actions on this pool create and end it.
+- `total loan.debt`: the sum over *all* loans that belong to this pool.
+
+To keep the example short, the pledge is always twice the debt, whatever the two are worth. Chapter 11
+brings prices.
+
+## The script can't add up all loans
+
+`where lent == total loan.debt` is a claim about UTxOs that are not in the transaction. No script can check
+it. Look at what happens if `repay` forgets the bookkeeping:
+
+```console
+$ sed 's/lent: lent - loan.debt/lent: lent/' credit.vow > wrong.vow; vow check wrong.vow
+wrong.vow:30:1: `repay` can break what `Pool` says about a total: it would need -total loan.debt + pool.lent + loan.debt == 0.
+```
+
+This is an *error*, not a failed promise. In other places, a condition that can't be proved becomes a check
+of the script. This one can't be checked on chain, so the compiler only accepts actions for which it has a
+proof.
+
+With it, the pool knows something that it could never verify, and `worth` can count the money that is lent
+out. Two people who deposit while everything is lent get a correct price.
+
+> **Inside the compiler.** The proof is about one step at a time. `borrow` adds a loan with debt `d`, so the
+> total grows by `d`, and so does `lent`. `repay` ends a loan, so the total falls by its debt. If nothing
+> else touches a loan, the equation holds forever. This is why a loan can't end alone, and why an action on
+> a loan alone can't change a field that a total mentions.
+
+## Seals
+
+The proof relies on all loans being genuine. Each loan holds a token called a **seal**. The pool is created
+with a second supply of 2^63 - 1 tokens, and gives one to each loan. When the loan ends, the seal comes
+back. Look at `borrow`:
+
+```console
+$ vow rules credit.vow | awk -v RS= '/Pool: borrow/'
+Pool: borrow
+  hints 
+  fact 4611686018427387903 - Share.supply >= 0
+  fact -1 - net:asset >= 0
+  fact -1 + paid:0:seal of Pool >= 0
+  fact paid:0:pledge + 2 * net:asset >= 0
+  fact borrow.until >= 0
+  change seal of Pool: -1
+  change asset: net:asset
+  becomes Pool
+  sets pool.lent: pool.lent - net:asset
+  pays pledge: paid:0:pledge, seal of Pool: paid:0:seal of Pool
+```
+
+You never write seals. But they appear in rules and in counterexamples, and they decide when a pool can end.
+
+> **Inside the compiler.** The first version of the seals had a terrible bug. The policy accepted a chain of
+> tokens in which each vouched for the next, down to one that vouched for itself. Anyone could mint shares
+> of any pool. All promises were proved, because proofs take tokens to be genuine. It was found by writing
+> the same contract in Aiken, independently, and comparing. This is why every protocol in this repository
+> has a second version in Aiken, and both must give the same verdict on every altered transaction.
+
+## A deadlock that you wouldn't test
+
+Now the promises:
+
+```console
+$ vow check credit.vow
+fair: proved
+mine: proved
+exit: NOT PROVED for last deposit + redeem, for example with Share.supply = 2305843009213693952, total loan.debt = 0, pool.lent = 0, pool.asset = 50001, fee.den = 1, fee.num = 1, redeem.s = 2305843009213693952, a transaction valid from 24 to 50.
+```
+
+`exit` says that people can leave when nothing is lent. In the example, everybody leaves at once: `last
+deposit + redeem` is the rule for returning all shares. `pool.lent` is 0. Why would this be refused?
+
+A pool can only end when all seals are back. So the compiler asked itself: can the total debt be zero while
+a loan still exists? As far as it knows, yes: *a loan with a debt of zero*. Nobody would bother to repay it,
+and until someone may seize it, at a date that its borrower chose, the last people in the pool would be
+stuck.
+
+You may object that `borrow` only makes loans above zero, since amounts are positive. That is right, but the
+state doesn't say it. Say it:
+
+```console
+$ sed 's/staked by borrower/staked by borrower, where debt >= 1/' credit.vow > sound.vow; vow check sound.vow
+fair: proved
+mine: proved
+exit: proved
+```
+
+Now each loan is worth at least 1, so there are no more loans than the total debt. If the total is zero,
+there are none. The [insurance protocol](../../protocols/insurance.vow) needs the same line.
+
+```
+# credit.journey
+given asset = Usd
+given pledge = Gold
+given fee = 1/20
+
+alice open(1_000_000) as pool
+bob deposit(500_000) on pool
+carol borrow(100_000, 200_000, 5000, carol) on pool as loan
+rejected: dan borrow(100_000, 199_999, 5000, dan) on pool as greedy
+dan borrow(200_000, 400_000, 5000, dan) on pool as risky
+carol repay() on pool with loan
+rejected at 4000 to 4100: erin seize() on pool with risky
+at 6000 to 6100: erin seize() on pool with risky
+bob redeem(500_000) on pool
+alice redeem(1_000_000) on pool
+```
+
+```console
+$ vow play sound.vow credit.journey
+Pool 1502 bytes, Loan 1502 bytes
+line 6: fee 220304, 855 bytes, cpu 19068809, mem 58888
+line 7: fee 215724, 772 bytes, cpu 19003525, mem 42882
+line 8: fee 226860, 975 bytes, cpu 28875754, mem 68742
+line 9: fee 224193, 973 bytes, cpu 14626829, mem 41849
+line 10: fee 226860, 975 bytes, cpu 28875754, mem 68742
+line 11: fee 226527, 912 bytes, cpu 36890381, mem 101008
+line 12: fee 224803, 878 bytes, cpu 35345479, mem 98972
+line 13: fee 224823, 878 bytes, cpu 35393479, mem 99272
+line 14: fee 214580, 746 bytes, cpu 19003525, mem 42882
+line 15: fee 209964, 644 bytes, cpu 13226592, mem 47887
+total fee 2214638
+```
+
+`with loan` names the second state that an action uses.
+
+> **Decision: a member never acts without its pool.** The alternative was to let a loan prove its origin
+> through a chain of transactions, or to give loans their own script. Now a loan and its pool share one
+> script, and the loan's part of it is tiny: it checks that the pool's part runs and looks after it. The
+> price is **contention**: every borrower and every lender needs the same UTxO, so there is one transaction
+> at a time. Many people can deposit in the same transaction, but loans are made one by one. And an action
+> that uses both has to *end* the loan, so it can't be repaid in parts. If your protocol can work with
+> separate positions, like the option, it scales better.
+
+## Try it
+
+1. One of the mistakes of chapter 4 is in this contract, and all promises are proved. Which one?
+2. After the end date, `seize` lets anyone pay the debt and take the pledge. Why does the pool not simply
+   take the pledge itself? Try to write that action, and read what the compiler says.
+
+<details>
+<summary>Answers</summary>
+
+Nothing limits `until`. Someone can borrow the whole pool until the year 5000, and `seize` won't help before
+that. `exit` is proved because it only speaks of a pool in which nothing is lent. Bind the date to the
+present, here to at most 30 days:
+
+```console
+$ sed 's/who: Owner) by anyone/&, after until - 2_592_000_000/' sound.vow > bound.vow; vow check bound.vow
+fair: proved
+mine: proved
+exit: proved
+```
+
+For the second question:
+
+```vow
+# take.vow
+protocol Credit(asset: Asset, pledge: Asset)
+
+state Pool(lent: Int) holds asset, where lent == total loan.debt
+claim Share of Pool
+
+state Loan(borrower: Owner, debt: Int, until: Time) of Pool
+  holds pledge, staked by borrower, where debt >= 1
+
+open(n) by anyone
+  caller -> new pool(0) : n asset
+  pool -> caller : n Share
+
+borrow(d, c, until: Time, who: Owner) by anyone
+  caller -> new loan(who, d, until) : c pledge
+  pool -> caller : d asset
+  pool becomes pool(lent: lent + d)
+
+take by anyone, after loan.until
+  loan -> caller : rest
+  caller -> pool : loan.pledge pledge
+  pool becomes pool(lent: lent - loan.debt)
+```
+
+```console
+$ vow check take.vow
+take.vow:21:3: `pool` doesn't say that it can hold this asset. Add it to the `holds` of `Pool`.
+```
+
+The pool only `holds asset`. You could add `pledge` to it. But then the shares are worth two assets, `worth`
+needs a price for the second, and the promise `fair` has to say what it means when a loan is lost. With
+`seize`, somebody else takes this risk, and the pool stays simple. If nobody wants the pledge at that price,
+though, the debt stays in the books forever. A real protocol needs an answer to that.
+
+</details>
+
+Next: [Who may act](10-people.md)

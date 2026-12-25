@@ -19,6 +19,7 @@ The first promise protects the holder. The other two protect the writer. Returni
 a strike of 3/2 must pay the writer at least five units, even if those were the last three claims,
 and no other action takes claims back.
 
+- [Learn Vow](docs/tutorial/README.md), a tutorial that also explains why the language is like this
 - [The language](docs/reference.md), in one page
 - [Decisions](docs/decisions.md), with what was rejected and why
 - [Protocols](protocols), each with a journey that uses it
@@ -74,7 +75,8 @@ later improved, so only the second still tells how it does on contracts it has n
 1. No outside audit. Four adversaries broke the compiler, in twelve ways, then in more than twenty, twice,
    then in three. All are fixed, and what guards each is in
    [decisions](docs/decisions.md#what-an-adversary-found). The last one compared generated protocols with the
-   reference, and still found a theft. Writing CIP-113 later showed another, so more may be left.
+   reference, and still found a theft. Writing CIP-113 later showed another, and the [tutorial](docs/tutorial)
+   a third, so more may be left.
 2. 27 of the 106 promises are about states that anyone can make without a script. They hold for the states that
    pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
 3. `programmable` does what CIP-113 is for, but its tokens can't join a CIP-113 registry, and holdings of one

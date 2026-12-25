@@ -1,0 +1,38 @@
+#!/usr/bin/env perl
+# Does what a reader of the tutorial does: saves each file that it shows, runs each command, and writes
+# the chapters again with what the commands print now.
+#
+#   tests/replay VOW FOLDER        `tests/replay ./vow docs/tutorial` updates the tutorial itself
+use strict;
+use warnings;
+use Cwd 'abs_path';
+use File::Temp 'tempdir';
+
+my ($vow, $to) = map { abs_path($_) } @ARGV;
+my $root = abs_path(__FILE__ =~ s|[^/]*$|..|r);
+my $home = tempdir(CLEANUP => 1);
+mkdir "$home/$_" for "bin", "play";
+symlink $vow, "$home/bin/vow";
+symlink "$root/protocols", "$home/protocols";
+$ENV{PATH} = "$home/bin:$ENV{PATH}";
+chdir "$home/play";
+
+for my $chapter (sort glob "$root/docs/tutorial/*.md") {
+    open my $in, "<", $chapter or die "$chapter: $!";
+    my $text = do { local $/; <$in> };
+    $text =~ s{^```(\w*)\n(.*?)^```$}{ "```$1\n" . block($1, $2) . "```" }gmse;
+    open my $out, ">", $to . $chapter =~ s|.*/|/|r or die $!;
+    print $out $text;
+}
+chdir "/";
+
+# A file starts with its name in a comment, and may go on in later blocks.
+sub block {
+    my ($kind, $body) = @_;
+    if ($body =~ /^# (\w+\.(?:vow|journey))(, continued)?$/m && $-[0] == 0) {
+        open my $file, $2 ? ">>" : ">", $1 or die "$1: $!";
+        print $file $2 ? "\n$body" : $body;
+    }
+    return $body if $kind ne "console";
+    return join "\n", map { "\$ $_\n" . `($_) 2>&1` } $body =~ /^\$ (.*)$/mg;
+}

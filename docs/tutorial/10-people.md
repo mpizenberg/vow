@@ -1,0 +1,235 @@
+# 10. Who may act
+
+So far, people were a `Party` or an `Owner`. This chapter has all the ways to say who.
+
+| Type | Stored as | Can approve | Can be paid |
+| --- | --- | --- | --- |
+| `Key` | a key hash | by signing | no |
+| `Owner` | a key or a script | by signing, or by running | no |
+| `Party` | an address | with its payment part, like an `Owner` | yes |
+| `Stealth` | two points of a curve | by proving a secret | no |
+
+Take the least that works. An agent that signs for a treasury is a `Key`. An owner that may be another
+contract, such as a multisig, is an `Owner`. Only someone who will be paid has to be a `Party`.
+
+## Several people
+
+```vow
+# treasury.vow
+protocol Treasury
+
+state Fund(owners: List<Key>, limit: Int, day: Time, spent: Int) holds ada
+
+close by 2 of owners
+  fund -> caller : rest
+
+pay(n, to: Party) by 1 of owners
+  require spent + n <= limit
+  fund -> to : n ada
+  fund becomes fund(spent: spent + n)
+
+renew(today: Time) by anyone, after today
+  require today >= day + 86_400_000
+  fund becomes fund(day: today, spent: 0)
+
+promise ours: 2 of owners can close
+promise careful: only close, pay lower fund.ada
+promise slow: only close, renew lower fund.spent
+```
+
+`by 2 of owners` takes a group from a list. `by 2 of [a, b, c]` names it on the spot, and `by a, b` needs
+everybody.
+
+```
+# treasury.journey
+alice creates fund([alice, bob, carol], 100_000_000, 0, 0) holding 900_000_000 ada as fund
+bob pay(60_000_000, dan) on fund
+rejected: bob pay(60_000_000, dan) on fund
+at 86_400_000 to 86_500_000: bob renew(86_400_000) on fund
+bob pay(60_000_000, dan) on fund
+rejected: alice close() on fund
+alice and bob close() on fund
+
+rejected: mallory creates fund([mallory], 100_000_000, 0, 0) holding 900_000_000 ada as lonely
+```
+
+```console
+$ vow check treasury.vow
+ours: proved for every `Fund` that passes its test
+careful: proved
+slow: proved
+
+$ vow play treasury.vow treasury.journey
+Fund 619 bytes
+line 2: fee 171837, 374 bytes, cpu 0, mem 0
+line 3: fee 206727, 855 bytes, cpu 22387185, mem 48977
+line 4: fee 204873, 855 bytes, cpu 10273286, mem 31982
+line 5: fee 195458, 630 bytes, cpu 12967440, mem 37022
+line 6: fee 206902, 859 bytes, cpu 22385228, mem 48977
+line 7: fee 188407, 511 bytes, cpu 4383111, mem 16299
+line 8: fee 194635, 642 bytes, cpu 6736615, mem 21408
+line 10: fee 169197, 314 bytes, cpu 0, mem 0
+total fee 1538036
+```
+
+`alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
+
+The last line is about a fund with one owner. `2 of owners` could never close it, so its test refuses it.
+
+If an `Owner` is a script, it approves by *running* in the same transaction, which a withdrawal of zero from
+its reward account makes it do. This is how a Vow contract asks another contract, written in any language,
+for permission.
+
+> **Inside the compiler.** The redeemer gives the position of each member in the list. The positions have to
+> increase. Otherwise one owner could give their position twice and be two people. A person who appears
+> twice *in the list* does count twice. The list is the owner's choice, and checking it would cost everybody
+> something.
+
+## People that a state remembers
+
+In an auction, each new bid pays back the one before:
+
+```vow
+# auction.vow
+protocol Auction
+
+state Lot(seller: Party, item: Asset, money: Asset, bidder: Party, until: Time)
+  holds item, money, staked by seller
+
+raise(n, who: Party) by anyone, before until
+  require n > lot.money
+  caller -> lot : n money
+  lot -> bidder : lot.money money
+  lot becomes lot(bidder: who)
+
+settle by anyone, after until
+  lot -> seller : lot.money money
+  lot -> bidder : rest
+
+promise refunded: raise -> bidder : lot.money money
+promise rising: only settle lowers lot.money
+```
+
+Mallory wants to win cheaply. She bids 1 ada and gives an address that doesn't exist. The next bidder has to
+pay her back, no ledger accepts an output to such an address, and so nobody can outbid her. Aiken's own type
+checks don't stop this, because they don't check that a hash has 28 bytes.
+
+```console
+$ vow check auction.vow
+refunded: proved for every `Lot` that passes its test
+rising: proved for every `Lot` that passes its test
+
+$ vow rules auction.vow | awk -v RS= '/Lot: raise/'
+Lot: raise
+  hints 
+  fact -now.until + lot.until >= 0
+  fact -1 + net:lot.money >= 0
+  fact a real value
+  fact paid:0:lot.money - lot.money >= 0
+  change lot.money: net:lot.money
+  becomes Lot
+  pays lot.money: paid:0:lot.money
+```
+
+`a real value` in the rule for `raise` is the answer: **a `Party` that an action stores must get something
+in the same transaction**, if only their change. The ledger accepted this output, so it will accept the next
+one.
+
+> **Decision: let the ledger check addresses.** The script could check the shape of the address itself. This
+> takes about 100 bytes of script, which every user would pay for in every transaction. Over the journey of
+> [`loans`](../../protocols/loans.vow), that was 80,000 lovelace against 29,000. The cost is odd when you
+> meet it: if you name someone who takes no part in the transaction, they get a small gift.
+
+An `Owner` may be a script that never gets paid, so for owners the script does check the shape.
+
+## Whose ada is it?
+
+`staked by` decides who delegates and votes with the ada of a state. It names a field, and if that field is
+an `Owner`, it isn't in the datum at all: the address of the UTxO holds it. So all positions of a person can
+be found by their stake credential.
+
+Without `staked by`, nobody decides. That is the default for pools, where the ada belongs to everyone.
+
+> **Decision: never give it to nobody in silence.** The staking part is compared in every new state, like
+> the rest of the address. If it were not, someone who continues your order could put their own credential
+> there, and vote with your ada.
+
+## Someone who stays hidden
+
+A `Stealth` is a person whom nobody can recognize:
+
+```vow
+# purse.vow
+protocol Hidden
+
+state Purse(owner: Stealth) holds ada
+
+spend by owner
+  purse -> caller : rest
+
+promise mine: owner can spend
+```
+
+```
+# purse.journey
+bob creates purse(alice) holding 100_000_000 ada as gift
+rejected: bob spend() on gift
+alice spend() on gift
+```
+
+```console
+$ vow check purse.vow
+mine: proved for every `Purse` that passes its test
+
+$ vow play purse.vow purse.journey
+Purse 145 bytes
+line 2: fee 171881, 375 bytes, cpu 0, mem 0
+line 3: fee 207391, 673 bytes, cpu 267293188, mem 16481
+line 4: fee 207398, 673 bytes, cpu 267309188, mem 16581
+total fee 586670
+```
+
+Alice publishes two points, `g` and `g^x`, where only she knows `x`. Bob picks a random `d` and stores
+`(g^d, g^xd)`. These are new points each time. Only Alice can spend them, and nobody else can link two of
+them. To spend, she proves that she knows `x` without telling it.
+
+Bob made this purse, and the second line of the journey shows that he can't spend it. He knows `d`, but not
+`x`, so his proof is wrong.
+
+It costs much more than a signature: compare the CPU with chapter 1. Nearly all of it is arithmetic on the
+curve.
+
+> **Decision: a type, not a function.** The first idea was a builtin `proves(...)` to call in a `require`.
+> As a type, a `Stealth` goes wherever one owner approves, so any protocol can have hidden owners. It can't
+> be in a group or in `staked by`. The proofs of promises did not change at all: they only know that someone
+> approved. This idea comes from [Seedelf](https://github.com/logical-mechanism/Seedelf-Wallet), and
+> [seedelf.vow](../../protocols/seedelf.vow) is the whole wallet.
+
+## Try it
+
+In `treasury.vow`, one owner can pay up to the limit each day. Is it true that they can never pay more than
+one limit in 24 hours?
+
+<details>
+<summary>Answer</summary>
+
+No. They can pay the limit just before `renew` is possible, then renew, and pay it again: two limits within
+seconds. It is worse after a quiet time. `after today` stops a date in the future, not an old one. After ten
+idle days they can renew ten times in a row, and pay a limit each time. No promise is broken, because none
+said this.
+
+To stop the second, bind `today` from both sides, as in chapter 4:
+
+```console
+$ sed 's/by anyone, after today/&, before today + 3_600_000/' treasury.vow > bound.vow; vow check bound.vow
+ours: proved for every `Fund` that passes its test
+careful: proved
+slow: proved
+```
+
+And why `after today` at all? Without it, someone could renew with a `today` a thousand years from now. Once
+that period's limit is spent, nobody could pay again, except by closing the fund.
+
+</details>
+
+Next: [Facts from outside](11-facts.md)

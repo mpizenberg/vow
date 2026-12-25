@@ -1,0 +1,200 @@
+# 1. A box that opens on a day
+
+Alice wants to give Bob 100 ada that he can't touch before his birthday. This is the whole contract:
+
+```vow
+# box.vow
+protocol Gift
+
+state Box(friend: Owner, day: Time) holds ada
+
+open by friend, after day
+  box -> caller : rest
+```
+
+Three of Vow's six concepts are already here.
+
+- A **state** is something that exists on chain: one UTxO, with typed fields and assets. `Box` has two
+  fields and holds ada.
+- An **action** is something that people may do. `open` can only be done by the friend, and only after the
+  day. An action refers to a state by its name in lower case, so `box` is the `Box` that is being opened.
+- A **flow** is a movement of value, written `from -> to : amount`. The caller is whoever submits the
+  transaction. `rest` means everything that is left, and giving it away ends the state.
+
+There is no validator, no redeemer type and no datum type. The source says what may happen, and the compiler
+works out what has to be checked.
+
+## A story to test it
+
+Tests in Vow are stories, called journeys. Each line is one transaction:
+
+```
+# box.journey
+alice creates box(bob, 5000) holding 100_000_000 ada as gift
+rejected at 4000 to 4100: bob open() on gift
+rejected at 5000 to 5100: carol open() on gift
+at 5000 to 5100: bob open() on gift
+```
+
+`as gift` names the new UTxO, so that later lines can use it. `at 4000 to 4100` is the validity interval of
+the transaction, in milliseconds. `rejected` says that this transaction must fail.
+
+```console
+$ vow play box.vow box.journey
+Box 144 bytes
+line 2: fee 169109, 312 bytes, cpu 0, mem 0
+line 3: fee 180929, 510 bytes, cpu 2475927, mem 13325
+line 4: fee 179588, 475 bytes, cpu 3079903, mem 16025
+line 5: fee 181299, 510 bytes, cpu 4404283, mem 17326
+total fee 710925
+```
+
+These are real transactions. The scripts are compiled to UPLC, the transactions are built and serialized,
+and the scripts run on them with the cost parameters of mainnet. So you see the size of the script, then the
+fee in lovelace, the size, the CPU and the memory of each transaction. If a line that should be rejected
+were accepted, or the other way around, it would say `UNEXPECTED`.
+
+The first transaction costs no CPU. **No script runs when someone locks assets at an address**, in Vow or
+anywhere else on Cardano. Keep this in mind, because it comes back in chapters 5 and 7.
+
+In a journey, whoever acts signs the transaction, and nobody else does. So the third line tests that Carol
+can't open Bob's box. But a story only tests what you thought of. The rest of this chapter shows two better
+ways.
+
+## What the script checks
+
+```console
+$ vow rules box.vow
+Box: open
+  hints 
+  fact approved
+  fact now.from - box.day >= 0
+```
+
+There is one way to spend a `Box`, called `open`. It requires two facts: the friend approved, and the start
+of the validity interval is not before the day. Nothing else needs a check. The ledger already balances the
+transaction, so if the box is an input and Bob signs, he decides where the ada goes.
+
+The redeemer is derived too. `vow build` gives the scripts with everything that a transaction builder needs.
+Here, the redeemer is a single number:
+
+```console
+$ vow build box.vow box.journey | grep redeemer
+        { "action": "open", "tag": null, "redeemer": ["signature, or withdrawal of the script that approves"] }
+```
+
+> **Inside the compiler.** The script never searches the transaction. The redeemer says *where* the
+> signature is, and the script checks that this position holds the right one. A wrong position only makes
+> the transaction fail. This is cheaper than a loop, and it matters for safety as well: scripts without
+> loops have a finite number of paths, so the compiler can compare each compiled script, completely, with
+> the list of conditions that it derived from the source. Whether that list means what you wrote is another
+> question. Chapter 13 has both.
+
+## A first promise
+
+Rules say what a script checks. A **promise** says what must be true because of it:
+
+```vow
+# box.vow, continued
+promise mine: friend can open
+```
+
+```console
+$ vow check box.vow
+mine: proved for every `Box` that passes its test
+```
+
+Try promises that are false. In the first command anyone can open the box. In the second, the window closes
+before it opens:
+
+```console
+$ sed 's/friend can open/anyone can open/' box.vow > wrong.vow; vow check wrong.vow
+mine: NOT PROVED for open also needs someone else's approval.
+
+$ sed 's/after day/after day, before day/' box.vow > wrong.vow; vow check wrong.vow
+mine: NOT PROVED for open, which is never possible.
+```
+
+`can` is a strong word. It means that this person needs nobody else's approval, no statement from outside,
+and that no check of the script can stop them once the action's own time window is open. If the action takes
+an amount, it is true for every amount that can exist. This is how you find funds that are locked forever.
+*Being stuck is as bad as being robbed* is one of the design principles of Vow.
+
+The correct promise is proved "for every `Box` that passes its test". Chapter 7 explains what this test is.
+
+## The idea behind the language
+
+Two boxes can be opened in one transaction:
+
+```
+# two.journey
+alice creates box(bob, 5000) holding 100_000_000 ada as first
+alice creates box(bob, 5000) holding 50_000_000 ada as second
+at 5000 to 5100: bob open() on first, bob open() on second
+```
+
+```console
+$ vow play box.vow two.journey
+Box 144 bytes
+line 2: fee 169109, 312 bytes, cpu 0, mem 0
+line 3: fee 169109, 312 bytes, cpu 0, mem 0
+line 4: fee 184772, 559 bytes, cpu 8808566, mem 34652
+total fee 522990
+```
+
+It is tempting to read the last line as "Bob opens the first one, then the second one". That is not what
+happens on Cardano. Both scripts judge the same finished transaction, and there is no first or second.
+
+> **Decision: a transaction is an equation, not a program.** In most contract languages, calls happen in
+> order and each sees the effects of the one before. Imported to Cardano, this hides what really happens.
+> Vow has no "then". `box.ada` is the amount before the transaction, `final box.ada` is the amount after it,
+> and `total` sums over it. There is no other moment. In return, there is no order to exploit, and proofs
+> compare two states instead of following steps. The [design
+> document](../../vow-a-language-for-cardano-protocols.md) says what would prove this choice wrong: common
+> protocols that really need steps. None of the 25 in this repository did.
+
+## Try it
+
+Bob should be able to open the box early if Alice agrees. Add a field for Alice and an action `early`. `by
+a, b` means that both have to approve.
+
+<details>
+<summary>Answer</summary>
+
+```vow
+# early.vow
+protocol Gift
+
+state Box(giver: Owner, friend: Owner, day: Time) holds ada
+
+open by friend, after day
+  box -> caller : rest
+
+early by giver, friend
+  box -> caller : rest
+
+promise mine: friend can open
+```
+
+```console
+$ vow check early.vow
+mine: proved for every `Box` that passes its test
+
+$ vow rules early.vow
+Box: open
+  hints 
+  fact approved
+  fact now.from - box.day >= 0
+
+Box: early
+  hints 
+  fact approved
+  fact approved
+```
+
+If you try `promise soon: friend can early`, it is not proved, because it also needs someone else's
+approval.
+
+</details>
+
+Next: [Paying someone](02-paying.md)

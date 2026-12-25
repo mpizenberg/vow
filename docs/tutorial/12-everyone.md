@@ -1,0 +1,128 @@
+# 12. Lists and totals
+
+This chapter has the last two features. One pays everybody in a list. The other makes a promise about all
+states of a kind at once.
+
+## Paying everyone
+
+A sale on an NFT market pays the seller, and royalties to any number of artists:
+
+```vow
+# royalty.vow
+protocol Royalty
+
+type Cut(to: Party, share: Fraction)
+
+state Listing(seller: Party, price: Money, cuts: List<Cut>) staked by seller
+
+buy by anyone
+  caller -> seller : price
+  caller -> c.to : price * c.share, each c in cuts, rounding for c
+  listing -> caller : rest
+
+cancel by seller
+  listing -> seller : rest
+
+promise paid: buy -> seller : price
+promise royal: buy -> c.to : price * c.share, each c in cuts
+```
+
+```
+# royalty.journey
+alice creates listing(alice, 101 Usd, [Cut(artist, 1/20), Cut(studio, 1/40)]) holding 1 Monet as monet
+bob buy() on monet
+alice creates listing(alice, 101 Usd, []) holding 1 Degas as degas
+bob buy() on degas
+```
+
+```console
+$ vow check royalty.vow
+paid: proved
+royal: proved for every `Listing` that passes its test
+
+$ vow play royalty.vow royalty.journey
+Listing 338 bytes
+line 2: fee 183145, 631 bytes, cpu 0, mem 0
+line 3: fee 205527, 942 bytes, cpu 19618072, mem 38360
+line 4: fee 175621, 460 bytes, cpu 0, mem 0
+line 5: fee 191484, 665 bytes, cpu 8194220, mem 20488
+  NEVER USED: Listing cancel
+total fee 755777
+```
+
+`each c in cuts` turns one flow into many, each with an output of its own. The promise has the same form.
+
+One warning. The payment to the seller carries the reference of chapter 2, but the outputs of `each` that
+come after it have no datum. If someone in the list is a script that needs one, their money is locked.
+
+It looks like a loop, but it is less. What each person gets can only depend on the state and on their own
+element. It can't depend on a number that the buyer chooses, or on the other elements:
+
+```console
+$ sed 's/^buy by anyone/buy(tip) by anyone/; s/price \* c.share, each c in cuts, rounding for c/tip ada, each c in cuts/' royalty.vow > wrong.vow; vow check wrong.vow | head -1
+wrong.vow:10:3: What each person gets can only depend on the state and on them.
+```
+
+> **Decision: a condition on each element, not a loop.** A general loop would let you write a fee on the
+> *sum* of all cuts. But a proof about a sum needs induction, and the prover has none. With `each`, a proof
+> about one element is a proof about all. What you can't write is real: JPG Store's contracts take their fee
+> from the sum, and Vow's [marketplace](../../protocols/marketplace.vow) can't. A seller could name
+> themselves in the list to pay a lower fee.
+
+> **Inside the compiler.** This is the only loop in a Vow script, apart from one over minted tokens. It goes
+> through two lists together: the cuts and the outputs. The comparison of the script with its source runs
+> the body once, on an unknown element, and so covers lists of any length.
+
+## Tokens that can't escape
+
+Take `coin.vow` from chapter 11 again. Its second promise was:
+
+    promise inside: never lowers total holding.token
+
+In chapter 9, `total` was about states that belong to a pool, which keeps count. No state keeps count of all
+holdings. Here it means something else: in every transaction, what leaves one holding goes to another. So no
+token ever gets to a normal wallet, where the rules don't apply.
+
+Give people a way out, and it breaks:
+
+```console
+$ sed 's/^promise mine/leave(n) by owner\n  holding -> caller : n token\n\n&/' coin.vow > wrong.vow; vow check wrong.vow
+mine: NOT PROVED for leave, for example with holding.token going from 50000 to 24999, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+inside: NOT PROVED for leave, for example with holding.token going from 50000 to 24999, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+```
+
+`mine` also fails, since there is a new way to lower a holding. If the issuer has to approve each
+withdrawal, you would write `only leave lowers total holding.token`. Then readers know that there is exactly
+one door.
+
+This promise needs care in the scripts. Two transfers in one transaction must not count the same new
+holding. And there is a subtler problem.
+
+> **Inside the compiler.** An earlier version could be robbed like this. Mallory makes a holding by hand,
+> with exactly the datum that a transfer would write into a new one. Then she uses it in the same
+> transaction as a transfer. It stays at the same address, so its *continuation* looks just like the new
+> holding. The transfer takes it for the recipient's, and the tokens go anywhere. The independent Aiken
+> version had the same bug. The fix is about positions: the continuation of input `i` is output `i`, so new
+> states have to come after all of these. This was found last, by writing one more protocol, after four
+> rounds of attacks. Assume that there is another one.
+
+## Try it
+
+Bob gets a hundred payments of this token. How many UTxOs does he have, and can he join them? Try to write
+the action.
+
+<details>
+<summary>Answer</summary>
+
+He has a hundred, each with its own ada, and he can't join them. An action is about *one* state of a kind.
+`holding` always means the one that is being spent, and there is no way to name a second one.
+
+> **Decision: one state of a kind.** Two would be possible. But each script would have to check that the
+> other one is joined with exactly this one, or a deposit could count twice. Promises would have to judge
+> both together, and every simple transfer would pay for the larger script. Taking one state for another
+> also caused several of the thefts above. If you want to use Vow for tokens that people hold in wallets,
+> this is the limit that you will meet first.
+
+</details>
+
+Next: [From source to script](13-compiler.md)
