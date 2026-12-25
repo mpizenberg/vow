@@ -17,4 +17,4 @@ cancel by seller
 promise floor: anyone can late
 promise recovered: seller can cancel
 promise reserve: buy -> seller : low asset
-promise sole: only buy, late, cancel lower lot.high
+promise sole: only buy, late, cancel lower lot.low

@@ -84,3 +84,4 @@ dutch	promise floor	steal by anyone, before start\n  lot -> caller : rest\n\npro
 crowdfunding	promise backed	steal by anyone, before until\n  campaign -> caller : rest\n\npromise backed	sole: NOT PROVED for steal
 escrow	promise protected	steal by arbiter, before until\n  deal -> caller : rest\n\npromise protected	sole: NOT PROVED for steal
 launchpad	promise fair	promise closed: close -> owner : sale.token token\npromise fair	closed: NOT PROVED for close, which `owner` approves, so the script does not check what `owner` gets
+dutch	promise floor	cheapen by anyone\n  lot becomes lot(low: 0)\n\npromise floor	sole: NOT PROVED for cheapen
