@@ -72,7 +72,7 @@ line 2: fee 177161, 495 bytes, cpu 0, mem 0  rejected by Order test
 line 3: fee 177161, 495 bytes, cpu 0, mem 0
 line 4: fee 205861, 935 bytes, cpu 21177607, mem 36881
   NEVER USED: Order cancel
-total fee 560183
+total fee 383022
 ```
 
 The first line is `rejected` by the test. On chain, nothing would stop it: Mallory's order would exist, and

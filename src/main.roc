@@ -204,7 +204,7 @@ build = |source, journey_text| {
 rules : Str -> Try(Str, Syntax.Error)
 rules = |source| {
     checked = Tighten.checked(Elab.protocol(Parser.parse(source)?)?)?
-    Ok(checked.spends.concat(checked.creates).map(show_rule)->Str.join_with("\n\n"))
+    Ok(checked.spends.concat(checked.creates).map(|r| show_rule(checked.protocol, r))->Str.join_with("\n\n"))
 }
 
 # Everything a transaction builder needs, and what is known about the protocol.
@@ -293,11 +293,12 @@ hint_meaning = |hint| match hint.split_on(":") {
     _ => "value of `${hint}`"
 }
 
-show_rule : Rule.Rule -> Str
-show_rule = |r| {
+show_rule : Model.Protocol, Rule.Rule -> Str
+show_rule = |protocol, r| {
+    names = protocol.names.concat(protocol.deals.keep_if(|d| r.actions.contains(d.action)).join_map(|d| d.names))
     line = |l| "${l.asset.key}: ${l.amount.to_str()}"
     ["${r.kind}: ${r.name}", if r.hints.is_empty() { "  no hints" } else { "  hints ${r.hints->Str.join_with(", ")}" }]
-        .concat(r.facts.map(|f| "  fact ${Model.Fact.to_str(f)}"))
+        .concat(r.facts.map(|f| "  fact ${Model.Fact.to_str(f, names)}"))
         .concat(r.changes.map(|c| "  change ${line(c)}"))
         .concat(match r.next {
             Turns(c) => ["  becomes ${c.kind}"].concat(c.slots.join_map(|s| match s {
@@ -343,7 +344,7 @@ report = |scripts, done| {
         }))).map(|(c, _)| "  NEVER USED: ${s.kind.name} ${c.rule.name}")
         never(s.spends, Bool.False).concat(never(s.mints, Bool.True))
     })
-    [sizes].concat(lines).concat(unused).append("total fee ${done.fold(0, |n, p| n + p.fee).to_str()}")->Str.join_with("\n")
+    [sizes].concat(lines).concat(unused).append("total fee ${done.fold(0, |n, p| n + paid_fee(p)).to_str()}")->Str.join_with("\n")
 }
 
 # Each transaction, followed by its altered versions.
@@ -403,6 +404,10 @@ linked = |s, declared, others| {
     { ..s, code, hash: Uplc.script_hash(code) }
 }
 
+# Nobody pays for a transaction that is meant to be refused.
+paid_fee : Play.Played -> U64
+paid_fee = |p| if p.rejected { 0 } else { p.fee }
+
 Cost : { line : U64, ok : Bool, fee : U64, cpu : U64, mem : U64 }
 
 # What each transaction of a journey costs, and the size of all scripts.
@@ -411,12 +416,11 @@ Costs : { steps : List(Cost), bytes : U64 }
 costs : List(Lower.Script), List(Play.Played) -> Costs
 costs = |scripts, done| {
     steps: done.map(|p| {
-        # Nobody pays for a transaction that is meant to be refused.
         paid = if p.rejected { [] } else { p.runs }
         {
             line: p.at.line,
             ok: Play.accepted(p) == !p.rejected,
-            fee: if p.rejected { 0 } else { p.fee },
+            fee: paid_fee(p),
             cpu: paid.fold(0, |n, r| n + r.outcome.cost.cpu),
             mem: paid.fold(0, |n, r| n + r.outcome.cost.mem),
         }

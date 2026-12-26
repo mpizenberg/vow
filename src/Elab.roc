@@ -73,7 +73,10 @@ Elab :: [].{
                 Err(_) => {}
             }
         }
-        Ok({ name: source.name, params: source.params, param_reads: params.reads, param_facts: params.facts, kinds, deals })
+        fields = source.states.map_try(|s| state_fields(source, s).map_ok(|d| data_in("${Model.variable(s.name)}.", d.names)))?
+        claims = source.claims.join_map(|c| data_in("", [(c.name, Model.Val.AssetOf(claim_asset(c.name, c.of)))]))
+        names = data_in("", params.names).concat(fields.join()).concat(claims)
+        Ok({ name: source.name, params: source.params, param_reads: params.reads, param_facts: params.facts, names, kinds, deals })
     }
 
     ## The staking part of an address, for the credential of an owner.
@@ -456,6 +459,22 @@ units = |path, values| values.join_map(|(field, v)| {
         Money(asset, _) => [{ name: "${name}.amount", asset }]
         Price(asset, _) => [{ name: "${name}.num", asset }, { name: "${name}.den", asset }]
         Group(fields) => units(name, fields)
+        _ => []
+    }
+})
+
+# Where the data in some values is, by what the source calls it.
+data_in : Str, List((Str, Model.Val)) -> List(Model.Read)
+data_in = |prefix, values| values.join_map(|(field, v)| {
+    path = "${prefix}${field}"
+    match v {
+        # Its credential is what approves.
+        Party(e) => [{ name: path, expr: e }, { name: path, expr: Expr.field(e, 0) }]
+        Owner(e) => [{ name: path, expr: e }, { name: "${path}.hash", expr: Expr.field(e, 0) }]
+        Key(e) | Raw(e) | Items(e, _) => [{ name: path, expr: e }]
+        Stealth(g, u) => [{ name: "${path}.g", expr: g }, { name: "${path}.u", expr: u }]
+        AssetOf(a) | Money(a, _) | Price(a, _) => [{ name: "${a.key}.policy", expr: Expr.from_bytes(a.policy) }, { name: "${a.key}.name", expr: Expr.from_bytes(a.name) }]
+        Group(fields) => data_in("${path}.", fields)
         _ => []
     }
 })
@@ -883,6 +902,7 @@ deal = |base, kinds, a| {
         given: facts.map(|f| { name: f.name, type: f.type, holder: f.holder }),
         facts: genuine(own).concat(genuine(beside)).concat(approvals.map(|p| Model.Fact.Approved(p))).concat(before).concat(after).concat(given.join_map(|g| g.facts)).concat(facts.join_map(|f| f.facts)),
         window: before.concat(after),
+        names: data_in(param_name(""), given.map(|g| (g.name, g.val))).concat(data_in("", facts.map(|f| (f.name, f.val)).concat(chosen.map(|c| (c.name, c.val))))),
         moves: [],
         payments: [],
         next: Stay,

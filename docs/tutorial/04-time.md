@@ -40,7 +40,7 @@ promise paced: only draw lowers job.money
 $ vow rules salary.vow
 Job: draw
   no hints
-  fact approved
+  fact approved by job.worker
   fact net:job.money + job.rate * now.from - job.rate * job.start - job.drawn >= 0
   fact -1 - net:job.money >= 0
   change job.money: net:job.money
@@ -69,7 +69,7 @@ line 2: fee 179229, 542 bytes, cpu 0, mem 0
 line 3: fee 204122, 870 bytes, cpu 21063224, mem 45269
 line 4: fee 202374, 870 bytes, cpu 9439461, mem 29496  rejected by Job script
 line 5: fee 204122, 870 bytes, cpu 21067138, mem 45269
-total fee 789847
+total fee 587473
 ```
 
 ## Time as a burden
@@ -112,7 +112,7 @@ Lot: buy
 
 Lot: cancel
   no hints
-  fact approved
+  fact approved by lot.seller
 ```
 
 The second fact checks that the price at the **start** of the interval is nonnegative. Once even
@@ -207,7 +207,7 @@ line 2: fee 175665, 461 bytes, cpu 0, mem 0
 line 3: fee 204737, 883 bytes, cpu 21257430, mem 46283
 line 4: fee 195347, 713 bytes, cpu 7930202, mem 29832  rejected by Rented script
   NEVER USED: Shelf expire
-total fee 575749
+total fee 380402
 ```
 
 The `before start` condition prevents backdating. It still lets Mallory book the violin for the

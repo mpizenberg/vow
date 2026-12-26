@@ -111,7 +111,7 @@ line 5: fee 218982, 1043 bytes, cpu 10541062, mem 35841  rejected by Written scr
 line 6: fee 203093, 644 bytes, cpu 17248494, mem 56360
   NEVER USED: Written last exercise
   NEVER USED: Listed cancel
-total fee 1062245
+total fee 843263
 ```
 
 Each promise belongs to someone. `covered` is for the holder. `back`, `paid` and `sole` are for the writer.
@@ -144,11 +144,11 @@ $ vow rules option.vow | awk -v RS= '/Written: buy/'
 Written: buy
   no hints
   fact written.until - now.until >= 0
-  fact a real value
-  fact a real value
-  fact a real value
-  fact a real value
-  fact a real value
+  fact written.writer is an address
+  fact written.give.policy is at most 64 bytes
+  fact written.give.name is at most 64 bytes
+  fact written.strike.asset.policy is at most 64 bytes
+  fact written.strike.asset.name is at most 64 bytes
   fact written.give is not Exercise
   fact -1 + written.strike.den >= 0
   fact written.give - Exercise.supply == 0
@@ -161,7 +161,7 @@ Written: buy
 > proof. The same prover serves twice: for your promises, and to make scripts smaller. Checks that are easy
 > to forget by hand are there from the start, and leave only with a proof.
 
-The facts called "a real value" check that hashes and names have a possible length. "written.give is not
+The facts with "at most 64 bytes" check that hashes and names have a possible length. "written.give is not
 Exercise" matters more than it looks. If the writer could lock *claims of the option itself*, one balance
 would have two names, and every rule about the two would count it twice.
 

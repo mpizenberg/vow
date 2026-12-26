@@ -45,8 +45,9 @@ state can't be added up, so it is used once and with no other. `vow rules` shows
 
 `state Loan(borrower: Owner, debt: Int) of Pool holds pledge, staked by borrower, where debt >= 0`
 
-A state has fields and holds assets. Actions only move assets that it `holds`. The parts after the
-fields are optional:
+A state has fields and holds assets. Actions only move assets that it `holds`. Whoever creates it can put others in it,
+which nothing checks: actions that keep the state leave them as they are, and `rest` includes them. The parts
+after the fields are optional:
 
 - `of Pool`: only actions on this `Pool`, which needs a claim, create and end the state. An action that
   uses both must end it.
@@ -115,7 +116,8 @@ The lines below an action are flows, changes and requirements:
 
 `from -> to : amount`
 
-Value moves between the caller, a state and a named person. One end is the caller or a state. The
+Value moves between the caller, a state and a named person. The caller is everything else in the transaction,
+whoever it belongs to: only `by` says who must approve. One end is the caller or a state. The
 amount is `n asset`, a `Money` such as `t.premium`, or `rest` to end a state and give its remainder to one person.
 `new pool(...)` creates a state, and later flows of the same action reach it as `pool`. An action on a state
 can create one state without claims beside it, of any kind: `coin -> new holding(to, Unit) : n Unit`.
@@ -230,7 +232,8 @@ carol repay() on pool with loan given Quote(300, 50_000)
 
 Only those who act sign: `rejected: bob cancel() on order` tests that it isn't Bob's. Several people can act
 together, as in `alice and bob control() on account`. The first of them gives and gets what moves. The local model checks scripts,
-wallet tests and output values, including minimum ada. It estimates fees even for rejected attempts.
+wallet tests and output values, including minimum ada. It estimates fees even for rejected attempts, and leaves them out
+of the total.
 It supplies wallet funds for each transaction and does not simulate a complete ledger history.
 A name given for a `Stealth` stands for new points each time. Whoever acts proves that they know the secret,
 which nobody else can do for them.

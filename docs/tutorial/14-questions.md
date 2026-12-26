@@ -153,7 +153,7 @@ line 7: fee 203410, 681 bytes, cpu 13591752, mem 50945  UNEXPECTED: rejected by 
   NEVER USED: Campaign withdraw
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
-total fee 843997
+total fee 638992
 ```
 
 Restore the inclusive threshold. Keep the promises and the journey identical.
@@ -175,7 +175,7 @@ line 6: fee 205005, 745 bytes, cpu 9592883, mem 34783  rejected by Campaign scri
 line 7: fee 204692, 681 bytes, cpu 21512865, mem 63267
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
-total fee 845279
+total fee 640274
 ```
 
 The two unused rules suggest your next test. Take one lovelace off Carol's pledge. Bob can then
@@ -199,7 +199,7 @@ line 6: fee 203410, 681 bytes, cpu 13588342, mem 50945  rejected by Campaign scr
 line 7: fee 206580, 745 bytes, cpu 20012955, mem 49056
 line 8: fee 207520, 771 bytes, cpu 14578609, mem 52303
   NEVER USED: Campaign withdraw
-total fee 1053092
+total fee 849682
 ```
 
 The reviewer's two claims were true. `exclusive` ruled out **both** exits at once. Only the two

@@ -744,7 +744,7 @@ opening = |kind, d| {
 # A condition on time holds throughout an interval when it does at the ends that matter.
 expect {
     now = Poly.named("now")
-    deal = { action: "a", at: { line: 1, col: 1 }, alone: Bool.False, state: Err(Creates), inputs: [], params: [], choices: [], given: [], facts: [], window: [], moves: [], payments: [], next: Stay, creates: [], side: Err(NoSide), reads: [] }
+    deal = { action: "a", at: { line: 1, col: 1 }, alone: Bool.False, state: Err(Creates), inputs: [], params: [], choices: [], given: [], facts: [], window: [], names: [], moves: [], payments: [], next: Stay, creates: [], side: Err(NoSide), reads: [] }
     ends = |p| Rule.throughout(deal, [Model.Fact.AtLeastZero(p)]).map_ok(|fs| fs.join_map(numbers_of).keep_if(|v| v.starts_with("now"))) ?? []
     unclear = Poly.minus(Poly.named("a"), Poly.named("b"))
     ends(now) == ["now.from"]

@@ -61,7 +61,7 @@ Order: take
 
 Order: cancel
   no hints
-  fact approved
+  fact approved by order.maker
 ```
 
 `net:order.give` is the net change of the Gold in the state. It is negative, because Gold leaves. `paid:0:…`

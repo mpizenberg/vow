@@ -176,7 +176,7 @@ line 12: fee 224803, 878 bytes, cpu 35345479, mem 98972  rejected by Pool script
 line 13: fee 224823, 878 bytes, cpu 35393479, mem 99272
 line 14: fee 214580, 746 bytes, cpu 19003525, mem 42882
 line 15: fee 209964, 644 bytes, cpu 13226592, mem 47887
-total fee 2214638
+total fee 1765642
 ```
 
 `with loan` names the second state that an action uses.

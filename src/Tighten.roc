@@ -142,7 +142,7 @@ spending = |protocol, kind| {
             # No transaction shows all states, so no script can check their sum.
             Ok(f) => {
                 at = protocol.deals.find_first(|d| r.actions.contains(d.action)).map_ok(|d| d.at) ?? { line: 1, col: 1 }
-                Err({ at, message: "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f)}." })
+                Err({ at, message: "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f, protocol.names)}." })
             }
             Err(_) => Ok(lean(protocol, kind, { ..r, facts: r.facts.concat(missing) }))
         }

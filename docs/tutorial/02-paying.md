@@ -119,7 +119,7 @@ Sale: buy
 
 Sale: cancel / reprice
   no hints
-  fact approved
+  fact approved by sale.seller
 ```
 
 `cancel` and `reprice` share one rule, and all it checks is Alice's approval. The compiler noticed that with
@@ -145,7 +145,9 @@ paid: proved
 mine: proved for every `Sale` that passes its test
 ```
 
-This looks complete, and it isn't. Suppose that someone adds a way for a buyer to haggle:
+The shop is safe. But promises are also there for its next version, which will be another contract with
+another hash, and whose author may only run `vow check` again. Would these two promises catch a mistake
+there? Suppose that the author adds a way for a buyer to haggle, and we also try a third promise, `sole`:
 
 ```vow
 # haggle.vow
@@ -173,10 +175,10 @@ sole: NOT PROVED for haggle, which can change the asset that `sale.price.amount`
 Anyone can set the price to nothing and then buy. The compiler found a way that is easier to miss: a `Money`
 is an amount *of an asset*, so the new price can be 3 units of a token that Mallory made this morning.
 
-`paid` is still true: every `buy` pays the price. It just
-says nothing about the other actions. `sole` does, and it fails with an example. So **a payment promise
-needs a companion that says that no other action gets around it.** For the original shop, Alice also
-authorizes `cancel` and `reprice`. Put those exceptions in writing.
+`paid` is still true: every `buy` pays the price. It just says nothing about the other actions, so on its own
+it would have let this version through. `sole` stops it, with an example. So **a payment promise needs a
+companion that says that no other action gets around it.** Our shop deserves one too. There, `cancel` and
+`reprice` may also lower the price, because Alice approves them. Put those exceptions in writing.
 
 ```vow
 # shop.vow, continued

@@ -53,7 +53,7 @@ line 6: fee 193498, 675 bytes, cpu 5932865, mem 25888  rejected by Sale script
 line 7: fee 193966, 675 bytes, cpu 7244999, mem 32352  rejected by Sale script
 line 8: fee 194945, 675 bytes, cpu 13344540, mem 41713
   NEVER USED: Sale cancel
-total fee 950373
+total fee 369026
 ```
 
 What unit is the price in? A flow in `ada` counts lovelace, so this feed quotes **lovelace per
@@ -201,7 +201,7 @@ line 7: fee 202764, 694 bytes, cpu 14666051, mem 35765
 line 8: fee 190397, 575 bytes, cpu 6371569, mem 21850  rejected by Holding script
 line 9: fee 211219, 963 bytes, cpu 26276931, mem 61970
 line 10: fee 187820, 509 bytes, cpu 7959771, mem 25547
-total fee 1838958
+total fee 1437468
 ```
 
 Follow the ada as well as the tokens. Bob has 700 units left after his first transfer. Closing

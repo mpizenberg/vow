@@ -15,15 +15,20 @@ open by friend, after day
 Three of Vow's six concepts are already here.
 
 - A **state** is something that exists on chain: one UTxO, with typed fields and assets. `Box` has two
-  fields and holds ada.
+  fields, and `holds ada` says that its ada is what the rules count. It doesn't say that nothing else is in
+  the box.
 - An **action** is something that people may do. `open` can only be done by the friend, and only after the
   day. An action refers to a state by its name in lower case, so `box` is the `Box` that is being opened.
-- A **flow** is a movement of value, written `from -> to : amount`. Think of `caller` as the
-  wallet side of the transaction. `rest` gives it everything left and ends the state.
+- A **flow** is a movement of value, written `from -> to : amount`. `rest` is everything left, and ends the
+  state.
 
-You write no validator, redeemer type or datum encoding. The compiler derives them. In particular,
-`by friend` checks approval. It doesn't require an output to Bob. There is no single sender address
-on Cardano. Bob can sign a transaction that sends all the ada straight to a bike shop.
+`caller` is not a role, and not a person that the script knows. It is all of the transaction that is neither
+a state nor someone named: whoever supplies the other inputs and takes the other outputs. Only `by` gives
+permission. `by friend` asks for Bob's approval, and `-> caller` asks for nothing, so Bob can sign a
+transaction that sends all the ada straight to a bike shop. With `by anyone`, the caller is whoever builds the
+transaction.
+
+You write no validator, redeemer type or datum encoding. The compiler derives them.
 
 ## A story to test it
 
@@ -48,7 +53,7 @@ line 2: fee 169109, 312 bytes, cpu 0, mem 0
 line 3: fee 180929, 510 bytes, cpu 2475927, mem 13325  rejected by Box script
 line 4: fee 179588, 475 bytes, cpu 3079903, mem 16025  rejected by Box script
 line 5: fee 181299, 510 bytes, cpu 4404283, mem 17326
-total fee 710925
+total fee 350408
 ```
 
 Read the line numbers against the file, including its comment. Line 3 has Bob's approval but starts
@@ -57,11 +62,14 @@ those outcomes changed you would see `UNEXPECTED`.
 
 `vow play` compiles and runs the actual UPLC in a local model. It builds script contexts with simulated
 wallets and estimates fees using the repository's mainnet cost parameters. The first size is the script's.
-Each attempt then shows lovelace, transaction bytes, CPU and memory. Even rejected attempts count in this
-total. Nothing is submitted, and the model doesn't check wallet balances across transactions.
+Each attempt then shows lovelace, transaction bytes, CPU and memory. The total leaves out rejected attempts,
+because a wallet that evaluates the script doesn't submit them. Nothing is submitted here, and the model
+doesn't check wallet balances across transactions.
 
 Why zero CPU on line 2? **Creating an output at a script address doesn't invoke its spending validator.**
-Alice could even put nonsense in the datum. In chapters 5 and 7 we'll see two ways to deal with that.
+Alice could even put nonsense in the datum. In chapters 5 and 7 we'll see two ways to deal with that. She
+could also put other tokens in the box, and nothing would tell. That is harmless: `rest` gives them to Bob
+with the ada, and an action that keeps a state must leave the assets it doesn't mention exactly as they are.
 
 ## What the script checks
 
@@ -69,7 +77,7 @@ Alice could even put nonsense in the datum. In chapters 5 and 7 we'll see two wa
 $ vow rules box.vow
 Box: open
   no hints
-  fact approved
+  fact approved by box.friend
   fact now.from - box.day >= 0
 ```
 
@@ -186,13 +194,13 @@ mine: proved for every `Box` that passes its test
 $ vow rules early.vow
 Box: open
   no hints
-  fact approved
+  fact approved by box.friend
   fact now.from - box.day >= 0
 
 Box: early
   no hints
-  fact approved
-  fact approved
+  fact approved by box.giver
+  fact approved by box.friend
 ```
 
 If you try `promise soon: friend can early`, it is not proved, because it also needs someone else's

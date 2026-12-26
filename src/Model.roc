@@ -1,14 +1,17 @@
 # What a protocol means, independent of its syntax and of how scripts check it.
 
+import Const
 import Expr
+import Hex
 import Poly
+import Prim
 import Ratio
 import Syntax
 
 Model :: [].{
     Asset : { key : Str, policy : Expr, name : Expr }
 
-    # Where the number called `name` can be read on chain.
+    # Where what the source calls `name` can be read on chain.
     Read : { name : Str, expr : Expr }
 
     Val := [
@@ -71,15 +74,27 @@ Model :: [].{
             _ => fact
         }
 
-        to_str : Model.Fact -> Str
-        to_str = |fact| match fact {
+        ## `names` says what the source calls the data in it.
+        to_str : Model.Fact, List(Model.Read) -> Str
+        to_str = |fact, names| match fact {
             AtLeastZero(p) => "${p.to_str()} >= 0"
             IsZero(p) => "${p.to_str()} == 0"
-            SameData(_, _) => "equal data"
-            Before(_, _) => "bytes in order"
-            Approved(_) => "approved"
-            Real(_, _) => "a real value"
-            Every({ paid, .. }) => if paid.is_ok() { "a payment to each" } else { "a list of real values" }
+            SameData(a, b) => "${called(names, a)} == ${called(names, b)}"
+            Before(a, b) => "${called(names, a)} < ${called(names, b)}"
+            Approved(a) => "approved by ${match a {
+                Signature(e) | Credential(e) => called(names, e)
+                Secret(_, u) => "whoever knows the secret of ${called(names, u)}"
+                OutOf(n, list, _) => "${n.to_str()} of ${called(names, list)}"
+            }}"
+            Real(e, shape) => "${called(names, e)} is ${match shape {
+                Address => "an address"
+                Credential => "a key or a script"
+                Hash => "a key"
+                Bytes => "at most 64 bytes"
+                Point => "a point of the curve"
+                AtLeast(n) => "a list of at least ${n.to_str()}"
+            }}"
+            Every({ list, paid, .. }) => if paid.is_ok() { "a payment to each of ${called(names, list)}" } else { "real values in ${called(names, list)}" }
             Different(a, b) => "${a.key} is not ${b.key}"
         }
     }
@@ -169,6 +184,8 @@ Model :: [].{
         facts : List(Model.Fact),
         # Those among them that say when the action is possible.
         window : List(Model.Fact),
+        # The data that only this action names.
+        names : List(Model.Read),
         moves : List(Model.Move),
         payments : List(Model.Payment),
         next : Model.Next,
@@ -215,6 +232,8 @@ Model :: [].{
         params : List(Syntax.Param),
         param_reads : List(Model.Read),
         param_facts : List(Model.Fact),
+        # The data in parameters and in the fields of states.
+        names : List(Model.Read),
         kinds : List(Model.Kind),
         deals : List(Model.Deal),
     }
@@ -249,4 +268,24 @@ Model :: [].{
     ## The whole supply of a claim. What its state does not hold is in circulation.
     whole_supply : I128
     whole_supply = 9223372036854775807
+}
+
+# How the source would write some data.
+called : List(Model.Read), Expr -> Str
+called = |names, e| match names.find_first(|n| n.expr == e) {
+    Ok(n) => n.name
+    Err(_) => match e {
+        Lit(CBytes(b)) | Lit(CData(B(b))) => if b.is_empty() { "empty" } else { "#${Hex.encode(b)}" }
+        # The credential of a key.
+        Call(f, [_, Call(_, [key, _])]) if f == Prim.constr_data => called(names, key)
+        Call(f, _) if f == Prim.mk_cons => "[${elements(e).map(|x| called(names, x))->Str.join_with(", ")}]"
+        Call(_, [x]) => called(names, x)
+        _ => "a computed value"
+    }
+}
+
+elements : Expr -> List(Expr)
+elements = |list| match list {
+    Call(f, [x, more]) if f == Prim.mk_cons => [x].concat(elements(more))
+    _ => []
 }

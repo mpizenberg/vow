@@ -69,7 +69,7 @@ line 6: fee 206902, 859 bytes, cpu 22385228, mem 48977
 line 7: fee 188407, 511 bytes, cpu 4383111, mem 16299  rejected by Fund script
 line 8: fee 194635, 642 bytes, cpu 6736615, mem 21408
 line 10: fee 169197, 314 bytes, cpu 0, mem 0  rejected by Fund test
-total fee 1538036
+total fee 975559
 ```
 
 `alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
@@ -144,7 +144,7 @@ Lot: raise
   no hints
   fact -now.until + lot.until >= 0
   fact -1 + net:lot.money >= 0
-  fact a real value
+  fact raise.who is an address
   fact paid:0:lot.money - lot.money >= 0
   change lot.money: net:lot.money
   becomes Lot
@@ -206,7 +206,7 @@ Purse 145 bytes
 line 2: fee 171881, 375 bytes, cpu 0, mem 0
 line 3: fee 207391, 673 bytes, cpu 267293188, mem 16481  rejected by Purse script
 line 4: fee 207398, 673 bytes, cpu 267309188, mem 16581
-total fee 586670
+total fee 379279
 ```
 
 Alice publishes two points, `g` and `g^x`, where only she knows `x`. Bob picks a random `d` and stores
