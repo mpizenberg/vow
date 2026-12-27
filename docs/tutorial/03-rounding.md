@@ -103,8 +103,15 @@ sole: proved
 
 Now let the rounding favor the buyer:
 
+```diff
+# wrong.vow, from market.vow
+ take(n) by anyone
+-  caller -> maker : n * price, rounding for maker
++  caller -> maker : n * price, rounding for caller
+```
+
 ```console
-$ sed 's/rounding for maker/rounding for caller/' market.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 paid: NOT PROVED for take, for example with order.give going from 2 to 0, order.price.den = 101, a payment of 10 order.price.asset, order.price.num = 507, a transaction valid from 24 to 50. `vow counterexample` gives a transaction that does it.
 sole: proved
 ```
@@ -186,11 +193,28 @@ any action that you add later.
 <details>
 <summary>Answers</summary>
 
-```console
-$ sed 's/price: Price)/price: Price, until: Time)/; s/take(n) by anyone/take(n) by anyone, before until/' market.vow > expiring.vow; vow rules expiring.vow | grep until
-  fact order.until - now.until >= 0
+```diff
+# expiring.vow, from market.vow
+-state Order(maker: Party, give: Asset, price: Price) holds give, staked by maker
++state Order(maker: Party, give: Asset, price: Price, until: Time) holds give, staked by maker
 
-$ sed 's/holds give, price.asset/holds give/' pile.vow > wrong.vow; vow check wrong.vow
+-take(n) by anyone
++take(n) by anyone, before until
+```
+
+```console
+$ vow rules expiring.vow | grep until
+  fact order.until - now.until >= 0
+```
+
+```diff
+# wrong.vow, from pile.vow
+-state Order(maker: Party, give: Asset, price: Price) holds give, price.asset, staked by maker
++state Order(maker: Party, give: Asset, price: Price) holds give, staked by maker
+```
+
+```console
+$ vow check wrong.vow
 wrong.vow:7:3: `order` doesn't say that it can hold this asset. Add it to the `holds` of `Order`.
 ```
 

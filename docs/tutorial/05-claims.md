@@ -101,9 +101,13 @@ three limits on the number of shares.
 
 You can see that the check is about the net effect if you add an action that only gives:
 
-```console
-$ (cat vault.vow; echo; echo "gift(n) by anyone"; echo "  caller -> pool : n asset") > gift.vow
+```diff
+# gift.vow, from vault.vow
++gift(n) by anyone
++  caller -> pool : n asset
+```
 
+```console
 $ vow rules gift.vow | head -8
 Pool: deposit + redeem + gift
   no hints
@@ -123,8 +127,16 @@ really accepts.
 
 One share per unit of Gold looks natural:
 
+```diff
+# wrong.vow, from vault.vow
+ deposit(n) by anyone
+   caller -> pool : n asset
+-  pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
++  pool -> caller : n Share
+```
+
 ```console
-$ sed 's|n \* Share.supply / pool.asset Share, rounding for pool|n Share|' vault.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 fair: NOT PROVED for deposit + redeem, for example with redeem.s = 0, Share.supply going from 1 to 4611686018427387903, pool.asset going from 50000 to 115294456303693911293950, a transaction valid from 49999 to 50000. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
@@ -140,8 +152,16 @@ large for a Cardano output. A replay checks UPLC, and a small example helps you 
 
 The second mistake is rounding the wrong way:
 
+```diff
+# wrong.vow, from vault.vow
+ redeem(s) by anyone
+   caller -> pool : s Share
+-  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
++  pool -> caller : s * pool.asset / Share.supply asset, rounding for caller
+```
+
 ```console
-$ sed 's|Share.supply asset, rounding for pool|Share.supply asset, rounding for caller|' vault.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 fair: NOT PROVED for deposit + redeem, for example with Share.supply going from 2305843009213693952 to 4611686018427387903, pool.asset going from 51 to 101, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2305843009213693952, redeem.s = 1152921504606846976, pool.asset = 1, a transaction valid from 0 to 1.
 ```
@@ -183,16 +203,33 @@ pool.
 
 Set a launch time on `open`. Which script can enforce it when there is no pool input yet?
 
+```diff
+# launch.vow, from vault.vow
+-open(n) by anyone
++open(n) by anyone, after 5000
+```
+
+```diff
+# launch.journey, from vault.journey
+-alice open(1_000_000) as vault
++at 5000 to 5100: alice open(1_000_000) as vault
+```
+
 ```console
-$ sed 's/open(n) by anyone/&, after 5000/' vault.vow > launch.vow
-
-$ sed 's/alice open/at 5000 to 5100: alice open/' vault.journey > launch.journey
-
 $ vow play launch.vow launch.journey | head -2
 Pool 691 bytes
 line 4: fee 203659, 776 bytes, cpu 15468825, mem 45980
+```
 
-$ sed 's/5000 to 5100/4900 to 5000/' launch.journey | head -4 > early.journey; vow play launch.vow early.journey | head -2
+```
+# early.journey
+given asset = Gold
+
+at 4900 to 5000: alice open(1_000_000) as vault
+```
+
+```console
+$ vow play launch.vow early.journey | head -2
 Pool 691 bytes
 line 4: fee 203078, 776 bytes, cpu 12466462, mem 39665  UNEXPECTED: rejected by Pool script
 ```
@@ -209,11 +246,18 @@ still expects success, so opening early produces `UNEXPECTED`. Now change the ex
 <details>
 <summary>Answers</summary>
 
+```diff
+# fee.vow, from vault.vow
+ redeem(s) by anyone
+   caller -> pool : s Share
+-  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
++  pool -> caller : s * pool.asset * 99 / (Share.supply * 100) asset, rounding for pool
+
+ promise exit: anyone can redeem(s)
++promise steady: only deposit, redeem move Share.supply
+```
+
 ```console
-$ sed 's|s \* pool.asset / Share.supply asset|s * pool.asset * 99 / (Share.supply * 100) asset|' vault.vow > fee.vow
-
-$ echo "promise steady: only deposit, redeem move Share.supply" >> fee.vow
-
 $ vow check fee.vow
 fair: proved
 exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2305843009213693952, redeem.s = 2305843009213693952, pool.asset = 102, a transaction valid from 24999 to 50000.
@@ -248,8 +292,16 @@ out: proved
 Share.supply` to it. And `steady` fails now, because `last` changes the supply too. It has done its job: it
 told you that the list of ways in and out has grown.
 
+```diff
+# exits.vow, from fee.vow
+-promise exit: anyone can redeem(s)
+-promise steady: only deposit, redeem move Share.supply
++promise exit: anyone can redeem(s) when s < Share.supply
++promise steady: only deposit, redeem, last move Share.supply
+```
+
 ```console
-$ sed 's/anyone can redeem(s)$/& when s < Share.supply/; s/redeem move/redeem, last move/' fee.vow > exits.vow; vow check exits.vow
+$ vow check exits.vow
 fair: proved
 exit: proved
 steady: proved

@@ -41,9 +41,13 @@ ten people trade, each needs the result of the trade before. That is a "then", a
 
 Instead, ask for *one price for the whole transaction*, such that the pool is right at the end:
 
-```console
-$ sed 's|^let price.*|let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)|' swap.vow > fair.vow
+```diff
+# fair.vow, from swap.vow
+-let price = pool.b / pool.a
++let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)
+```
 
+```console
 $ vow check fair.vow
 solvent: proved
 ```
@@ -152,8 +156,16 @@ and ask:
 $ vow check exchange.vow
 solvent: proved
 exit: proved
+```
 
-$ sed 's/remove(n) by anyone, alone/remove(n) by anyone/' exchange.vow > wrong.vow; vow check wrong.vow | grep solvent
+```diff
+# wrong.vow, from exchange.vow
+-remove(n) by anyone, alone
++remove(n) by anyone
+```
+
+```console
+$ vow check wrong.vow | grep solvent
 solvent: NOT PROVED for sellA + sellB + remove, for example with sellA.n = 0, sellB.n = 2, `sellA` moving 0, `sellB` moving 100, Lp.supply going from 2305843009213693952 to 576460752303423488, pool.b going from 1 to 3, pool.a going from 250 to 4, a transaction valid from 0 to 10. `vow counterexample` gives a transaction that does it.
 ```
 
@@ -169,8 +181,16 @@ You don't have to mark everything `alone`. The compiler knows which actions add 
 - An action that sets a field, pays someone, or creates or ends a state is used once, with no other.
 - If the effect of an action is not proportional to its amounts, the compiler asks you to mark it:
 
+```diff
+# wrong.vow, from fair.vow
+ sellA(n) by anyone
+   caller -> pool : n a
+-  pool -> caller : n * price b, rounding for pool
++  pool -> caller : n * n * price b, rounding for pool
+```
+
 ```console
-$ sed 's/n \* price b/n * n * price b/' fair.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 wrong.vow:14:1: The effect of `sellA` is not proportional to its amounts, so several uses would not add up. Mark it `alone`.
 ```
 
@@ -178,8 +198,14 @@ wrong.vow:14:1: The effect of `sellA` is not proportional to its amounts, so sev
 
 The first design of Vow promised that no trade lowers `pool.a * pool.b` per claim. Try it:
 
+```diff
+# wrong.vow, from exchange.vow
+-promise solvent: never lowers pool.a * pool.b / (Lp.supply * Lp.supply)
++promise solvent: never lowers pool.a * pool.b / Lp.supply
+```
+
 ```console
-$ sed 's|(Lp.supply \* Lp.supply)|Lp.supply|' exchange.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 solvent: NOT PROVED for remove, for example with pool.b going from 50001 to 1, Lp.supply going from 2305843009213693952 to 46115937865516, pool.a going from 2500100 to 100, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
@@ -204,22 +230,57 @@ Add a fee of 0.3% to `exchange.vow`: a parameter `fee: Fraction`, and `* (1 - fe
 <details>
 <summary>Answer</summary>
 
-```console
-$ sed 's/b: Asset)/b: Asset, fee: Fraction)/; s/n \* price b/n * price * (1 - fee) b/; s/n \/ price a/n \/ price * (1 - fee) a/' exchange.vow > fee.vow
+```diff
+# fee.vow, from exchange.vow
+-protocol Exchange(a: Asset, b: Asset)
++protocol Exchange(a: Asset, b: Asset, fee: Fraction)
 
+ sellA(n) by anyone
+   caller -> pool : n a
+-  pool -> caller : n * price b, rounding for pool
++  pool -> caller : n * price * (1 - fee) b, rounding for pool
+
+ sellB(n) by anyone
+   caller -> pool : n b
+-  pool -> caller : n / price a, rounding for pool
++  pool -> caller : n / price * (1 - fee) a, rounding for pool
+```
+
+```console
 $ vow check fee.vow
 solvent: proved
 exit: proved
+```
 
-$ sed 's/1 - fee/1 + fee/' fee.vow > wrong.vow; vow check wrong.vow
+```diff
+# wrong.vow, from fee.vow
+ sellA(n) by anyone
+   caller -> pool : n a
+-  pool -> caller : n * price * (1 - fee) b, rounding for pool
++  pool -> caller : n * price * (1 + fee) b, rounding for pool
+
+ sellB(n) by anyone
+   caller -> pool : n b
+-  pool -> caller : n / price * (1 - fee) a, rounding for pool
++  pool -> caller : n / price * (1 + fee) a, rounding for pool
+```
+
+```console
+$ vow check wrong.vow
 solvent: NOT PROVED for sellA + sellB, for example with fee.num = 100, sellB.n = 50000, fee.den = 101, Lp.supply = 2305843009213693952, pool.b going from 2 to 51, pool.a going from 51 to 1, sellA.n = 52, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 
 The proof covers every allowed fee. Set the actual 0.3% in the journey as 3/1000.
 
+```diff
+# fee.journey, from fair.journey
+ given b = Usd
++given fee = 3/1000
+```
+
 ```console
-$ (echo "given fee = 3/1000"; cat fair.journey) > fee.journey; vow play fee.vow fee.journey
+$ vow play fee.vow fee.journey
 Pool 995 bytes
 line 6: fee 209561, 810 bytes, cpu 15485749, mem 43293
 line 7: fee 229167, 1240 bytes, cpu 21413754, mem 47778

@@ -62,8 +62,17 @@ come after it have no datum. If someone in the list is a script that needs one, 
 It looks like a loop, but it is less. What each person gets can only depend on the state and on their own
 element. It can't depend on a number that the buyer chooses, or on the other elements:
 
+```diff
+# wrong.vow, from royalty.vow
+-buy by anyone
++buy(tip) by anyone
+   caller -> seller : price
+-  caller -> c.to : price * c.share, each c in cuts, rounding for c
++  caller -> c.to : tip ada, each c in cuts
+```
+
 ```console
-$ sed 's/^buy by anyone/buy(tip) by anyone/; s/price \* c.share, each c in cuts, rounding for c/tip ada, each c in cuts/' royalty.vow > wrong.vow; vow check wrong.vow | head -1
+$ vow check wrong.vow | head -1
 wrong.vow:10:3: What each person gets can only depend on the state and on them.
 ```
 
@@ -89,8 +98,14 @@ token ever gets to a normal wallet, where the rules don't apply.
 
 Remove just the guard on `close`. Which promise catches it?
 
+```diff
+# wrong.vow, from coin.vow
+ close by owner
+-  require holding.token == 0
+```
+
 ```console
-$ sed '/require holding.token == 0/d' coin.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 sole: NOT PROVED for close, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 ```
@@ -98,8 +113,14 @@ inside: NOT PROVED for close / transfer, for example with holding.token = 50001,
 Both promises catch this change. What if you decide that `close` belongs on the list of permitted
 actions and add it to `sole`?
 
+```diff
+# loose.vow, from wrong.vow
+-promise sole: only transfer lowers holding.token
++promise sole: only transfer, close lower holding.token
+```
+
 ```console
-$ sed 's/only transfer lowers/only transfer, close lower/' wrong.vow > loose.vow; vow check loose.vow
+$ vow check loose.vow
 sole: proved
 inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 ```

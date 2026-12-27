@@ -33,8 +33,8 @@ draw(n) by worker
 promise paced: only draw lowers job.money
 ```
 
-`require` adds a condition. `time since start` is the time that has passed since `start`. If the interval is
-1500 to 1600 and `start` is 1000, is that 500 or 600?
+`time since start` is the time that has passed since `start`. If the interval is 1500 to 1600 and `start` is
+1000, is that 500 or 600?
 
 ```console
 $ vow rules salary.vow
@@ -128,8 +128,15 @@ direction depends on other numbers, it checks both.
 This works because something that changes evenly has its worst moment at one of the two ends. If time is
 multiplied by itself, the worst moment could be in the middle, and the compiler says so:
 
+```diff
+# wrong.vow, from lot.vow
+ buy by anyone, after start
+-  caller -> seller : high - drop * time since start ada, rounding for seller
++  caller -> seller : high - drop * time since start * time since start ada, rounding for seller
+```
+
 ```console
-$ sed 's/drop \* time since start ada, r/drop * time since start * time since start ada, r/' lot.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 wrong.vow:6:1: `buy` multiplies the time by itself. A script only knows an interval, and can't tell what happens inside it.
 ```
 
@@ -217,9 +224,13 @@ The token never left the contract. `returned` says someone can put it back on th
 
 Decide how far ahead a customer may book. Give them one day, then try the same rental.
 
-```console
-$ sed 's/before start$/before start, after start - 86_400_000/' violin.vow > bounded.vow
+```diff
+# bounded.vow, from violin.vow
+-rent(start: Time) by anyone, before start
++rent(start: Time) by anyone, before start, after start - 86_400_000
+```
 
+```console
 $ head -3 violin.journey > attempt.journey; vow play bounded.vow attempt.journey
 Shelf 455 bytes, Rented 455 bytes
 line 2: fee 175709, 462 bytes, cpu 0, mem 0
@@ -287,8 +298,19 @@ Read `where` as a condition on every version of the job. See what each part buys
 
 Remove the funding and accounting conditions together and check `free` again.
 
+```diff
+# wrong.vow, from notice.vow
+ state Job(worker: Party, boss: Party, money: Asset, rate: Int, start: Time, drawn: Int, end: Time)
+-  holds money, staked by boss,
+-    where drawn <= rate * (end - start), job.money >= rate * (end - start) - drawn
++  holds money, staked by boss
+
+-draw(n) by worker, before end
++draw(n) by worker
+```
+
 ```console
-$ sed 's/, before end//; s/staked by boss,$/staked by boss/; /^    where/d' notice.vow > wrong.vow; vow check wrong.vow | grep free
+$ vow check wrong.vow | grep free
 free: NOT PROVED for dismiss, for example with job.end = 1, job.rate = 1, job.start = 1, job.drawn = 50001, a transaction valid from 2 to 3.
 ```
 

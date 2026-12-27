@@ -186,8 +186,16 @@ can't see the premium. Whoever makes a `Written` without paying a premium has to
 and is the writer or gives it to them, so nothing is stolen. But if `buy` paid someone *else*, that payment
 could be skipped. The compiler refuses it:
 
+```diff
+# wrong.vow, from option.vow
+-buy by anyone, before until
+-  caller -> writer : premium
++buy(friend: Party) by anyone, before until
++  caller -> friend : premium
+```
+
 ```console
-$ sed 's/^buy by anyone/buy(friend: Party) by anyone/; s/caller -> writer : premium/caller -> friend : premium/' option.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 wrong.vow:15:1: `buy` issues claims, but the script that issues them can't tell whether this payment was made. Only someone whom the old state names can be paid here.
 ```
 
@@ -262,8 +270,17 @@ By mistake, `buy` issues two claims for each unit of Gold. Which promises fail? 
 <details>
 <summary>Answer</summary>
 
+```diff
+# wrong.vow, from option.vow
+ buy by anyone, before until
+   caller -> writer : premium
+   listed becomes written(writer, give, strike, until)
+-  written -> caller : listed.give Exercise
++  written -> caller : 2 * listed.give Exercise
+```
+
 ```console
-$ sed 's/: listed.give Exercise/: 2 * listed.give Exercise/' option.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 covered: proved
 apart: proved
 back: proved
@@ -299,21 +316,35 @@ The `Listed` script accepts the payment and the output with 2,000 claims issued.
 policy reads 1,000 Gold backing them and refuses to mint. Both quantities are far below the supply
 limit. We can isolate the disagreement by writing a promise for this size of listing.
 
-```console
-$ echo "promise sold: anyone can buy when listed.give == 1000" > sold
+```vow
+# option.vow, continued
+promise sold: anyone can buy when listed.give == 1000
+```
 
-$ cat option.vow sold > good.vow; vow check good.vow | grep sold
+```vow
+# wrong.vow, continued
+promise sold: anyone can buy when listed.give == 1000
+```
+
+```console
+$ vow check option.vow | grep sold
 sold: proved for every `Listed` that passes its test
 
-$ cat wrong.vow sold > bad.vow; vow check bad.vow | grep sold
+$ vow check wrong.vow | grep sold
 sold: NOT PROVED for buy, for example with listed.strike.den = 4, listed.until = 101, listed.give = 1000, a transaction valid from 49 to 100.
 ```
 
 Now generalize. What is the largest listing the correct protocol can sell? The state must keep
 a majority of 2⁶³ − 1 claims, so at most 2⁶² − 1 can go to the buyer.
 
+```diff
+# capped.vow, from option.vow
+-promise sold: anyone can buy when listed.give == 1000
++promise sold: anyone can buy when listed.give <= 4_611_686_018_427_387_903
+```
+
 ```console
-$ sed 's/listed.give == 1000/listed.give <= 4_611_686_018_427_387_903/' good.vow > capped.vow; vow check capped.vow | grep sold
+$ vow check capped.vow | grep sold
 sold: proved for every `Listed` that passes its test
 ```
 

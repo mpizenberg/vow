@@ -150,8 +150,14 @@ transaction can lead to.
 
 Put the condition in the state, with `where`:
 
+```diff
+# sound.vow, from plain.vow
+-state Pool holds asset
++state Pool holds asset, where pool.asset >= Share.supply
+```
+
 ```console
-$ sed 's/^state Pool holds asset/state Pool holds asset, where pool.asset >= Share.supply/' plain.vow > sound.vow; vow check sound.vow
+$ vow check sound.vow
 backed: proved
 exit: proved
 ```
@@ -169,8 +175,8 @@ So there are two ways to say that something is always true, and the difference i
 
 ## Proved, and robbed
 
-Chapter 4 had a theft with two proved promises. Here is another one. Alice has an agent, as in
-chapter 2. This time the agent may only *raise* the price of her painting. What could go wrong?
+Chapter 4 had a theft with two proved promises. Here is another one. It is the agent of chapter 2
+with the same mistake, but this author stores the price in two fields, an asset and a number:
 
 ```vow
 # raise.vow
@@ -210,48 +216,16 @@ line 4: fee 192912, 666 bytes, cpu 7976287, mem 19256
 total fee 569781
 ```
 
-Everything is proved, every script accepts, and Mallory, the agent, has the painting for 50 Junk. The
-promise says that the number never falls, and it doesn't. That this number counts `money` is in your head,
-not in the source. **The compiler only knows what you tell it.** So tell it, with a type:
+Mallory gets the painting again, for 50 Junk, and this time `sole` is proved. It says that the number never
+falls, and it doesn't. That this number counts `money` is in your head, not in the source. **The compiler
+only knows what you tell it.** In chapter 2, the type told it: a `Money` is an amount *of an asset*, so
+`sole` failed. When a number counts something, use the type that says what.
 
-```vow
-# priced.vow
-protocol Shop
-
-state Sale(seller: Party, agent: Owner, price: Money) staked by seller
-
-buy by anyone
-  caller -> seller : price
-  sale -> caller : rest
-
-raise(to: Money) by agent
-  require to.amount >= price.amount
-  sale becomes sale(price: to)
-
-promise paid: buy -> seller : price
-promise sole: only buy lowers sale.price.amount
-```
-
-```console
-$ vow check priced.vow
-paid: proved
-sole: NOT PROVED for raise, which can make `sale.price.amount` count another asset, `raise.to.asset`. `vow counterexample` gives a transaction that does it.
-
-$ sed 's/^  require to.amount.*/&\n  require to.asset == price.asset/' priced.vow > fixed.vow; vow check fixed.vow
-paid: proved
-sole: proved
-```
-
-The mistake is the same, and now the promise fails. A `Money` is an amount *of an asset*.
-A promise comparing its amount before and after the transaction also checks that the asset stays
-the same. The second command adds the line that was missing. `vow check` reports a broken promise without
-changing the script. Only the new `require` stops the trade.
-
-> **Decision: amounts follow their asset.** Until this tutorial was written, both versions were proved. The
-> first idea was a new promise, `only reprice changes sale.price`. But then `sale.price.amount` would have
-> kept a meaning that nobody intends, and you would have had to know that. Now the promise that you would
-> write anyway means what you would expect. Looking for the cause also showed something worse. An action could
-> replace the asset that a *pool* holds, and `anyone can redeem(s)` was still proved. The
+> **Decision: amounts follow their asset.** Until this tutorial was written, the `sole` of chapter 2 was proved
+> too. The first idea was a new promise, `only reprice changes sale.price`. But then `sale.price.amount`
+> would have kept a meaning that nobody intends, and you would have had to know that. Now the promise that
+> you would write anyway means what you would expect. Looking for the cause also showed something worse. An
+> action could replace the asset that a *pool* holds, and `anyone can redeem(s)` was still proved. The
 > [decisions](../decisions.md#what-an-adversary-found) have the story.
 
 ## What is outside
@@ -278,8 +252,16 @@ covered by a promise? Which one would you write, and what does it cost Alice if 
 It isn't covered. `cancel` is missing too, so if nobody buys, Alice can't get her painting back. Add it,
 with the promise that finds this kind of problem:
 
+```diff
+# back.vow, from raise.vow
++cancel by seller
++  sale -> seller : rest
+
++promise recovered: seller can cancel
+```
+
 ```console
-$ (cat raise.vow; echo; echo "cancel by seller"; echo "  sale -> seller : rest"; echo; echo "promise recovered: seller can cancel") > back.vow; vow check back.vow
+$ vow check back.vow
 paid: proved
 sole: NOT PROVED for cancel, for example with sale.price = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 recovered: proved for every `Sale` that passes its test

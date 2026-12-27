@@ -95,8 +95,16 @@ most false goals fall to a small example in no time, while a long search for a p
 slow. This made checking up to five times faster. `vow check` takes less than a second on every protocol
 here.
 
+```diff
+# wrong.vow, from short.vow
+ redeem(s) by anyone
+   caller -> pool : s Share
+-  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
++  pool -> caller : s * pool.asset / Share.supply asset, rounding for caller
+```
+
 ```console
-$ sed 's/rounding for pool/rounding for caller/' short.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 fair: NOT PROVED for redeem, for example with Share.supply going from 2305843009213693951 to 1152921504606846975, pool.asset going from 1 to 0, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
@@ -180,9 +188,12 @@ If you want to audit something, read `Elab.roc`, `Rule.roc`, `Tighten.roc` and `
 
 ## What a wallet needs
 
-```console
-$ echo "given asset = Gold" > short.journey
+```
+# short.journey
+given asset = Gold
+```
 
+```console
 $ vow build short.vow short.journey | cut -c 1-150
 {
   "protocol": "Vault",

@@ -99,8 +99,16 @@ reprice(to: Money) by seller
 Fields that are not mentioned stay as they are, and so does everything that the state holds. Actions can
 take parameters, with a type. A natural mistake is to call this one `price`:
 
+```diff
+# wrong.vow, from shop.vow
+-reprice(to: Money) by seller
+-  sale becomes sale(price: to)
++reprice(price: Money) by seller
++  sale becomes sale(price: price)
+```
+
 ```console
-$ sed 's/reprice(to: Money)/reprice(price: Money)/; s/price: to/price: price/' shop.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 wrong.vow:14:9: `price` is already a field of `sale`. Choose another name.
 ```
 
@@ -150,9 +158,7 @@ another hash, and whose author may only run `vow check` again. Would these two p
 there?
 
 Suppose that sellers ask for help with their prices. In the next version, each sale names an agent who can
-adjust the price while the seller is away. The agent is an `Owner` and not a `Party`, because they approve
-and the contract never pays them. We also try a third promise, `sole`. It lists the actions that may lower
-the price: `buy`, which pays it, and the two that Alice approves.
+raise the price while the seller is away, but never lower it:
 
 ```vow
 # agent.vow
@@ -170,11 +176,59 @@ cancel by seller
 reprice(to: Money) by seller
   sale becomes sale(price: to)
 
-adjust(to: Money) by agent
+raise(to: Money) by agent
+  require to.amount >= price.amount
   sale becomes sale(price: to)
 
 promise paid: buy -> seller : price
 promise recovered: seller can cancel
+```
+
+The agent is an `Owner` and not a `Party`, because they approve and the contract never pays them. `require`
+adds a condition that the script checks: here, that the new amount is at least the old one.
+
+```console
+$ vow check agent.vow
+paid: proved
+recovered: proved for every `Sale` that passes its test
+```
+
+Both promises are proved, and the script refuses a lower amount. Still, Mallory, the agent of Alice, can get
+the painting for next to nothing. **Can you see how?** Look for it before you open the answer.
+
+<details>
+<summary>Answer</summary>
+
+A `Money` is an amount *of an asset*, and `raise` only looks at the amount. So Mallory makes a worthless
+token, Junk, and "raises" the price from 50 ada to the same number of Junk. Then she pays it.
+
+```
+# agent.journey
+alice creates sale(alice, mallory, 50_000_000 ada) holding 1 Monet as monet
+mallory raise(50_000_000 Junk) on monet
+mallory buy() on monet
+```
+
+```console
+$ vow play agent.vow agent.journey
+Sale 496 bytes
+line 2: fee 175841, 465 bytes, cpu 0, mem 0
+line 3: fee 200784, 781 bytes, cpu 17399842, mem 40616
+line 4: fee 194050, 669 bytes, cpu 8322869, mem 20660
+  NEVER USED: Sale cancel / reprice
+total fee 570675
+```
+
+Every script accepts.
+
+</details>
+
+The two promises are still true. Every `buy` pays the price, and Alice can cancel, if she is faster than the
+agent. They say nothing about the other actions. So add a third promise, `sole`, which lists the actions
+that may lower the price: `buy`, which pays it, and the two that Alice approves.
+
+```vow
+# agent.vow, continued
 promise sole: only buy, cancel, reprice lower sale.price.amount
 ```
 
@@ -182,17 +236,29 @@ promise sole: only buy, cancel, reprice lower sale.price.amount
 $ vow check agent.vow
 paid: proved
 recovered: proved for every `Sale` that passes its test
-sole: NOT PROVED for adjust, which can make `sale.price.amount` count another asset, `adjust.to.asset`. `vow counterexample` gives a transaction that does it.
+sole: NOT PROVED for raise, which can make `sale.price.amount` count another asset, `raise.to.asset`. `vow counterexample` gives a transaction that does it.
 ```
 
-Alice wanted help with a number. She gave away the painting: the agent can set the price to nothing, then
-buy. The compiler found a way that is easier to miss: a `Money` is an amount *of an asset*, so the new price
-can be a few units of a token that the agent made this morning.
+The compiler finds what the author missed. An amount of another asset can't be compared with the old one, so
+a promise about an amount also says that its asset stays the same. The missing line goes in the action:
 
-The first two promises are still true. Every `buy` pays the price, and Alice can cancel, if she is faster
-than the agent. They say nothing about the other actions, so on their own they would have let this version
-through. `sole` stops it, with an example. So **a payment promise needs a companion that says that no other
-action gets around it.** Our shop deserves one too:
+```diff
+# fixed.vow, from agent.vow
+ raise(to: Money) by agent
+   require to.amount >= price.amount
++  require to.asset == price.asset
+```
+
+```console
+$ vow check fixed.vow
+paid: proved
+recovered: proved for every `Sale` that passes its test
+sole: proved
+```
+
+A promise never changes a script. It is the new `require` that stops Mallory, and `sole` that tells you to
+write it. So **a payment promise needs a companion that says that no other action gets around it.** Our shop
+deserves one too:
 
 ```vow
 # shop.vow, continued

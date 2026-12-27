@@ -75,8 +75,13 @@ $ vow build dollars.vow dollars.journey | grep believes
 
 And a promise that someone *can* do something fails if a fact is needed, because an oracle can stop:
 
+```diff
+# wrong.vow, from dollars.vow
++promise sold: anyone can buy
+```
+
 ```console
-$ (cat dollars.vow; echo; echo "promise sold: anyone can buy") > wrong.vow; vow check wrong.vow | grep sold
+$ vow check wrong.vow | grep sold
 sold: NOT PROVED for buy also needs a statement from outside.
 ```
 
@@ -95,9 +100,18 @@ painting back. For each protocol with an oracle, ask what people can still do wi
 What if the quote is the other way around, in dollars per lovelace? Remove the explicit price
 check as well. Will the script accept a zero quote now?
 
-```console
-$ sed '/require quote.price > 0/d; s/usd \* quote.price/usd \/ quote.price/' dollars.vow > inverse.vow
+```diff
+# inverse.vow, from dollars.vow
+ buy by anyone
+   given quote: Quote from oracle
+   require time since quote.at >= 0
+   require time since quote.at <= 600_000
+-  require quote.price > 0
+-  caller -> seller : usd * quote.price ada, rounding for seller
++  caller -> seller : usd / quote.price ada, rounding for seller
+```
 
+```console
 $ vow rules inverse.vow | awk -v RS= '/Sale: buy/'
 Sale: buy
   no hints
@@ -222,8 +236,15 @@ from token`, and what would go wrong if it accepted this?
 <details>
 <summary>Answer</summary>
 
+```diff
+# wrong.vow, from coin.vow
+ transfer(n, to: Owner) by owner
+-  given law: Rules from token
++  given law: Holding from token
+```
+
 ```console
-$ sed 's/given law: Rules/given law: Holding/' coin.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 wrong.vow:22:3: `Holding` has no claim, so nothing tells a real one from a fake.
 ```
 

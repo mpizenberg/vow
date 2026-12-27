@@ -27,13 +27,34 @@ for my $chapter (sort glob "$root/docs/tutorial/*.md") {
 }
 chdir "/";
 
-# A file starts with its name in a comment, and may go on in later blocks.
+# A file starts with its name in a comment, and may go on in later blocks. A `diff` makes a changed copy.
 sub block {
     my ($kind, $body) = @_;
     if ($body =~ /^# (\w+\.(?:vow|journey))(, continued)?$/m && $-[0] == 0) {
         open my $file, $2 ? ">>" : ">", $1 or die "$1: $!";
         print $file $2 ? "\n$body" : $body;
     }
+    copy($body) if $kind eq "diff";
     return $body if $kind ne "console";
     return join "\n", map { "\$ $_\n" . `($_) 2>&1` } $body =~ /^\$ (.*)$/mg;
+}
+
+# Each paragraph of a `diff` replaces the lines that it shows, or goes to the end if all its lines are new.
+sub copy {
+    my ($to, $from, $changes) = $_[0] =~ /^# (\S+), from (\S+)\n(.*)$/s or die "what does this change?\n$_[0]";
+    open my $in, "<", $from or die "$from: $!";
+    my $text = do { local $/; <$in> };
+    for my $change (split /\n\n/, $changes) {
+        my @lines = split /\n/, $change;
+        my ($old, $new) = map { my $kept = $_; join "", map { /^[ $kept](.*)/ ? "$1\n" : () } @lines } "-", "+";
+        if ($old eq "") {
+            $text .= "\n$new";
+        } else {
+            my $found = () = $text =~ /^\Q$old\E/mg;
+            die "$from has $found times:\n$old" if $found != 1;
+            $text =~ s/^\Q$old\E/$new/m;
+        }
+    }
+    open my $out, ">", $to or die "$to: $!";
+    print $out $text;
 }

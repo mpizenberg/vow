@@ -117,14 +117,30 @@ openable: proved for every `Box` that passes its test
 
 `openable` is a name that you choose. It means nothing to the compiler, which only repeats it in its answers.
 
-Try two changes. First, leave the action alone and *claim* anyone can open the box. Then keep the
-original promise and give the action an empty time window.
+Try two changes, each on a copy of `box.vow`: remove the lines with `-` and add those with `+`. First, leave
+the action alone and *claim* that anyone can open the box:
+
+```diff
+# wrong.vow, from box.vow
+-promise openable: friend can open
++promise openable: anyone can open
+```
 
 ```console
-$ sed 's/friend can open/anyone can open/' box.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 openable: NOT PROVED for open also needs someone else's approval.
+```
 
-$ sed 's/after day/after day, before day/' box.vow > wrong.vow; vow check wrong.vow
+Then keep the original promise and give the action an empty time window:
+
+```diff
+# wrong.vow, from box.vow
+-open by friend, after day
++open by friend, after day, before day
+```
+
+```console
+$ vow check wrong.vow
 openable: NOT PROVED for open, which is never possible.
 ```
 

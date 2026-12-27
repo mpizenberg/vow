@@ -241,8 +241,14 @@ said this.
 
 To stop the second, bind `today` from both sides, as in chapter 4:
 
+```diff
+# bound.vow, from treasury.vow
+-renew(today: Time) by anyone, after today
++renew(today: Time) by anyone, after today, before today + 3_600_000
+```
+
 ```console
-$ sed 's/by anyone, after today/&, before today + 3_600_000/' treasury.vow > bound.vow; vow check bound.vow
+$ vow check bound.vow
 closable: proved for every `Fund` that passes its test
 careful: proved
 slow: proved

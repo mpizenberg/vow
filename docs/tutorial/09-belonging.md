@@ -66,8 +66,17 @@ brings prices.
 `where lent == total loan.debt` is a claim about UTxOs that are not in the transaction. No script can check
 it. Look at what happens if `repay` forgets the bookkeeping:
 
+```diff
+# wrong.vow, from credit.vow
+ repay by loan.borrower
+   caller -> pool : loan.debt * (1 + fee) asset, rounding for pool
+   loan -> caller : rest
+-  pool becomes pool(lent: lent - loan.debt)
++  pool becomes pool(lent: lent)
+```
+
 ```console
-$ sed 's/lent: lent - loan.debt/lent: lent/' credit.vow > wrong.vow; vow check wrong.vow
+$ vow check wrong.vow
 wrong.vow:30:1: `repay` can break what `Pool` says about a total: it would need -total loan.debt + pool.lent + loan.debt == 0.
 ```
 
@@ -135,8 +144,15 @@ stuck.
 You may object that `borrow` only makes loans above zero, since amounts are positive. That is right, but the
 state doesn't say it. Say it:
 
+```diff
+# sound.vow, from credit.vow
+ state Loan(borrower: Owner, debt: Int, until: Time) of Pool
+-  holds pledge, staked by borrower
++  holds pledge, staked by borrower, where debt >= 1
+```
+
 ```console
-$ sed 's/staked by borrower/staked by borrower, where debt >= 1/' credit.vow > sound.vow; vow check sound.vow
+$ vow check sound.vow
 fair: proved
 repayable: proved
 exit: proved
@@ -203,8 +219,14 @@ Nothing limits `until`. Someone can borrow the whole pool until the year 5000, a
 that. `exit` is proved because it only speaks of a pool in which nothing is lent. Bind the date to the
 present. Allow at most 30 days and refuse loans that have already expired.
 
+```diff
+# bound.vow, from sound.vow
+-borrow(d, c, until: Time, who: Owner) by anyone
++borrow(d, c, until: Time, who: Owner) by anyone, before until, after until - 2_592_000_000
+```
+
 ```console
-$ sed 's/who: Owner) by anyone/&, before until, after until - 2_592_000_000/' sound.vow > bound.vow; vow check bound.vow
+$ vow check bound.vow
 fair: proved
 repayable: proved
 exit: proved

@@ -67,9 +67,12 @@ mkdir play && cd play
 ```
 
 Stay in `play` for all chapters. Save a block headed `# box.vow` as `box.vow`, including the comment,
-replacing any previous contents. For `, continued`, append the block with a blank line before it.
-Run lines beginning with `$` without the prompt. The other lines show the expected output. Commands
-reuse scratch files such as `wrong.vow`. You can skip the answers in the folded sections.
+replacing any previous contents. For `, continued`, append the block with a blank line before it. For
+`# wrong.vow, from box.vow`, copy `box.vow` as `wrong.vow`, remove the lines that start with `-`, and add
+those that start with `+`. Scratch files such as `wrong.vow` are used many times.
+
+Run lines beginning with `$` without the prompt. The other lines show the expected output. You can skip the
+answers in the folded sections.
 
 Use `vow play` to run a particular story, `vow rules` to see which other transactions could pass, and
 `vow check` to prove a promise or find where it might fail. Read the verdicts even when the command

@@ -51,7 +51,7 @@ person with a hundred holdings can't join them. For tokens in wallets, this is s
 has no notion of such a request yet, nor a state that is spread over several UTxOs. The design document
 lists both as open.
 
-**An `Int` has no asset.** You saw in chapter 7 that a promise notices when a `Money` changes its asset, and
+**An `Int` has no asset.** You saw in chapter 2 that a promise notices when a `Money` changes its asset, and
 that it can't when the number and the asset are two fields. [`loans`](../../protocols/loans.vow) in this
 repository has `asset` and `due` side by side. No action changes `asset`, so it is right, but if one did, no
 promise would say so. *Ask yourself* whether the compiler should warn when a flow moves `n asset` and both
@@ -91,9 +91,14 @@ You're reviewing a one-character change to the [crowdfunding protocol](../../pro
 A reviewer says the new version is safe because it never pays the wrong amount and nobody can both
 withdraw and refund. Are those the promises you need?
 
-```console
-$ sed '/^  require Pledge.supply >= goal/s/>=/>/' ../protocols/crowdfunding.vow > galleryfund.vow
+```diff
+# galleryfund.vow, from ../protocols/crowdfunding.vow
+ withdraw by anyone, after until
+-  require Pledge.supply >= goal
++  require Pledge.supply > goal
+```
 
+```console
 $ grep -E '^  require|^promise' galleryfund.vow
   require Pledge.supply > goal
   require Pledge.supply < goal
@@ -182,15 +187,18 @@ The two unused rules suggest your next test. Take one lovelace off Carol's pledg
 refund, and Alice and Carol can return the remaining claims together. Try it without changing the
 protocol.
 
+```
+# shortfall.journey
+given money = ada
+
+alice open(10_000_000, 100_000_000, 5000, museum) as fund
+at 4000 to 5000: bob contribute(50_000_000) on fund, carol contribute(39_999_999) on fund
+rejected at 5000 to 5100: dan withdraw() on fund
+at 5000 to 5100: bob refund(50_000_000) on fund
+at 5100 to 5200: alice refund(10_000_000) on fund, carol refund(39_999_999) on fund
+```
+
 ```console
-$ head -5 galleryfund.journey | sed 's/40_000_000/39_999_999/' > shortfall.journey
-
-$ echo 'rejected at 5000 to 5100: dan withdraw() on fund' >> shortfall.journey
-
-$ echo 'at 5000 to 5100: bob refund(50_000_000) on fund' >> shortfall.journey
-
-$ echo 'at 5100 to 5200: alice refund(10_000_000) on fund, carol refund(39_999_999) on fund' >> shortfall.journey
-
 $ vow play ../protocols/crowdfunding.vow shortfall.journey
 Campaign 950 bytes
 line 4: fee 214208, 913 bytes, cpu 18545054, mem 53162
