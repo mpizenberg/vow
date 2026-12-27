@@ -15,8 +15,9 @@ open by friend, after day
 Three of Vow's six concepts are already here.
 
 - A **state** is something that exists on chain: one UTxO, with typed fields and assets. `Box` has two
-  fields, and `holds ada` says that its ada is what the rules count. It doesn't say that nothing else is in
-  the box.
+  fields. `friend` is an `Owner`: someone who can approve, either a key that signs or a script that agrees.
+  `day` is a `Time`, a moment in milliseconds. `holds ada` says that its ada is what the rules count. It
+  doesn't say that nothing else is in the box.
 - An **action** is something that people may do. `open` can only be done by the friend, and only after the
   day. An action refers to a state by its name in lower case, so `box` is the `Box` that is being opened.
 - A **flow** is a movement of value, written `from -> to : amount`. `rest` is everything left, and ends the

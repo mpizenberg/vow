@@ -18,8 +18,8 @@ cancel by seller
 
 What is new:
 
-- `Party` is an address: someone who can approve and who can also be paid. The `Owner` of chapter 1 can only
-  approve.
+- `Party` is an address: someone who can approve, like the `Owner` of chapter 1, and who can also be paid.
+  An `Owner` can't be paid, because it doesn't say at which address.
 - `Money` is an amount of an asset, such as `50 Usd`. The compiler stores it as a policy, a name and a
   number.
 - `staked by seller` puts Alice's staking credential in the address of the UTxO, so her ada keeps its
@@ -150,8 +150,9 @@ another hash, and whose author may only run `vow check` again. Would these two p
 there?
 
 Suppose that sellers ask for help with their prices. In the next version, each sale names an agent who can
-adjust the price while the seller is away. We also try a third promise, `sole`. It lists the actions that
-may lower the price: `buy`, which pays it, and the two that Alice approves.
+adjust the price while the seller is away. The agent is an `Owner` and not a `Party`, because they approve
+and the contract never pays them. We also try a third promise, `sole`. It lists the actions that may lower
+the price: `buy`, which pays it, and the two that Alice approves.
 
 ```vow
 # agent.vow
