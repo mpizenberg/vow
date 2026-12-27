@@ -2,10 +2,10 @@
 //// checking its shape: a wrong shape makes the read fail.
 
 use aiken/builtin.{
-  blake2b_224, cons_bytearray, constr_data, contains_value, drop_list, head_list,
-  index_bytearray, length_of_bytearray, less_than_equals_bytearray, lookup_value,
-  slice_bytearray, tail_list, un_b_data, un_constr_data, un_i_data, un_list_data,
-  un_map_data, un_value_data, value_data,
+  blake2b_224, cons_bytearray, cons_list, constr_data, contains_value, drop_list,
+  head_list, index_bytearray, length_of_bytearray, less_than_equals_bytearray,
+  list_data, lookup_value, slice_bytearray, tail_list, un_b_data, un_constr_data,
+  un_i_data, un_list_data, un_map_data, un_value_data, value_data,
 }
 
 /// The parts of a transaction that the baselines read.
@@ -95,6 +95,18 @@ fn as_credential(d: Data) -> Credential {
   read(d)
 }
 
+/// The same output with another value, for a state without claims that the input `own` makes. The tag in
+/// the first slot says so: without it, one output would pass for what two inputs make.
+pub fn retagged(out: Data, own: Data, value) -> Data {
+  let slots = cons_list(own, tail_list(un_list_data(datum_of(out))))
+  let changed: Data = Output {
+    ..as_output(out),
+    value: value_data(value),
+    datum: constr_data(2, [list_data(slots)]),
+  }
+  changed
+}
+
 /// What the datum of an output contains. Without an inline datum, this gives bytes or fails, so
 /// it never equals a reference nor reads as slots.
 pub fn datum_of(out: Data) -> Data {
@@ -126,6 +138,12 @@ pub fn second_int(slots: List<Data>) -> Int {
 
 pub fn at(xs: List<a>, i: Data) -> a {
   head_list(drop_list(un_i_data(i), xs))
+}
+
+/// A new state without claims, at a position that counts from the output after `next`. This one continues
+/// the state that makes both, and could look just like the new one.
+pub fn after(outputs: List<Data>, next: Data, position: Data) -> Data {
+  at(tail_list(drop_list(un_i_data(next), outputs)), position)
 }
 
 /// Cheaper than `&&` from a few checks on, because the test is in the script only once. Both sides
@@ -265,6 +283,12 @@ fn as_plan(d: Data) -> Plan {
   read(d)
 }
 
+/// The name of the claims of a state that starts from this input. Spending an output happens once, so
+/// no other state has it.
+pub fn id_from(ref: Data) -> ByteArray {
+  blake2b_224(cons_bytearray(un_i_data(second(ref)), un_b_data(first(ref))))
+}
+
 /// What proves that a state belongs to the one with this identity.
 pub fn seal_of(id: Data) -> ByteArray {
   cons_bytearray(0, un_b_data(id))
@@ -310,11 +334,7 @@ fn created(
   let Output { datum, reference_script, .. } = as_output(out)
   let slots = un_list_data(first(datum))
   check(own, name, out, slots)
-    |> both(
-        un_b_data(name) == blake2b_224(
-          cons_bytearray(un_i_data(second(seed)), un_b_data(first(seed))),
-        ),
-      )
+    |> both(un_b_data(name) == id_from(seed))
     |> both(hash_of(out) == own)
     |> both(reference_script == none())
     |> both(head_list(slots) == name)

@@ -7,10 +7,10 @@ use vow.{
 }
 
 pub type Redeemer {
-  Rent(Data, Data, Data, Data)
+  Rent(Data, Data, Data, Data, Data)
   Withdraw(Data)
-  Extend(Data, Data)
-  Expire(Data)
+  Extend(Data, Data, Data)
+  Expire(Data, Data)
   Unknown
 }
 
@@ -20,8 +20,16 @@ fn as_redeemer(d: Data) -> Redeemer {
 }
 
 pub type State {
-  Listed { owner: Data, policy: Data, name: Data, amount: Data, period: Data }
+  Listed {
+    tag: Data,
+    owner: Data,
+    policy: Data,
+    name: Data,
+    amount: Data,
+    period: Data,
+  }
   Rented {
+    tag: Data,
     owner: Data,
     policy: Data,
     name: Data,
@@ -40,12 +48,12 @@ fn as_state(d: Data) -> State {
 fn rental(ctx: Context) -> Bool {
   let Context { tx, redeemer, purpose } = ctx
   let Tx { inputs, outputs, withdrawals, validity, signatories, .. } = tx
-  let becomes = fn(own, party, state) {
+  let becomes = fn(own, next, party, state) {
     let input = at(inputs, own)
     let out = second(input)
     ( first(input) == first(purpose) )
       |> both(
-          at(outputs, own) == constr_data(
+          at(outputs, next) == constr_data(
             0,
             [
               constr_data(0, [first(first(out)), second(party)]),
@@ -69,9 +77,9 @@ fn rental(ctx: Context) -> Bool {
         )
   }
   when as_state(first(second(purpose))) is {
-    Listed { owner, policy, name, amount, period } ->
+    Listed { owner, policy, name, amount, period, .. } ->
       when as_redeemer(redeemer) is {
-        Rent(own, start, someone, payment) -> {
+        Rent(own, next, start, someone, payment) -> {
           let renter = first(at(outputs, someone))
           let start = un_i_data(start)
           pays(payment, owner, policy, name, amount)
@@ -80,10 +88,12 @@ fn rental(ctx: Context) -> Bool {
             |> both(
                 becomes(
                   own,
+                  next,
                   renter,
                   constr_data(
                     1,
                     [
+                      own,
                       owner,
                       policy,
                       name,
@@ -99,27 +109,30 @@ fn rental(ctx: Context) -> Bool {
         Withdraw(sign) -> approves(withdrawals, signatories, first(owner), sign)
         _ -> fail
       }
-    Rented { owner, policy, name, amount, period, renter, until } ->
+    Rented { owner, policy, name, amount, period, renter, until, .. } ->
       when as_redeemer(redeemer) is {
-        Expire(own) ->
+        Expire(own, next) ->
           ( un_i_data(until) <= earliest(validity) )
             |> both(
                 becomes(
                   own,
+                  next,
                   owner,
-                  constr_data(0, [owner, policy, name, amount, period]),
+                  constr_data(0, [own, owner, policy, name, amount, period]),
                 ),
               )
-        Extend(own, payment) ->
+        Extend(own, next, payment) ->
           pays(payment, owner, policy, name, amount)
             |> both(latest(validity) <= un_i_data(until))
             |> both(
                 becomes(
                   own,
+                  next,
                   renter,
                   constr_data(
                     1,
                     [
+                      own,
                       owner,
                       policy,
                       name,

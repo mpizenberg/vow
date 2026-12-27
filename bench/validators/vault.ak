@@ -64,7 +64,7 @@ validator pool {
           |> both(
               when as_redeemer(redeemer) is {
                 Trade -> {
-                  let next = at(outputs, own)
+                  let next = at(outputs, second(redeemer))
                   let before = un_value_data(second(out))
                   let after = un_value_data(second(next))
                   let shares_before = shares(before)

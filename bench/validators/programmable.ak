@@ -1,16 +1,18 @@
 use aiken/builtin.{
-  constr_data, drop_list, head_list, insert_value, length_of_bytearray,
-  less_than_bytearray, list_data, lookup_value, tail_list, un_b_data,
-  un_constr_data, un_i_data, un_list_data, un_value_data,
+  constr_data, head_list, insert_value, length_of_bytearray, less_than_bytearray,
+  list_data, lookup_value, tail_list, un_b_data, un_constr_data, un_i_data,
+  un_list_data, un_value_data,
 }
 use vow.{
-  Context, Minting, Spending, Tx, approves, as_purpose, at, both, datum_of,
-  first, fourth, hash_of, keeps_most, none, owner_of, second, supply, with_value,
+  Context, Minting, Spending, Tx, after, approves, as_purpose, at, both,
+  datum_of, first, fourth, hash_of, keeps_most, none, owner_of, retagged, second,
+  supply, with_value,
 }
 
 pub type HoldingRedeemer {
   Transfer {
     own: Data,
+    next: Data,
     sign: Data,
     coin: Data,
     rule: Data,
@@ -18,8 +20,8 @@ pub type HoldingRedeemer {
     pay: Data,
   }
   Close { own: Data, sign: Data }
-  Seize { own: Data, who: Data, coin: Data, sign: Data, pay: Data }
-  Redeem { own: Data, sign: Data, coin: Data, issuer: Data }
+  Seize { own: Data, next: Data, who: Data, coin: Data, sign: Data, pay: Data }
+  Redeem { own: Data, next: Data, sign: Data, coin: Data, issuer: Data }
   UnknownHolding
 }
 
@@ -39,12 +41,7 @@ fn as_coin(d: Data) -> CoinRedeemer {
   read(d)
 }
 
-/// A new state comes after all successors, because one of them could look just like it.
-fn comes_last(inputs: List<Data>, position: Data) -> Bool {
-  drop_list(un_i_data(position), inputs) == []
-}
-
-// The owner is the staking part of the address. Datum: token (policy, name), and what made it.
+// The owner is the staking part of the address. Datum: tag, token (policy, name).
 validator holding {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
@@ -54,7 +51,7 @@ validator holding {
     let input = at(inputs, own)
     let out = second(input)
     let value = un_value_data(second(out))
-    let policy = un_list_data(datum_of(out))
+    let policy = tail_list(un_list_data(datum_of(out)))
     let name = tail_list(policy)
     let tokens = lookup_value(
       un_b_data(head_list(policy)),
@@ -68,28 +65,28 @@ validator holding {
       tail_list(un_list_data(datum_of(coin)))
     }
     let signed = fn(who, sign) { approves(withdrawals, signatories, who, sign) }
-    let sends = fn(pay, n) {
-      let new = at(outputs, pay)
-      comes_last(inputs, pay)
-        |> both(first(first(new)) == first(first(out)))
+    let sends = fn(next, pay, n) {
+      let new = after(outputs, next, pay)
+      ( first(first(new)) == first(first(out)) )
         |> both(vow.is_owned(new))
         |> both(
             datum_of(new) == list_data(
-              [head_list(policy), head_list(name), ref],
+              [own, head_list(policy), head_list(name)],
             ),
           )
         |> both(fourth(new) == none())
         |> both(n <= tokens(un_value_data(second(new))))
     }
     // The holding stays, with less.
-    let gives = fn(allows) {
-      let next = at(outputs, own)
+    let gives = fn(next, allows) {
+      let next = at(outputs, next)
       let left = tokens(un_value_data(second(next)))
       let n = tokens(value) - left
       ( n >= 1 )
         |> both(
-            next == with_value(
+            next == retagged(
               out,
+              own,
               insert_value(
                 un_b_data(head_list(policy)),
                 un_b_data(head_list(name)),
@@ -103,7 +100,7 @@ validator holding {
     ( first(input) == ref )
       |> both(
           when as_holding(redeemer) is {
-            Transfer { sign, coin, rule, gap, pay, .. } -> {
+            Transfer { next, sign, coin, rule, gap, pay, .. } -> {
               let rest = tail_list(tail_list(rules(coin)))
               let denylist = tail_list(rest)
               let owner = owner_of(out)
@@ -126,21 +123,21 @@ validator holding {
                       un_b_data(head_list(tail_list(slots))),
                     ),
                   )
-                |> both(gives(sends(pay, _)))
+                |> both(gives(next, sends(next, pay, _)))
             }
             Close { sign, .. } ->
               signed(owner_of(out), sign) |> both(tokens(value) == 0)
-            Seize { who, coin, sign, pay, .. } -> {
+            Seize { next, who, coin, sign, pay, .. } -> {
               let issuer = rules(coin)
               let officer = head_list(tail_list(issuer))
               ( un_i_data(who) >= 0 )
                 |> both(signed(at([officer, head_list(issuer)], who), sign))
-                |> both(gives(sends(pay, _)))
+                |> both(gives(next, sends(next, pay, _)))
             }
-            Redeem { sign, coin, issuer, .. } ->
+            Redeem { next, sign, coin, issuer, .. } ->
               signed(owner_of(out), sign)
                 |> both(signed(head_list(rules(coin)), issuer))
-                |> both(gives(fn(_) { True }))
+                |> both(gives(next, fn(_) { True }))
             _ -> fail
           },
         )
@@ -184,7 +181,7 @@ validator coin(holding_hash: Data) {
         let own = first(redeemer)
         let input = at(inputs, own)
         let out = second(input)
-        let next = at(outputs, own)
+        let next = at(outputs, second(redeemer))
         let id = head_list(slots)
         let policy = hash_of(out)
         let claims = lookup_value(un_b_data(policy), un_b_data(id), _)
@@ -204,19 +201,17 @@ validator coin(holding_hash: Data) {
                 withdrawals,
                 signatories,
                 head_list(tail_list(slots)),
-                second(redeemer),
+                vow.third(redeemer),
               ),
             )
           |> both(
               when as_coin(redeemer) is {
                 Issue -> {
-                  let pay = vow.third(redeemer)
-                  let new = at(outputs, pay)
+                  let new = after(outputs, second(redeemer), fourth(redeemer))
                   ( n >= 1 )
-                    |> both(comes_last(inputs, pay))
                     |> both(first(first(new)) == constr_data(1, [holding_hash]))
                     |> both(vow.is_owned(new))
-                    |> both(datum_of(new) == list_data([policy, id, ref]))
+                    |> both(datum_of(new) == list_data([own, policy, id]))
                     |> both(fourth(new) == none())
                     |> both(n <= claims(un_value_data(second(new))))
                 }

@@ -75,7 +75,7 @@ This protocol has no parameters, so we can use an empty journey (`/dev/null`) to
 
 ```console
 $ vow build market.vow /dev/null | grep '"action": "take"'
-        { "action": "take", "tag": 0, "redeemer": ["input of the state, and output that continues it", "output of payment 0"] },
+        { "action": "take", "tag": 0, "redeemer": ["input of the state", "output that continues the state", "output of payment 0"] },
 ```
 
 > **Inside the compiler.** Each action becomes a set of inequalities between polynomials, some of them about
@@ -157,12 +157,12 @@ fair: proved for every `Order` that passes its test
 mine: proved for every `Order` that passes its test
 
 $ vow play pile.vow pile.journey
-Order 357 bytes
-line 2: fee 177161, 495 bytes, cpu 0, mem 0
-line 3: fee 210786, 1063 bytes, cpu 18075102, mem 34224
-line 4: fee 200080, 819 bytes, cpu 18455008, mem 34268
-line 5: fee 187619, 587 bytes, cpu 3722284, mem 13629
-total fee 775646
+Order 397 bytes
+line 2: fee 177205, 496 bytes, cpu 0, mem 0
+line 3: fee 211733, 1065 bytes, cpu 19102041, mem 37420
+line 4: fee 201027, 821 bytes, cpu 19485861, mem 37464
+line 5: fee 188247, 587 bytes, cpu 3786284, mem 14029
+total fee 778212
 ```
 
 Bob and Carol trade in the same transaction, with one run of the script. Their effects add up, and only the

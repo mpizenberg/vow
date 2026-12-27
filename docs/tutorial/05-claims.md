@@ -46,12 +46,12 @@ fair: proved
 exit: proved
 
 $ vow play vault.vow vault.journey
-Pool 657 bytes
-line 4: fee 202491, 770 bytes, cpu 14359898, mem 40547
-line 5: fee 201012, 732 bytes, cpu 19400746, mem 37594
-line 6: fee 223585, 1245 bytes, cpu 19412488, mem 37594
-line 7: fee 216213, 1096 bytes, cpu 9855615, mem 35382
-total fee 843301
+Pool 659 bytes
+line 4: fee 202521, 770 bytes, cpu 14357941, mem 40547
+line 5: fee 201111, 733 bytes, cpu 19471447, mem 37926
+line 6: fee 223683, 1246 bytes, cpu 19471447, mem 37926
+line 7: fee 216222, 1096 bytes, cpu 9809572, mem 35082
+total fee 843537
 ```
 
 The last transaction returns all shares. The pool ends there, and the ada that its UTxO needed goes back
@@ -189,12 +189,12 @@ $ sed 's/open(n) by anyone/&, after 5000/' vault.vow > launch.vow
 $ sed 's/alice open/at 5000 to 5100: alice open/' vault.journey > launch.journey
 
 $ vow play launch.vow launch.journey | head -2
-Pool 688 bytes
-line 4: fee 203614, 776 bytes, cpu 15470782, mem 45980
+Pool 691 bytes
+line 4: fee 203659, 776 bytes, cpu 15468825, mem 45980
 
 $ sed 's/5000 to 5100/4900 to 5000/' launch.journey | head -4 > early.journey; vow play launch.vow early.journey | head -2
-Pool 688 bytes
-line 4: fee 203033, 776 bytes, cpu 12468419, mem 39665  UNEXPECTED: rejected by Pool script
+Pool 691 bytes
+line 4: fee 203078, 776 bytes, cpu 12466462, mem 39665  UNEXPECTED: rejected by Pool script
 ```
 
 The minting policy sees the lower bound, even on the first transaction. The second journey

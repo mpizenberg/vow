@@ -76,7 +76,7 @@ validator basket {
           |> both(
               when as_redeemer(redeemer) is {
                 Exchange -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let value = un_value_data(second(out))
                   let next_value = un_value_data(second(next))
                   let held = held_in(value)

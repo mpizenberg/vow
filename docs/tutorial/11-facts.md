@@ -86,9 +86,9 @@ back. For each protocol with an oracle, ask what people can still do without it.
 
 > **Decision: facts are the only door.** A `given` is as visible as a parameter, so a reader sees at once
 > what a protocol believes. Two consequences: no other contract in the transaction can weaken a Vow promise,
-> and none can make a Vow script refuse, except by wanting an output at the same position, or by running
-> into the shared limits on size and execution units. The price is that you can't write "only if that other
-> script does X". The other side has to publish a fact, or approve as an `Owner`.
+> and none can make a Vow script refuse, except by running into the shared limits on size and execution units.
+> The price is that you can't write "only if that other script does X". The other side has to publish a fact,
+> or approve as an `Owner`.
 
 ## A quote of zero
 
@@ -191,17 +191,17 @@ mine: proved
 inside: proved
 
 $ vow play coin.vow coin.journey
-Holding 533 bytes, Rules 915 bytes
-line 2: fee 203403, 696 bytes, cpu 14840063, mem 45110
-line 3: fee 215292, 936 bytes, cpu 24471494, mem 56111
-line 4: fee 214207, 1029 bytes, cpu 27390297, mem 62036
-line 5: fee 202763, 694 bytes, cpu 14662137, mem 35765
-line 6: fee 211093, 1027 bytes, cpu 9397953, mem 32080  rejected by Holding script
-line 7: fee 202764, 694 bytes, cpu 14666051, mem 35765
-line 8: fee 190397, 575 bytes, cpu 6371569, mem 21850  rejected by Holding script
-line 9: fee 211219, 963 bytes, cpu 26276931, mem 61970
-line 10: fee 187820, 509 bytes, cpu 7959771, mem 25547
-total fee 1437468
+Holding 577 bytes, Rules 920 bytes
+line 2: fee 203305, 696 bytes, cpu 14438106, mem 42610
+line 3: fee 213329, 899 bytes, cpu 23097040, mem 50711
+line 4: fee 211445, 954 bytes, cpu 26590821, mem 60932
+line 5: fee 202785, 695 bytes, cpu 14440094, mem 34365
+line 6: fee 208387, 952 bytes, cpu 9233209, mem 31148  rejected by Holding script
+line 7: fee 202785, 695 bytes, cpu 14440094, mem 34365
+line 8: fee 191005, 575 bytes, cpu 6238825, mem 21118  rejected by Holding script
+line 9: fee 208457, 888 bytes, cpu 25477455, mem 60866
+line 10: fee 188439, 509 bytes, cpu 7863771, mem 24947
+total fee 1430545
 ```
 
 Follow the ada as well as the tokens. Bob has 700 units left after his first transfer. Closing

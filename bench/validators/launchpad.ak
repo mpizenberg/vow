@@ -4,7 +4,7 @@ use aiken/builtin.{
 }
 use vow.{
   Context, Minting, Spending, Tx, approves, as_purpose, at, both, datum_of,
-  earliest, first, latest, none, second, second_int, supply, with_value,
+  earliest, first, latest, none, second, second_int, supply, third, with_value,
 }
 
 pub type Redeemer {
@@ -104,14 +104,14 @@ validator sale {
                   // Without money for the tickets, the sale is paid.
                   ( issued >= 1 ) |> both(moneys(value) == 0) |> burnt
                 Finish -> {
-                  let pay = at(outputs, second(redeemer))
+                  let pay = at(outputs, third(redeemer))
                   ended(paid() == 0)
                     |> both(issued >= un_i_data(head_list(minimum)))
                     |> both(first(pay) == head_list(owner))
                     |> both(datum_of(pay) == ref)
                     |> both(moneys(un_value_data(second(pay))) >= issued)
                     |> both(
-                        at(outputs, index) == constr_data(
+                        at(outputs, second(redeemer)) == constr_data(
                           0,
                           [
                             first(out),
@@ -148,7 +148,7 @@ validator sale {
                       )
                     |> burnt
                 _ -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let next_value = un_value_data(second(next))
                   let next_held = tickets(next_value)
                   // Tickets and money change places, one for one.

@@ -112,7 +112,15 @@ fn lending(ctx: Context) -> Bool {
                 let id = un_list_data(first(second(purpose)))
                 let lent = second_int(id)
                 let id = head_list(id)
-                let next = at(outputs, own)
+                // The input that ends beside the pool has its position before.
+                let next = at(
+                  outputs,
+                  when as_redeemer(redeemer) is {
+                    Exchange -> second(redeemer)
+                    Borrow -> second(redeemer)
+                    _ -> third(redeemer)
+                  },
+                )
                 let next_value = un_value_data(second(next))
                 let before = assets(value)
                 let after = assets(next_value)
@@ -193,10 +201,10 @@ fn lending(ctx: Context) -> Bool {
                               )
                         }
                         Borrow -> {
-                          let loan = at(outputs, third(redeemer))
+                          let loan = at(outputs, vow.fourth(redeemer))
                           let debt = before - after
                           let start = un_i_data(third(datum_of(loan)))
-                          ( margin(second(redeemer), loan, 2 * debt, 1) >= 0 )
+                          ( margin(third(redeemer), loan, 2 * debt, 1) >= 0 )
                             |> both(debt >= 1)
                             |> both(start >= 0)
                             |> both(start <= earliest(validity))
@@ -234,11 +242,11 @@ fn lending(ctx: Context) -> Bool {
                                 withdrawals,
                                 signatories,
                                 owner_of(loan),
-                                third(redeemer),
+                                vow.fourth(redeemer),
                               )
                             Liquidate ->
                               margin(
-                                third(redeemer),
+                                vow.fourth(redeemer),
                                 loan,
                                 owed(earliest(validity)),
                                 236_520_000_000,

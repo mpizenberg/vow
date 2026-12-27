@@ -32,7 +32,7 @@ flowchart TD
     script -->|"Play, Attack"| tests["Journeys and attacks"]
 ```
 
-All of it is about 12,700 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
+All of it is about 12,900 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
 includes big integers, an evaluator for UPLC, a model of the ledger, and curve arithmetic for `Stealth`.
 
 ## 1. What an action moves
@@ -100,7 +100,7 @@ $ sed 's/rounding for pool/rounding for caller/' short.vow > wrong.vow; vow chec
 fair: NOT PROVED for redeem, for example with Share.supply going from 2305843009213693951 to 1152921504606846975, pool.asset going from 1 to 0, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
-590296010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83
+590299010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83
 ```
 
 Here `cut` shows only the first 100 characters. Take it off to get both hex strings on each line,
@@ -109,7 +109,7 @@ replay from the `play` directory.
 
 ```console
 $ vow counterexample wrong.vow fair | ../measure/target/release/measure
-ok 18023086 37285
+ok 18091830 37617
 ```
 
 `ok` means the evaluator saw the script accept. The property failed precisely because that transaction
@@ -121,9 +121,14 @@ was allowed.
 be at most that. There is no order of evaluation in it. That is left to the next step.
 
 The state after the transaction is not checked field by field. The script *builds* the output that it
-expects, from the old one and the new amounts, and compares the two once. Two lists of inputs and outputs
-are matched by position: the continuation of input `i` is output `i`. So two states can't share a
-continuation, without a mark in the datum.
+expects, from the old one and the new amounts, and compares the two once. The redeemer says where this
+output is. Two states can't share a continuation, because its datum says which one it continues: by its
+identity if it has claims, or else by a tag, the index of its input.
+
+> **Decision: any order of outputs.** At first the continuation of input `i` had to be output `i`, which needs no tag.
+> But the ledger sorts the inputs. A wallet input that comes before the state then forces an output before its
+> continuation, sometimes one that nobody needs, with about 1 ada locked in it. And two contracts with such rules
+> may want the same output. A tag costs about 0.1% of the fees.
 
 ## 6. The script
 
@@ -183,9 +188,9 @@ $ vow build short.vow short.journey | cut -c 1-150
   "protocol": "Vault",
   "plutus": "V3, protocol version 11",
   "scripts": [
-    { "states": ["Pool"], "hash": "b2632308e4b3efb75d5aa85a436f67c229fa9bdb2f21ffb371e48e38", "code": "590290010100232323293754009229001914800c8a40064
-        { "action": "redeem", "tag": 0, "redeemer": ["input of the state, and output that continues it"] },
-        { "action": "last redeem", "tag": 1, "redeemer": ["input of the state, and output that continues it"] }
+    { "states": ["Pool"], "hash": "711f9d90ef25193f427152c60b285d89a5882dde6338cbd9574e6556", "code": "590293010100232323293754009229001914800c8a40064
+        { "action": "redeem", "tag": 0, "redeemer": ["input of the state", "output that continues the state"] },
+        { "action": "last redeem", "tag": 1, "redeemer": ["input of the state"] }
       ], "mint": [
         { "action": "open", "tag": null, "redeemer": ["input that names the new state", "output of the new state"] }
       ] }
@@ -200,9 +205,9 @@ $ vow build short.vow short.journey | cut -c 1-150
 }
 ```
 
-In this example, `redeem` takes one position. Other protocols may also need typed values, such as a
-new price, or a proof for a hidden owner. Building the transaction is up to the wallet. It must put the
-continuation at the position of its input, find the signatures and compute the rounded amounts.
+In this example, `redeem` takes two positions. Other protocols may also need typed values, such as a
+new price, or a proof for a hidden owner. Building the transaction is up to the wallet. It must find the
+positions and the signatures, write the tags and compute the rounded amounts.
 There is no library for this yet.
 
 Next: [Decisions to question](14-questions.md)

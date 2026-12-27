@@ -67,12 +67,12 @@ bob take(200) on order
 
 ```console
 $ vow play market.vow order.journey
-Order 379 bytes
-line 2: fee 177161, 495 bytes, cpu 0, mem 0  rejected by Order test
-line 3: fee 177161, 495 bytes, cpu 0, mem 0
-line 4: fee 205861, 935 bytes, cpu 21177607, mem 36881
+Order 416 bytes
+line 2: fee 177205, 496 bytes, cpu 0, mem 0  rejected by Order test
+line 3: fee 177205, 496 bytes, cpu 0, mem 0
+line 4: fee 206763, 937 bytes, cpu 22208460, mem 40077
   NEVER USED: Order cancel
-total fee 383022
+total fee 383968
 ```
 
 The first line is `rejected` by the test. On chain, nothing would stop it: Mallory's order would exist, and
@@ -203,11 +203,11 @@ paid: proved
 sole: proved
 
 $ vow play raise.vow raise.journey
-Sale 331 bytes
-line 2: fee 175577, 459 bytes, cpu 0, mem 0
-line 3: fee 194217, 706 bytes, cpu 13710538, mem 31508
-line 4: fee 191240, 666 bytes, cpu 7752287, mem 17856
-total fee 561034
+Sale 364 bytes
+line 2: fee 175621, 460 bytes, cpu 0, mem 0
+line 3: fee 194993, 708 bytes, cpu 14338082, mem 34072
+line 4: fee 191804, 666 bytes, cpu 7912287, mem 18856
+total fee 562418
 ```
 
 Everything is proved, every script accepts, and the painting is gone for 50 Junk. The promise says that the

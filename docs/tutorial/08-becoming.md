@@ -103,15 +103,15 @@ paid: proved
 sole: proved
 
 $ vow play option.vow option.journey
-Written 992 bytes, Listed 603 bytes
+Written 1022 bytes, Listed 642 bytes
 line 2: fee 177601, 505 bytes, cpu 0, mem 0
-line 3: fee 240649, 1160 bytes, cpu 46267727, mem 120734
-line 4: fee 221920, 1045 bytes, cpu 29560982, mem 61472
-line 5: fee 218982, 1043 bytes, cpu 10541062, mem 35841  rejected by Written script
-line 6: fee 203093, 644 bytes, cpu 17248494, mem 56360
+line 3: fee 242045, 1161 bytes, cpu 48360294, mem 123616
+line 4: fee 222710, 1046 bytes, cpu 31426691, mem 64280
+line 5: fee 219436, 1044 bytes, cpu 9488885, mem 36462  rejected by Written script
+line 6: fee 203590, 644 bytes, cpu 16362437, mem 58280
   NEVER USED: Written last exercise
   NEVER USED: Listed cancel
-total fee 843263
+total fee 845946
 ```
 
 Each promise belongs to someone. `covered` is for the holder. `back`, `paid` and `sole` are for the writer.
@@ -171,8 +171,8 @@ would have two names, and every rule about the two would count it twice.
 
 ```console
 $ vow build option.vow option.journey | grep '"states"' | cut -c 1-100
-    { "states": ["Written"], "hash": "b0f635875c01b6c1ff735b4f866f8cc2c271c3bcdadb68af6b177b43", "co
-    { "states": ["Listed"], "hash": "bcf43240c61509674c3fee54f93254bb4176af8ead5937e4a5783e18", "cod
+    { "states": ["Written"], "hash": "3d97dfd5c4714cfd7d6675dea73f02e8998eee0ee55257ad5c1dcafa", "co
+    { "states": ["Listed"], "hash": "53329d13d11a22a09b83561193544628073c80a1725d35c0b1ade110", "cod
 ```
 
 > **Decision: one script for each kind of state.** Whoever uses a script pays 15 lovelace for each of its
@@ -241,14 +241,14 @@ $ vow check menu.vow
 covered: proved
 
 $ vow play menu.vow menu.journey
-Written 992 bytes, Listed 622 bytes
+Written 1022 bytes, Listed 651 bytes
 line 2: fee 182397, 614 bytes, cpu 0, mem 0
-line 3: fee 242859, 1199 bytes, cpu 47220237, mem 123178
-line 4: fee 209181, 762 bytes, cpu 22529100, mem 65295
+line 3: fee 244251, 1200 bytes, cpu 49648804, mem 128160
+line 4: fee 209578, 762 bytes, cpu 21392498, mem 65783
   NEVER USED: Written exercise
   NEVER USED: Written lapse
   NEVER USED: Listed cancel
-total fee 634437
+total fee 636226
 ```
 
 Positions start at zero. Bob picks the second offer with `buy(1)`, so he pays 3 Usd and can still
@@ -283,16 +283,16 @@ so a later attempt to exercise a missing option doesn't obscure the result.
 $ head -3 option.journey > buy.journey
 
 $ vow play wrong.vow buy.journey
-Written 992 bytes, Listed 612 bytes
+Written 1022 bytes, Listed 651 bytes
 line 2: fee 177601, 505 bytes, cpu 0, mem 0
-line 3: fee 240531, 1158 bytes, cpu 45926592, mem 118303  UNEXPECTED: rejected by Written script
+line 3: fee 241892, 1159 bytes, cpu 47910961, mem 120721  UNEXPECTED: rejected by Written script
   NEVER USED: Written exercise
   NEVER USED: Written last exercise
   NEVER USED: Written lapse
   NEVER USED: Written buy
   NEVER USED: Listed cancel
   NEVER USED: Listed buy
-total fee 418132
+total fee 419493
 ```
 
 The `Listed` script accepts the payment and the output with 2,000 claims issued. The `Written`

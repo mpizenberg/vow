@@ -14,7 +14,7 @@ pub type Redeemer {
   Close
   Insure
   End
-  Settle
+  Settle { own: Data, policy: Data, next: Data, sign: Data, event: Data }
   Expire
   Unknown
 }
@@ -118,7 +118,15 @@ fn insurance(ctx: Context) -> Bool {
                 let id = un_list_data(first(second(purpose)))
                 let locked = second_int(id)
                 let id = head_list(id)
-                let next = at(outputs, own)
+                // The input that ends beside the pool has its position before.
+                let next = at(
+                  outputs,
+                  when as_redeemer(redeemer) is {
+                    Exchange -> second(redeemer)
+                    Insure -> second(redeemer)
+                    _ -> third(redeemer)
+                  },
+                )
                 let next_value = value_of(next)
                 let before = assets(value)
                 let after = assets(next_value)
@@ -171,7 +179,7 @@ fn insurance(ctx: Context) -> Bool {
                               )
                         }
                         Insure -> {
-                          let made = at(outputs, second(redeemer))
+                          let made = at(outputs, third(redeemer))
                           let made_value = value_of(made)
                           let start = third(datum_of(made))
                           let next_locked = un_i_data(
@@ -211,10 +219,8 @@ fn insurance(ctx: Context) -> Bool {
                           let cover = un_i_data(second(slots))
                           let start = un_i_data(third(slots))
                           when as_redeemer(redeemer) is {
-                            Settle -> {
-                              let event = second(
-                                at(reference_inputs, vow.fourth(redeemer)),
-                              )
+                            Settle { sign, event, .. } -> {
+                              let event = second(at(reference_inputs, event))
                               let num = un_list_data(datum_of(event))
                               let den = tail_list(num)
                               let num = un_i_data(head_list(num))
@@ -224,7 +230,7 @@ fn insurance(ctx: Context) -> Bool {
                                 withdrawals,
                                 signatories,
                                 owner_of(owned),
-                                third(redeemer),
+                                sign,
                               )
                                 |> both(
                                     lookup_value(

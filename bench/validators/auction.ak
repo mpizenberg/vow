@@ -4,8 +4,8 @@ use aiken/builtin.{
   value_data,
 }
 use vow.{
-  Context, Tx, at, both, datum_of, earliest, first, latest, none, receives,
-  second, third,
+  Context, Tx, at, both, datum_of, earliest, first, fourth, latest, none,
+  receives, second, third,
 }
 
 pub type Redeemer {
@@ -19,18 +19,18 @@ fn as_redeemer(d: Data) -> Redeemer {
   read(d)
 }
 
-// Datum: seller, item (policy, name), money (policy, name), bidder, step, until.
+// Datum: tag, seller, item (policy, name), money (policy, name), bidder, step, until.
 validator lot {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let ref = first(purpose)
     let datum = second(purpose)
     let Tx { inputs, outputs, validity, .. } = tx
-    let own = un_i_data(first(redeemer))
-    let input = head_list(drop_list(own, inputs))
+    let own = first(redeemer)
+    let input = at(inputs, own)
     let out = second(input)
     let value = un_value_data(second(out))
-    let seller = un_list_data(first(datum))
+    let seller = tail_list(un_list_data(first(datum)))
     let item_name = drop_list(2, seller)
     let policy = tail_list(item_name)
     let name = tail_list(policy)
@@ -56,13 +56,13 @@ validator lot {
       |> both(
           when as_redeemer(redeemer) is {
             Raise -> {
-              let next = head_list(drop_list(own, outputs))
+              let next = at(outputs, second(redeemer))
               let next_money = lookup_value(
                 policy_bytes,
                 name_bytes,
                 un_value_data(second(next)),
               )
-              pays(at(outputs, third(redeemer)), head_list(bidder))
+              pays(at(outputs, fourth(redeemer)), head_list(bidder))
                 |> both(latest(validity) <= end)
                 |> both(next_money >= 1)
                 |> both(
@@ -80,18 +80,21 @@ validator lot {
                           [
                             list_data(
                               cons_list(
-                                head_list(seller),
+                                own,
                                 cons_list(
-                                  head_list(tail_list(seller)),
+                                  head_list(seller),
                                   cons_list(
-                                    head_list(item_name),
+                                    head_list(tail_list(seller)),
                                     cons_list(
-                                      head_list(policy),
+                                      head_list(item_name),
                                       cons_list(
-                                        head_list(name),
+                                        head_list(policy),
                                         cons_list(
-                                          first(at(outputs, second(redeemer))),
-                                          step,
+                                          head_list(name),
+                                          cons_list(
+                                            first(at(outputs, third(redeemer))),
+                                            step,
+                                          ),
                                         ),
                                       ),
                                     ),

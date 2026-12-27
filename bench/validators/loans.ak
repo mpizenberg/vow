@@ -106,8 +106,8 @@ validator loan {
         let ends = fn(returned) {
           bonds(un_value_data(mint)) + held + returned == 0
         }
-        let signed = fn() {
-          approves(withdrawals, signatories, owner_of(out), second(redeemer))
+        let signed = fn(position) {
+          approves(withdrawals, signatories, owner_of(out), position)
         }
         let pays = fn(position, to) {
           let paid = at(outputs, position)
@@ -117,19 +117,19 @@ validator loan {
             fail
           }
         }
-        let repays = fn(least) {
-          signed()
+        let repays = fn(least, sign, payment) {
+          signed(sign)
             |> both(latest(validity) <= un_i_data(head_list(deadline)))
             |> both(
                 least <= lookup_value(
                   first_bytes(asset),
                   first_bytes(asset_name),
-                  pays(third(redeemer), head_list(lender)),
+                  pays(payment, head_list(lender)),
                 ),
               )
         }
         let becomes = fn(value, slots) {
-          at(outputs, index) == constr_data(
+          at(outputs, second(redeemer)) == constr_data(
             0,
             [
               first(out),
@@ -145,7 +145,7 @@ validator loan {
           |> both(
               when as_redeemer(redeemer) is {
                 Pay -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let next_due_ = head_list(
                     drop_list(4, un_list_data(datum_of(next))),
                   )
@@ -157,7 +157,7 @@ validator loan {
                     name,
                     un_value_data(second(next)),
                   )
-                  repays(due - next_due)
+                  repays(due - next_due, third(redeemer), vow.fourth(redeemer))
                     |> both(next_due >= 1)
                     |> both(next_due < due)
                     |> both(
@@ -181,16 +181,20 @@ validator loan {
                         ),
                       )
                 }
-                Settle -> repays(due) |> both(ends(0))
+                Settle ->
+                  repays(due, second(redeemer), third(redeemer))
+                    |> both(ends(0))
                 Assign -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let to = head_list(tail_list(un_list_data(datum_of(next))))
-                  ( bonds(pays(second(redeemer), to)) >= 1 )
+                  ( bonds(pays(third(redeemer), to)) >= 1 )
                     |> both(becomes(second(out), cons_list(to, asset)))
                 }
                 Seize -> after(deadline) |> both(ends(1))
                 Unlock ->
-                  signed() |> both(after(tail_list(deadline))) |> both(ends(0))
+                  signed(second(redeemer))
+                    |> both(after(tail_list(deadline)))
+                    |> both(ends(0))
                 _ -> fail
               },
             )
@@ -201,7 +205,7 @@ validator loan {
 
 pub type Choice {
   Cancel(Data)
-  Accept(Int, Data, Data, Data, Data)
+  Accept(Data, Data, Data, Data, Data, Data)
   UnknownChoice
 }
 
@@ -221,7 +225,7 @@ validator offer(loan_hash: Data) {
     let lender = un_list_data(first(datum))
     let signed = fn(who, sign) { approves(withdrawals, signatories, who, sign) }
     when as_choice(redeemer) is {
-      Accept(own, sign, start_, choice, payment) -> {
+      Accept(own, next, sign, start_, choice, payment) -> {
         let loan_bytes = un_b_data(loan_hash)
         let borrower = tail_list(lender)
         let asset = tail_list(borrower)
@@ -238,8 +242,8 @@ validator offer(loan_hash: Data) {
         )
         let pledge_num = tail_list(tail_list(pledge))
         let pledge_den = second_int(pledge_num)
-        let input = head_list(drop_list(own, inputs))
-        let next = head_list(drop_list(own, outputs))
+        let input = at(inputs, own)
+        let next = at(outputs, next)
         let paid = at(outputs, payment)
         let next_slots = un_list_data(datum_of(next))
         let id = head_list(next_slots)
@@ -268,6 +272,7 @@ validator offer(loan_hash: Data) {
               ),
             )
           |> both(first(input) == ref)
+          |> both(id_bytes == vow.id_from(ref))
           |> both(first(paid) == head_list(lender))
           |> both(datum_of(paid) == ref)
           |> both(latest(validity) <= un_i_data(head_list(tail_list(grace))))

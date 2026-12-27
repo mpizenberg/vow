@@ -3,7 +3,9 @@ use aiken/builtin.{
   lookup_value, tail_list, un_b_data, un_i_data, un_list_data, un_value_data,
   value_data,
 }
-use vow.{Context, Tx, at, both, earliest, first, latest, none, second, third}
+use vow.{
+  Context, Tx, at, both, earliest, first, fourth, latest, none, second, third,
+}
 
 pub type Redeemer {
   Control
@@ -29,12 +31,12 @@ fn as_redeemer(d: Data) -> Redeemer {
   read(d)
 }
 
-// Datum: owners, agent, budget (policy, name, amount), spent, period, renews.
+// Datum: tag, owners, agent, budget (policy, name, amount), spent, period, renews.
 validator account {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let Tx { inputs, outputs, validity, signatories, .. } = tx
-    let owners = un_list_data(first(second(purpose)))
+    let owners = tail_list(un_list_data(first(second(purpose))))
     let agent = tail_list(owners)
     let policy = tail_list(agent)
     let name = tail_list(policy)
@@ -59,9 +61,9 @@ validator account {
         let amount_slot = head_list(amount)
 
         // The agent takes some of the budget.
-        let own = un_i_data(first(redeemer))
-        let input = head_list(drop_list(own, inputs))
-        let next = head_list(drop_list(own, outputs))
+        let own = first(redeemer)
+        let input = at(inputs, own)
+        let next = at(outputs, second(redeemer))
         let out = second(input)
         let policy_bytes = un_b_data(head_list(policy))
         let name_bytes = un_b_data(head_list(name))
@@ -85,7 +87,7 @@ validator account {
               fail
             }
           Renew -> {
-            let start = un_i_data(third(redeemer))
+            let start = un_i_data(fourth(redeemer))
             if ( start >= renews ) |> both(start <= earliest(validity)) {
               [
                 i_data(taken),
@@ -100,7 +102,7 @@ validator account {
         }
         ( first(input) == first(purpose) )
           |> both(
-              head_list(drop_list(un_i_data(second(redeemer)), signatories)) == head_list(
+              head_list(drop_list(un_i_data(third(redeemer)), signatories)) == head_list(
                 agent,
               ),
             )
@@ -119,14 +121,17 @@ validator account {
                     [
                       list_data(
                         cons_list(
-                          head_list(owners),
+                          own,
                           cons_list(
-                            head_list(agent),
+                            head_list(owners),
                             cons_list(
-                              head_list(policy),
+                              head_list(agent),
                               cons_list(
-                                head_list(name),
-                                cons_list(amount_slot, slots),
+                                head_list(policy),
+                                cons_list(
+                                  head_list(name),
+                                  cons_list(amount_slot, slots),
+                                ),
                               ),
                             ),
                           ),

@@ -91,8 +91,28 @@ The redeemer says where the consumed state and the payments are. Without loops, 
 and each has a finite number of paths, which makes checking the compiled script complete rather
 than bounded.
 
-The successor of the input at position `i` must be the output at position `i`. Two inputs can then
-never share a successor, without a tag in the datum.
+## What two inputs make can't look alike
+
+*Rejected: the successor of input `i` is output `i`.*
+
+If one output passed for what two inputs make, the assets of the other would be free to take. So something in each
+output has to say which input it comes from:
+
+- The successor of a state with a claim has its identity, which no other state has. When a state turns into one
+  with claims, the script checks that their name comes from the input that it spends.
+- A state without claims starts its datum with a tag, the index of the input that makes it. The script writes a new
+  one each time, and never reads the old one.
+- A payment to anyone else has the reference of the input in its datum. An index would save about 0.2% of a fee, but
+  other contracts count payments too, and indices mean nothing to them.
+
+An action that continues a state and makes another one gives both the same tag. The new one is then counted from the
+output after the successor, so they are never the same output.
+
+The redeemer says where the successor is. A rule about positions needs no tag, but the ledger sorts inputs, so
+nobody chooses the index of a state. Every wallet input that comes first then needs an output before the
+successor, often one with nothing but the least ada, about 1 ada that stays locked. Two contracts with such a
+rule could also want the same output. The tags and the checks around them cost at most 0.5% of the fees of a
+journey, 0.1% on average. Journeys that needed such outputs got cheaper.
 
 ## Actions that add up are checked as totals
 
@@ -482,7 +502,7 @@ A second one attacked the repaired compiler and found more. Three habits explain
 | What followed | What guards it now |
 | --- | --- |
 | An option was written with too much gold, because its policy looked at a decoy | The policy only accepts the output that holds most claims, and nobody hands out half of them |
-| A new loan and an old one shared an output, and a seal was left over | New members come after all successors |
+| A new loan and an old one shared an output, and a seal was left over | What two inputs make [can't look alike](#what-two-inputs-make-cant-look-alike) |
 | Positions -1 and 0 meant the same output, which settled two debts | A payment is counted from the one before it |
 | Two payments of ada to one person counted once | Each asset name has its own output |
 
@@ -543,8 +563,9 @@ false except for a sentence of the reference.
 
 Writing CIP-113 in Vow showed a fifth. In `regulated`, a holding made by hand could carry the mark that a new one
 gets. If it stayed at its address in the same transaction, a transfer took it for the new holding, and the tokens
-could go anywhere, out of reach of the rules. The Aiken version had the same mistake. New states now come after all
-successors, unless no state of their kind can stay, and every journey is attacked with such a double.
+could go anywhere, out of reach of the rules. The Aiken version had the same mistake. Tags now tell what each input
+makes, and every journey is attacked with such a double: a thief gets each output in turn, and looks for another one
+that the scripts accept in its place.
 
 Writing the tutorial showed a sixth. The prover knew the assets of a state by the names of its fields. When an action
 put another asset in a field, `pool.asset` was still the old amount to it. Anyone could turn a pool of gold into a

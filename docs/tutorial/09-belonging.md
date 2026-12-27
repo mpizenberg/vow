@@ -165,18 +165,18 @@ alice redeem(1_000_000) on pool
 
 ```console
 $ vow play sound.vow credit.journey
-Pool 1502 bytes, Loan 1502 bytes
-line 6: fee 220304, 855 bytes, cpu 19068809, mem 58888
-line 7: fee 215724, 772 bytes, cpu 19003525, mem 42882
-line 8: fee 226860, 975 bytes, cpu 28875754, mem 68742
-line 9: fee 224193, 973 bytes, cpu 14626829, mem 41849  rejected by Pool script
-line 10: fee 226860, 975 bytes, cpu 28875754, mem 68742
-line 11: fee 226527, 912 bytes, cpu 36890381, mem 101008
-line 12: fee 224803, 878 bytes, cpu 35345479, mem 98972  rejected by Pool script
-line 13: fee 224823, 878 bytes, cpu 35393479, mem 99272
-line 14: fee 214580, 746 bytes, cpu 19003525, mem 42882
-line 15: fee 209964, 644 bytes, cpu 13226592, mem 47887
-total fee 1765642
+Pool 1560 bytes, Loan 1560 bytes
+line 6: fee 221174, 855 bytes, cpu 19066852, mem 58888
+line 7: fee 216638, 773 bytes, cpu 19001638, mem 42882
+line 8: fee 227815, 976 bytes, cpu 28967910, mem 69342
+line 9: fee 225148, 974 bytes, cpu 14718985, mem 42449  rejected by Pool script
+line 10: fee 227815, 976 bytes, cpu 28967910, mem 69342
+line 11: fee 224793, 846 bytes, cpu 38785530, mem 103838
+line 12: fee 223069, 812 bytes, cpu 37242585, mem 101802  rejected by Pool script
+line 13: fee 223089, 812 bytes, cpu 37290585, mem 102102
+line 14: fee 215494, 747 bytes, cpu 19001638, mem 42882
+line 15: fee 210846, 644 bytes, cpu 13153967, mem 48183
+total fee 1767664
 ```
 
 `with loan` names the second state that an action uses.

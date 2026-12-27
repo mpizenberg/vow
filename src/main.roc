@@ -275,7 +275,8 @@ assumptions = |syntax, checked| {
 
 hint_meaning : Str -> Str
 hint_meaning = |hint| match hint.split_on(":") {
-    ["own"] => "input of the state, and output that continues it"
+    ["own"] => "input of the state"
+    ["next"] => "output that continues the state"
     ["side"] => "input of the other state that ends"
     ["whole"] => "input of the state it belongs to"
     ["turn"] => "redeemer of the state it belongs to"
@@ -325,11 +326,12 @@ report = |scripts, done| {
             "  ${prefix}rejected by ${failed->Str.join_with(", ")}"
         }
         unfit = if !failed.is_empty() and !p.runs.is_empty() and Play.accepted({ ..p, tests: [] }) { "  UNEXPECTED: leaves a state that fails its test" } else { "" }
-        fooled = p.tests.join_map(|t| Attack.impostors(t.context).keep_if(|x| Play.test(t.kind, t.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: the test of ${t.kind} accepts ${x.what}"))->Str.join_with("")
+        fooled = p.tests.join_map(|t| Attack.impostors(t.context, scripts.find_first(|s| s.kind.name == t.kind).map_ok(|s| s.kind.head.len()) ?? 0).keep_if(|x| Play.test(t.kind, t.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: the test of ${t.kind} accepts ${x.what}"))->Str.join_with("")
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
         forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
-        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${unfit}${fooled}${disturbed}${forged}"
+        stolen = if Play.accepted(p) { Attack.thefts(p).map(|what| "  UNEXPECTED: ${what} can be stolen")->Str.join_with("") } else { "" }
+        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}"
     })
     # A case that no transaction takes may never have worked.
     unused = distinct(scripts).join_map(|s| {

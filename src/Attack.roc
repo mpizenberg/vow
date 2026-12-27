@@ -57,10 +57,10 @@ Attack :: [].{
         outputs.concat(mints).concat(signers).concat(redeemers).concat(shared).concat(times).concat(inputs).concat(Attack.forgeries(tx)).concat(nobodies(tx))
     }
 
-    ## What no script may accept: tokens for a state that this transaction doesn't create, or a new state
-    ## that is missing. Each token comes with all that its name ends with, in case one vouches for another.
+    ## What no script may accept: tokens for a state that this transaction doesn't create. Each token comes
+    ## with all that its name ends with, in case one vouches for another.
     forgeries : Ledger.Tx -> List({ what : Str, tx : Ledger.Tx })
-    forgeries = |tx| posing(tx).concat(tx.redeemers.map_with_index(|(purpose, redeemer), i| match (purpose, redeemer) {
+    forgeries = |tx| tx.redeemers.map_with_index(|(purpose, redeemer), i| match (purpose, redeemer) {
         (Mint(policy), Array([position, .. as plans])) => {
             identity = List.repeat(3, 28)
             Unique.of(plans).join_map(|plan| [("claims", identity), ("seals", [0].concat(identity))].map(|(what, name)| {
@@ -77,26 +77,37 @@ Attack :: [].{
             }))
         }
         _ => []
-    }).join())
+    }).join()
+
+    ## Outputs that a thief can have, because the scripts accept another one in their place: what two
+    ## states owe, or what continues them, or a new state.
+    thefts : Play.Played -> List(Str)
+    thefts = |p| {
+        accepts = |tx| Play.accepted({ ..p, tx, runs: Play.judge(p, tx, |_, code| code) })
+        p.tx.outputs.map_with_index(|o, i| (o, i)).keep_if(|(o, i)| {
+            anywhere = p.tx.outputs.map_with_index(|_, k| Data.I(Int.of_u64(k)))
+            o.datum.is_ok() and p.tx.outputs.drop_at(i).any(|x| x.address == o.address) and [p.tx].concat(disguised(p.tx, i)).concat(unclaimed(p.tx)).any(|tx| {
+                robbed = { ..tx, outputs: tx.outputs.update(i, |_| { ..o, address: thief, datum: Err(NoDatum) }) ?? [] }
+                !accepts(robbed) and robbed.redeemers.map_with_index(|(q, r), k| with_number(r, |_| anywhere).map(|x| {
+                    ..robbed,
+                    redeemers: robbed.redeemers.update(k, |_| (q, x)) ?? [],
+                })).join().any(accepts)
+            })
+        }).map(|(_, i)| "output ${i.to_str()}")
+    }
 
     ## The same transaction, in which another contract takes part too. This must not change a verdict.
-    ## Whatever is foreign comes last, because redeemers hold positions. New states come after as many
-    ## outputs as there are inputs, so beside one the other contract doesn't spend anything.
+    ## Whatever is foreign comes last, because redeemers hold positions.
     in_company : Ledger.Tx -> Ledger.Tx
     in_company = |tx| {
         last = List.repeat(255, 28)
         stranger = { pay: Ledger.Cred.Script(last), stake: Err(NoStake) }
         output = { address: stranger, value: Ledger.set(Ledger.ada(3_000_000), last, [1], Int.one), datum: Ok(Data.Constr(2, [Data.I(Int.one)])), script: Err(NoScript) }
         input = { ref: { id: List.repeat(255, 32), index: 0 }, output }
-        beside_new = tx.outputs.drop_first(tx.inputs.len()).any(|o| match o.address.pay {
-            Script(_) => Bool.True
-            Key(_) => Bool.False
-        })
-        (spent, spends) = if beside_new { ([], []) } else { ([input], [Ledger.Purpose.Spend(input.ref)]) }
-        purposes = spends.append(Ledger.Purpose.Mint(last))
+        purposes = [Ledger.Purpose.Spend(input.ref), Ledger.Purpose.Mint(last)]
         {
             ..tx,
-            inputs: tx.inputs.concat(spent),
+            inputs: tx.inputs.append(input),
             references: tx.references.append({ ..input, ref: { ..input.ref, index: 1 } }),
             outputs: tx.outputs.append(output),
             mint: Ledger.set(tx.mint, last, [1], Int.of(-1)),
@@ -106,11 +117,16 @@ Attack :: [].{
     }
 
     ## The output of a state with someone who can't be paid or approve, or with less than nothing.
-    impostors : Data -> List({ what : Str, data : Data })
-    impostors = |output| match output {
+    ## The first `head` slots of its datum are not its own numbers.
+    impostors : Data, U64 -> List({ what : Str, data : Data })
+    impostors = |output, head| match output {
         Constr(tag, [address, value, datum, script]) => {
+            own_numbers = match datum {
+                Constr(_, [Array(slots)]) | Constr(_, [Constr(_, slots)]) => Unique.of(slots.drop_first(head).join_map(numbers))
+                _ => []
+            }
             altered = people(datum).join_map(|person| broken(person).map(|nobody| { what: "someone who is ${nobody.what}", data: replaced(datum, person, nobody.data) }))
-                .concat(numbers(datum).drop_if(|n| n.is_negative()).map(|n| { what: "${n.to_str()} below zero", data: replaced(datum, Data.I(n), Data.I(Int.minus(Int.of(-1), n))) }))
+                .concat(own_numbers.drop_if(|n| n.is_negative()).map(|n| { what: "${n.to_str()} below zero", data: replaced(datum, Data.I(n), Data.I(Int.minus(Int.of(-1), n))) }))
             altered.map(|x| { ..x, data: Data.Constr(tag, [address, value, x.data, script]) })
         }
         _ => []
@@ -134,26 +150,46 @@ Attack :: [].{
 thief : Ledger.Address
 thief = { pay: Ledger.Cred.Key(List.repeat(7, 28)), stake: Err(NoStake) }
 
-# A state that stays looks just like a new one beside it, whose assets go to a thief. Anyone can prepare
-# this by hand, because no script runs when a state without claims is created.
-posing : Ledger.Tx -> List({ what : Str, tx : Ledger.Tx })
-posing = |tx| tx.outputs.map_with_index(|new, p| tx.inputs.map_with_index(|input, i| match tx.outputs.get(i) {
-    Ok(next) if i != p and new.datum.is_ok() and next.address == new.address and input.output.address == new.address => {
-        disguised = {
+# All that tells a state that stays from a new one beside it is its tag. Anyone can prepare this by hand,
+# because no script runs when a state without claims is created.
+disguised : Ledger.Tx, U64 -> List(Ledger.Tx)
+disguised = |tx, p| tx.inputs.map_with_index(|input, i| tx.outputs.map_with_index(|next, q| match tx.outputs.get(p) {
+    Ok(new) if q != p and next.address == new.address and input.output.address == new.address => {
+        tag = Data.I(Int.of_u64(i))
+        (new.datum.map_ok(|d| with_number(d, |_| [tag])) ?? []).map(|d| {
             ..tx,
-            inputs: tx.inputs.update(i, |_| { ..input, output: { ..input.output, datum: new.datum } }) ?? [],
-            outputs: (tx.outputs.update(i, |_| { ..next, datum: new.datum }) ?? []).update(p, |_| { ..new, address: thief, datum: Err(NoDatum) }) ?? [],
-        }
-        tx.redeemers.map_with_index(|(purpose, redeemer), k| match redeemer {
-            Constr(tag, fields) => fields.map_with_index(|f, j| (f, j)).keep_if(|(f, _)| f == Data.I(Int.of_u64(p))).map(|(_, j)| {
-                moved = Data.Constr(tag, fields.update(j, |_| Data.I(Int.of_u64(i))) ?? [])
-                { what: "input ${i.to_str()} posing as output ${p.to_str()}", tx: { ..disguised, redeemers: tx.redeemers.update(k, |_| (purpose, moved)) ?? [] } }
-            })
-            _ => []
-        }).join()
+            inputs: tx.inputs.update(i, |_| { ..input, output: { ..input.output, datum: Ok(d) } }) ?? [],
+            outputs: tx.outputs.update(q, |_| { ..next, datum: Ok(d) }) ?? [],
+        })
     }
     _ => []
 }).join()).join()
+
+# The same transaction without the claims of one new state.
+unclaimed : Ledger.Tx -> List(Ledger.Tx)
+unclaimed = |tx| tx.redeemers.map_with_index(|(purpose, redeemer), k| match (purpose, redeemer) {
+    (Mint(policy), Array([position, .. as plans])) => {
+        tokens = tx.mint.find_first(|(p, _)| p == policy).map_ok(|(_, t)| t) ?? []
+        tokens.map_with_index(|(name, _), i| {
+            ..tx,
+            mint: Ledger.set(tx.mint, policy, name, Int.zero),
+            redeemers: tx.redeemers.update(k, |_| (purpose, Data.Array([position].concat(plans.drop_at(i))))) ?? [],
+        })
+    }
+    _ => []
+}).join()
+
+# The same data with one of its numbers replaced, by each of those that `f` gives.
+with_number : Data, (Int -> List(Data)) -> List(Data)
+with_number = |d, f| {
+    among = |items, wrap| items.map_with_index(|x, i| with_number(x, f).map(|y| wrap(items.update(i, |_| y) ?? []))).join()
+    match d {
+        I(n) => f(n)
+        Constr(tag, items) => among(items, |all| Data.Constr(tag, all))
+        Array(items) => among(items, |all| Data.Array(all))
+        _ => []
+    }
+}
 
 # The same transaction, in which someone that it names in a new state can't be paid or can't approve.
 nobodies : Ledger.Tx -> List({ what : Str, tx : Ledger.Tx })
@@ -274,6 +310,6 @@ inside = |items, wrap| items.map_with_index(|x, i| datum_variants(x).map(|v| {
 
 # A number that is already below zero needs no change to be wrong.
 expect {
-    altered = |n| Attack.impostors(Data.Constr(0, [Data.I(Int.zero), Data.I(Int.zero), Data.Constr(0, [Data.I(Int.of(n))]), Data.I(Int.zero)])).len()
+    altered = |n| Attack.impostors(Data.Constr(0, [Data.I(Int.zero), Data.I(Int.zero), Data.Constr(2, [Data.Array([Data.I(Int.of(n))])]), Data.I(Int.zero)]), 0).len()
     altered(-1) == 0 and altered(1) == 1
 }

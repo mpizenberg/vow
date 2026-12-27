@@ -5,7 +5,7 @@ use aiken/builtin.{
 }
 use vow.{
   Context, Minting, Spending, Tx, approves, as_purpose, at, both, datum_of,
-  earliest, first, is_short, latest, none, second, second_int, supply,
+  earliest, first, is_short, latest, none, second, second_int, supply, third,
   with_value,
 }
 
@@ -89,8 +89,8 @@ validator written {
         let held = held_in(value)
         let issued = supply() - held
         let burnt = fn(n) { held_in(un_value_data(mint)) + n == 0 }
-        let pays = fn(n) {
-          let paid = at(outputs, second(redeemer))
+        let pays = fn(position, n) {
+          let paid = at(outputs, position)
           ( first(paid) == head_list(writer) )
             |> both(n >= 1)
             |> both(datum_of(paid) == ref)
@@ -109,12 +109,12 @@ validator written {
           |> both(
               when as_redeemer(redeemer) is {
                 Exercise -> {
-                  let next = at(outputs, first(redeemer))
+                  let next = at(outputs, second(redeemer))
                   let next_held = held_in(un_value_data(second(next)))
                   let n = next_held - held
                   let give = un_b_data(head_list(tail_list(writer)))
                   let give_name = un_b_data(head_list(give_name))
-                  pays(n)
+                  pays(third(redeemer), n)
                     |> both(
                         next == with_value(
                           out,
@@ -132,7 +132,8 @@ validator written {
                         ),
                       )
                 }
-                LastExercise -> pays(issued) |> both(burnt(supply()))
+                LastExercise ->
+                  pays(second(redeemer), issued) |> both(burnt(supply()))
                 Lapse ->
                   approves(
                     withdrawals,
@@ -152,7 +153,7 @@ validator written {
 
 pub type Choice {
   Cancel(Data)
-  Buy(Int, Data, Data)
+  Buy(Data, Data, Data, Data)
   UnknownChoice
 }
 
@@ -171,7 +172,7 @@ validator listed(written_hash: Data) {
     let writer = un_list_data(first(datum))
     let writer_address = head_list(writer)
     when as_choice(redeemer) is {
-      Buy(own, term, payment) -> {
+      Buy(own, next, term, payment) -> {
         let written = un_b_data(written_hash)
         let give_name = tail_list(tail_list(writer))
         let premium = un_list_data(
@@ -186,11 +187,12 @@ validator listed(written_hash: Data) {
         let premium_amount = tail_list(premium_name)
         let strike = tail_list(premium_amount)
         let amount = second_int(give_name)
-        let input = head_list(drop_list(own, inputs))
-        let next = head_list(drop_list(own, outputs))
+        let input = at(inputs, own)
+        let next = at(outputs, next)
         let paid = at(outputs, payment)
         let id = head_list(un_list_data(datum_of(next)))
         ( first(input) == ref )
+          |> both(un_b_data(id) == vow.id_from(ref))
           |> both(amount <= most())
           |> both(first(paid) == writer_address)
           |> both(datum_of(paid) == ref)

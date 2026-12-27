@@ -3,8 +3,8 @@ use aiken/builtin.{
   un_list_data, un_value_data,
 }
 use vow.{
-  Context, Tx, at, both, datum_of, earliest, first, latest, receives, second,
-  second_int, third, with_value,
+  Context, Tx, at, both, datum_of, earliest, first, latest, receives, retagged,
+  second, second_int, third,
 }
 
 pub type Redeemer {
@@ -19,13 +19,13 @@ fn as_redeemer(d: Data) -> Redeemer {
   read(d)
 }
 
-// Datum: sponsor, judge (policy, name), until, grace.
+// Datum: tag, sponsor, judge (policy, name), until, grace.
 validator prize {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let Tx { inputs, reference_inputs, outputs, validity, .. } = tx
     let ref = first(purpose)
-    let sponsor = un_list_data(first(second(purpose)))
+    let sponsor = tail_list(un_list_data(first(second(purpose))))
     let judge = tail_list(sponsor)
     let until_slot = tail_list(tail_list(judge))
     let end = fn() { un_i_data(head_list(until_slot)) + second_int(until_slot) }
@@ -40,12 +40,16 @@ validator prize {
       |> both(
           when as_redeemer(redeemer) is {
             Add -> {
-              let next = at(outputs, index)
+              let next = at(outputs, second(redeemer))
               let after = lookup_value("", "", un_value_data(second(next)))
               ( latest(validity) <= un_i_data(head_list(until_slot)) )
                 |> both(lookup_value("", "", value) < after)
                 |> both(
-                    next == with_value(out, insert_value("", "", after, value)),
+                    next == retagged(
+                      out,
+                      index,
+                      insert_value("", "", after, value),
+                    ),
                   )
             }
             Award -> {

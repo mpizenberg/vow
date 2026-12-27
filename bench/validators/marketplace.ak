@@ -113,13 +113,13 @@ fn shares(outputs: List<Data>, price: List<Data>, ref: Data) -> Bool {
       )
 }
 
-// Datum: seller, price (policy, name, amount), cuts (address, share).
+// Datum: tag, seller, price (policy, name, amount), cuts (address, share).
 validator listing {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let Tx { outputs, withdrawals, signatories, .. } = tx
     let ref = first(purpose)
-    let slots = un_list_data(first(second(purpose)))
+    let slots = tail_list(un_list_data(first(second(purpose))))
     let price = tail_list(slots)
     let sold = fn(outputs) {
       let paid = head_list(outputs)

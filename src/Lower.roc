@@ -18,12 +18,20 @@ import Validate
 
 Lower :: [].{
     # A way through a script, with what its redeemer must supply, by name:
-    # `own` is the position of the state's input, `side` of the one that ends beside it, `sign:k` of
-    # an approval, `pay:k` of a payment's output, `ref:q` of what publishes the fact `q`, `seed` of
-    # the input that names a new state, `new` of its output. Names that start with `arg:` are parts
-    # of typed parameters. A state that ends beside its whole finds it at `whole`, and its redeemer
-    # at `turn`.
+    # `own` is the position of the state's input, `side` of the one that ends beside it, `next` of the
+    # output that continues the state, `sign:k` of an approval, `pay:k` of a payment's output, `ref:q`
+    # of what publishes the fact `q`, `seed` of the input that names a new state, `new` of its output.
+    # Names that start with `arg:` are parts of typed parameters. A state that ends beside its whole
+    # finds it at `whole`, and its redeemer at `turn`.
     Case : { rule : Rule.Rule, hints : List(Str) }
+
+    ## Whether the payments of a rule are counted from the output that continues the state. A state that it
+    ## creates has the same tag and could look just like that one.
+    is_after_next : Rule.Rule -> Bool
+    is_after_next = |r| r.payments.any(|p| p.made.map_ok(|c| c.head.contains(Tag)) ?? Bool.False) and match r.next {
+        Stays | Turns(_) => Bool.True
+        _ => Bool.False
+    }
 
     ## The case of a state that ends beside its whole, and the one that mints seals.
     guided : Str
@@ -175,19 +183,39 @@ spent_datum = Expr.field(Expr.field(script_info, 1), 0)
 side_output : Expr
 side_output = Expr.fields(Expr.field(Expr.at(inputs, hint("side")), 1))
 
-# The output that continues the state.
+# The output that continues the state. What its datum starts with keeps it from continuing another one.
 next_output : Expr
-next_output = Expr.at(outputs, hint("own"))
+next_output = Expr.at(outputs, hint("next"))
+
+# The tag of what the state being spent makes.
+own_tag : Expr
+own_tag = Expr.from_int(hint("own"))
+
+# The slots before the fields of a state that the one being spent makes.
+head_slots : List(Model.Head), Expr -> List(Expr)
+head_slots = |head, id| head.map(|h| match h {
+    Identity => id
+    Tag => own_tag
+})
 
 next_slots : Try(U64, [NoMark]) -> Expr
 next_slots = |mark| slots_in(datum_of(Expr.fields(next_output)), mark)
 
 # Each payment is counted from the one before it, so no output serves for two.
-pay_output : U64 -> Expr
-pay_output = |k| Expr.at(pay_from(k), hint("pay:${k.to_str()}"))
+pay_output : Rule.Rule, U64 -> Expr
+pay_output = |r, k| Expr.at(pay_from(r, k), hint("pay:${k.to_str()}"))
 
-pay_from : U64 -> Expr
-pay_from = |k| if k == 0 { outputs } else { Expr.Rest(Expr.Call(Prim.drop_list, [hint("pay:${(k - 1).to_str()}"), pay_from(k - 1)]), 1) }
+pay_from : Rule.Rule, U64 -> Expr
+pay_from = |r, k| {
+    after = |name, list| Expr.Rest(Expr.Call(Prim.drop_list, [hint(name), list]), 1)
+    if k > 0 {
+        after("pay:${(k - 1).to_str()}", pay_from(r, k - 1))
+    } else if Lower.is_after_next(r) {
+        after("next", outputs)
+    } else {
+        outputs
+    }
+}
 
 lookup : Model.Asset, Expr -> Expr
 lookup = |asset, value| Expr.Call(Prim.lookup_coin, [asset.policy, asset.name, value])
@@ -240,7 +268,7 @@ script = |checked, params, done, group| {
         },
         formula,
     ])
-    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(checked.protocol, k, r), k, r), expand(params, done, group, k, r, Spent)), r))
+    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(k, r), k, r), expand(params, done, group, k, r, Spent)), r))
     (joint, single) = (rules.keep_if(|(_, r)| r.side.is_ok()), rules.drop_if(|(_, r)| r.side.is_ok()))
     # What ends beside its whole only checks that the script of the whole looks after it.
     guided = if joint.is_empty() { [] } else { [part(following(single.len()), guided_rule(whole.name))] }
@@ -371,7 +399,7 @@ shown = |r, name| {
         _ => []
     }
     beside = r.payments.map_with_index(|p, k| match p.made {
-        Ok(c) => [{ c, output: Expr.fields(pay_output(k)) }]
+        Ok(c) => [{ c, output: Expr.fields(pay_output(r, k)) }]
         Err(_) => []
     }).join()
     next.concat(beside).fold(Err(Hidden), |found, { c, output }| {
@@ -388,7 +416,7 @@ shown = |r, name| {
                 Err(_) => Bool.False
             }
         }) ? |_| Hidden
-        Ok(Expr.Item(slots_in(datum_of(output), c.mark), i + c.first))
+        Ok(Expr.Item(slots_in(datum_of(output), c.mark), i + c.head.len()))
     })
 }
 
@@ -400,9 +428,12 @@ slots_in : Expr, Try(U64, [NoMark]) -> Expr
 slots_in = |datum, mark| if mark.is_ok() { Expr.fields(datum) } else { Expr.as_list(datum) }
 
 datum_with : List(Expr), Try(U64, [NoMark]) -> Expr
-datum_with = |slots, mark| inline(match mark {
-    Ok(k) => Expr.constr(k.to_i128(), slots)
-    Err(_) => Expr.Call(Prim.list_data, [Expr.list_of(slots)])
+datum_with = |slots, mark| datum_of_slots(Expr.list_of(slots), mark)
+
+datum_of_slots : Expr, Try(U64, [NoMark]) -> Expr
+datum_of_slots = |slots, mark| inline(match mark {
+    Ok(k) => Expr.Call(Prim.constr_data, [Expr.int(k.to_i128()), slots])
+    Err(_) => Expr.Call(Prim.list_data, [slots])
 })
 
 mark_of : List(Model.Kind), Try(Str, _) -> Try(U64, [NoMark])
@@ -474,11 +505,11 @@ part = |formula, rule| {
     unique = Unique.of(found)
     # The own position comes first in every case, so that all cases read it the same way.
     # A state that ends beside this one finds its own position next.
-    (own, others) = (unique.keep_if(|n| n == "own"), unique.drop_if(|n| n == "own"))
-    hints = own.concat(others.keep_if(|n| n == "side")).concat(others.drop_if(|n| n == "side"))
+    leading = ["own", "side", "next"].keep_if(|n| unique.contains(n))
+    hints = leading.concat(unique.drop_if(|n| leading.contains(n)))
     # An input proves to be the state being spent by its reference.
-    identity = if own.is_empty() { [] } else { [Expr.same_data(Expr.field(Expr.at(inputs, hint("own")), 0), own_ref)] }
-    { rule, hints, formula: Expr.Formula.All(identity.append(formula)) }
+    itself = if !unique.contains("own") { [] } else { [Expr.same_data(Expr.field(Expr.at(inputs, hint("own")), 0), own_ref)] }
+    { rule, hints, formula: Expr.Formula.All(itself.append(formula)) }
 }
 
 # Picks a case from a redeemer built by `Lower.redeemer`.
@@ -520,7 +551,7 @@ quantities = |kind, rule| {
         { name: "final ${Rule.quantity(kind, c.asset)}", expr: if Ok(c.asset.key) == kind.claim { Expr.subtract(Expr.int(Model.whole_supply), held) } else { held } }
     })
     numbers = |c, slots, prefix| c.slots.map_with_index(|s, i| match s {
-        Computed(name, _) => [{ name: "${prefix} ${name}", expr: Expr.as_int(Expr.Item(slots, i + c.first)) }]
+        Computed(name, _) => [{ name: "${prefix} ${name}", expr: Expr.as_int(Expr.Item(slots, i + c.head.len())) }]
         Stored(_) => []
     }).join()
     next_numbers = match rule.next {
@@ -528,12 +559,12 @@ quantities = |kind, rule| {
         _ => []
     }
     fields = rule.payments.map_with_index(|p, k| match p.made {
-        Ok(c) => numbers(c, slots_in(datum_of(Expr.fields(pay_output(k))), c.mark), "new")
+        Ok(c) => numbers(c, slots_in(datum_of(Expr.fields(pay_output(rule, k))), c.mark), "new")
         Err(_) => []
     }).join().concat(next_numbers)
     paid = rule.payments.map_with_index(|p, k| p.lines.map(|l| {
         name: Rule.paid(k, l.asset),
-        expr: lookup(l.asset, Expr.as_value(Expr.field(pay_output(k), 1))),
+        expr: lookup(l.asset, Expr.as_value(Expr.field(pay_output(rule, k), 1))),
     })).join()
     bound = |side| Expr.as_int(Expr.field(Expr.field(Expr.field(tx(7), side), 0), 0))
     times_read = [{ name: "now.from", expr: bound(0) }, { name: "now.until", expr: bound(1) }]
@@ -555,7 +586,7 @@ quantities = |kind, rule| {
     everyone = if last == 0 {
         { outputs: Expr.Call(Prim.drop_list, [hint("pay:0"), outputs]), datum: inline(own_ref) }
     } else {
-        { outputs: pay_from(last), datum: Expr.data(Data.Constr(0, [])) }
+        { outputs: pay_from(rule, last), datum: Expr.data(Data.Constr(0, [])) }
     }
     { read, through_finals, everyone }
 }
@@ -692,8 +723,8 @@ approved = |a, name| {
 
 # ---- spending ----
 
-spending : Model.Protocol, Model.Kind, Rule.Rule -> Expr.Formula
-spending = |protocol, kind, rule| {
+spending : Model.Kind, Rule.Rule -> Expr.Formula
+spending = |kind, rule| {
     own = Model.variable(kind.name)
     q = quantities(kind, rule)
     own_value = Expr.Free("${own}.value")
@@ -708,26 +739,20 @@ spending = |protocol, kind, rule| {
     })
     tag = inline(own_ref)
     paid = rule.payments.map_with_index(|p, k| {
-        out = pay_output(k)
+        out = pay_output(rule, k)
         checks = match p.made {
-            # Its identity, or else the mark of the payment, tells apart what two states create in one
-            # transaction.
-            Ok(c) => (if k == 0 and Model.goes_on(protocol, c.kind) {
-                # Successors sit where their inputs do, and one of them could look just like this. New
-                # states come first among payments, which are in order.
-                [Expr.empty_list(Expr.Call(Prim.drop_list, [hint("pay:0"), inputs]))]
-            } else {
-                []
-            }).concat([
-                Expr.same_data(Expr.field(out, 2), if c.first > 0 {
-                    datum_with([Expr.from_bytes(Expr.Free("${own}.id"))].concat(slot_exprs(c, q)), c.mark)
+            # What its datum starts with, or else the mark of the payment, tells apart what two states create
+            # in one transaction.
+            Ok(c) => [
+                Expr.same_data(Expr.field(out, 2), if !c.head.is_empty() {
+                    datum_with(head_slots(c.head, Expr.from_bytes(Expr.Free("${own}.id"))).concat(slot_exprs(c, q)), c.mark)
                 } else if c.slots.is_empty() and c.mark.is_err() {
                     tag
                 } else {
                     datum_with(slot_exprs(c, q).append(own_ref), c.mark)
                 }),
                 Expr.has_tag(Expr.field(out, 3), 1),
-            ])
+            ]
             Err(_) => [Expr.same_data(Expr.field(out, 2), tag)]
         }
         address = match p.made {
@@ -738,7 +763,7 @@ spending = |protocol, kind, rule| {
     })
     # Like any payment, this one can hold more, such as the lovelace that the ledger asks for.
     everything_to = |address| {
-        out = pay_output(rule.payments.len())
+        out = pay_output(rule, rule.payments.len())
         # Claims and seals end with the state.
         without = |v, policy, name| Expr.Call(Prim.insert_coin, [policy, name, Expr.int(0), v])
         unclaimed = if kind.claim.is_ok() { without(final_value, Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id")) } else { final_value }
@@ -767,13 +792,23 @@ spending = |protocol, kind, rule| {
     }
     next = match rule.next {
         Stays => {
-            # The address before the value, and the datum and script after it, stay the same.
-            kept = Expr.Rest(own_output, 2)
+            # The address before the value, and the datum and script after it, stay the same. Only a tag
+            # changes.
+            kept = if kind.head.contains(Tag) {
+                old = Expr.Free("${own}.slots")
+                same_fields = Expr.Rest(old, kind.head.len())
+                Expr.Call(Prim.mk_cons, [datum_of_slots(Expr.starting(head_slots(kind.head, Expr.Item(old, 0)), same_fields), kind.mark), Expr.Rest(own_output, 3)])
+            } else {
+                Expr.Rest(own_output, 2)
+            }
             value = Expr.Call(Prim.value_data, [final_value])
-            same = Expr.Call(Prim.mk_cons, [Expr.Item(own_output, 0), Expr.Call(Prim.mk_cons, [value, kept])])
-            Expr.same_data(next_output, Expr.Call(Prim.constr_data, [Expr.int(0), same]))
+            Expr.same_data(next_output, Expr.Call(Prim.constr_data, [Expr.int(0), Expr.starting([Expr.Item(own_output, 0), value], kept)]))
         }
-        Turns(c) => Expr.same_data(next_output, turned(kind, q, final_value, c))
+        Turns(c) => {
+            # Claims prove that the new state is real, and their name that it comes from this one.
+            named = if c.claim.is_ok() and c.kind != kind.name { [Expr.same_bytes(Expr.Free("${Model.variable(c.kind)}.id"), identity(own_ref))] } else { [] }
+            Expr.Formula.All(named.append(Expr.same_data(next_output, turned(kind, q, final_value, c))))
+        }
         Ends(Ok(address)) => Expr.Formula.All([everything_to(address), forgotten].concat(unsealed))
         Ends(Err(_)) => Expr.Formula.All([forgotten].concat(unsealed))
         # The whole supply disappears, so no claim remains.
@@ -796,7 +831,7 @@ burnt = |minted, amount| Expr.same_int(Expr.add(minted, amount), Expr.int(0))
 turned : Model.Kind, Quantities, Expr, Model.Creation -> Expr
 turned = |kind, q, value, c| {
     same_kind = c.kind == kind.name
-    identity = if c.first == 0 { [] } else if same_kind { [Expr.Item(Expr.Free("${Model.variable(kind.name)}.slots"), 0)] } else { [Expr.from_bytes(Expr.Free("${Model.variable(c.kind)}.id"))] }
+    id = if same_kind { Expr.Item(Expr.Free("${Model.variable(kind.name)}.slots"), 0) } else { Expr.from_bytes(Expr.Free("${Model.variable(c.kind)}.id")) }
     address = if same_kind and c.stake == kind.stake {
         Expr.Item(own_output, 0)
     } else if same_kind {
@@ -809,10 +844,14 @@ turned = |kind, q, value, c| {
         kept = Poly.minus(Poly.of(Model.whole_supply), Rule.issued(c))
         Expr.Call(Prim.insert_coin, [Expr.Free("hash:${c.kind}"), Expr.Free("${Model.variable(c.kind)}.id"), Lower.arrange(kept, q.read), value])
     }
-    Expr.constr(0, [address, Expr.Call(Prim.value_data, [held]), datum_with(identity.concat(slot_exprs(c, q)), c.mark), no_script])
+    Expr.constr(0, [address, Expr.Call(Prim.value_data, [held]), datum_with(head_slots(c.head, id).concat(slot_exprs(c, q)), c.mark), no_script])
 }
 
 # ---- creating ----
+
+# Consuming an output happens once, so its reference names a state uniquely.
+identity : Expr -> Expr
+identity = |ref| Expr.Call(Prim.blake2b_224, [Expr.Call(Prim.cons_bytes, [Expr.as_int(Expr.field(ref, 1)), Expr.as_bytes(Expr.field(ref, 0))])])
 
 # The fields of the output that holds a new state.
 made : Expr
@@ -823,14 +862,12 @@ creating = |kind, rule| {
     own = Model.variable(kind.name)
     q = quantities(kind, rule)
     seed = Expr.field(Expr.at(inputs, hint("seed")), 0)
-    # Consuming an output happens once, so its reference names the state uniquely.
-    id = Expr.Call(Prim.blake2b_224, [Expr.Call(Prim.cons_bytes, [Expr.as_int(Expr.field(seed, 1)), Expr.as_bytes(Expr.field(seed, 0))])])
     slots = Expr.Free("${own}.slots")
     # Whoever creates the state chooses only what the action takes as a parameter.
     fixed = match rule.next {
         Appears(Ok(c)) => c.slots.map_with_index(|s, i| match s {
-            Stored(Free(name)) if name.starts_with("arg:") and shown(rule, name) == Ok(Expr.Item(slots_in(datum_of(made), c.mark), i + c.first)) => []
-            Stored(e) => [Expr.same_data(Expr.Item(slots, i + c.first), e)]
+            Stored(Free(name)) if name.starts_with("arg:") and shown(rule, name) == Ok(Expr.Item(slots_in(datum_of(made), c.mark), i + c.head.len())) => []
+            Stored(e) => [Expr.same_data(Expr.Item(slots, i + c.head.len()), e)]
             Computed(_, _) => []
         }).join()
         _ => []
@@ -844,7 +881,7 @@ creating = |kind, rule| {
         Err(_) => []
     }
     Expr.Formula.All([
-        Expr.same_bytes(Expr.as_bytes(Expr.Fst(Expr.Free("item"))), id),
+        Expr.same_bytes(Expr.as_bytes(Expr.Fst(Expr.Free("item"))), identity(seed)),
         Expr.same_int(Expr.as_int(Expr.Snd(Expr.Free("item"))), Expr.int(Model.whole_supply)),
         Expr.same_data(Expr.Item(slots, 0), Expr.Fst(Expr.Free("item"))),
         Expr.same_data(Expr.field(Expr.Item(made, 0), 0), Expr.Free("script:${kind.name}")),

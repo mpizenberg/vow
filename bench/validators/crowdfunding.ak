@@ -92,7 +92,7 @@ validator campaign {
                   ended(issued < goal)
                     |> both(burnt(supply()))
                 _ -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let after = money_in()(un_value_data(second(next)))
                   let n = after - money_in()(value)
                   // Money and pledges change places, one for one.

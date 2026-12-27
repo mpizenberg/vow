@@ -64,12 +64,12 @@ at 1700 to 1800: worker draw(400) on job
 
 ```console
 $ vow play salary.vow salary.journey
-Job 422 bytes
-line 2: fee 179229, 542 bytes, cpu 0, mem 0
-line 3: fee 204122, 870 bytes, cpu 21063224, mem 45269
-line 4: fee 202374, 870 bytes, cpu 9439461, mem 29496  rejected by Job script
-line 5: fee 204122, 870 bytes, cpu 21067138, mem 45269
-total fee 587473
+Job 432 bytes
+line 2: fee 179273, 543 bytes, cpu 0, mem 0
+line 3: fee 204464, 872 bytes, cpu 21486682, mem 46533
+line 4: fee 202664, 872 bytes, cpu 9570248, mem 30228  rejected by Job script
+line 5: fee 204464, 872 bytes, cpu 21486682, mem 46533
+total fee 588201
 ```
 
 ## Time as a burden
@@ -202,12 +202,12 @@ rejected at 86_402_000 to 86_403_000: eve expire() on rental
 
 ```console
 $ vow play violin.vow violin.journey
-Shelf 420 bytes, Rented 420 bytes
-line 2: fee 175665, 461 bytes, cpu 0, mem 0
-line 3: fee 204737, 883 bytes, cpu 21257430, mem 46283
-line 4: fee 195347, 713 bytes, cpu 7930202, mem 29832  rejected by Rented script
+Shelf 430 bytes, Rented 430 bytes
+line 2: fee 175709, 462 bytes, cpu 0, mem 0
+line 3: fee 205078, 885 bytes, cpu 21678931, mem 47547
+line 4: fee 195636, 715 bytes, cpu 8062946, mem 30564  rejected by Rented script
   NEVER USED: Shelf expire
-total fee 380402
+total fee 380787
 ```
 
 The `before start` condition prevents backdating. It still lets Mallory book the violin for the
@@ -221,12 +221,12 @@ Decide how far ahead a customer may book. Give them one day, then try the same r
 $ sed 's/before start$/before start, after start - 86_400_000/' violin.vow > bounded.vow
 
 $ head -3 violin.journey > attempt.journey; vow play bounded.vow attempt.journey
-Shelf 445 bytes, Rented 445 bytes
-line 2: fee 175665, 461 bytes, cpu 0, mem 0
-line 3: fee 203778, 889 bytes, cpu 8821081, mem 34131  UNEXPECTED: rejected by Shelf script
+Shelf 455 bytes, Rented 455 bytes
+line 2: fee 175709, 462 bytes, cpu 0, mem 0
+line 3: fee 204068, 891 bytes, cpu 8951868, mem 34863  UNEXPECTED: rejected by Shelf script
   NEVER USED: Shelf rent
   NEVER USED: Shelf expire
-total fee 379443
+total fee 379777
 ```
 
 This time you *want* the `UNEXPECTED` rejection. The same journey still expects the old rental to

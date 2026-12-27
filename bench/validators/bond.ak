@@ -5,7 +5,7 @@ use aiken/builtin.{
 }
 use vow.{
   Context, Minting, Spending, Tx, approves, as_purpose, at, both, earliest,
-  first, is_owned, latest, none, owner_of, second, second_int, supply,
+  first, is_owned, latest, none, owner_of, second, second_int, supply, third,
   with_value,
 }
 
@@ -128,14 +128,14 @@ validator issue {
                     withdrawals,
                     signatories,
                     owner_of(out),
-                    second(redeemer),
+                    third(redeemer),
                   )
                     |> both(latest(validity) <= first_int(due_slot))
                     |> both(first_int(until_slot) <= earliest(validity))
                     |> both(funded == 0)
                     |> both(issued >= first_int(target_slot))
                     |> both(
-                        at(outputs, index) == constr_data(
+                        at(outputs, second(redeemer)) == constr_data(
                           0,
                           [
                             first(out),
@@ -178,7 +178,7 @@ validator issue {
                     |> both(before * den == issued * worth())
                     |> burnt
                 _ -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let next_value = un_value_data(second(next))
                   let after = moneys(next_value)
                   let next_held = notes(next_value)

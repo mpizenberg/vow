@@ -1,10 +1,10 @@
 use aiken/builtin.{
-  cons_list, constr_data, drop_list, head_list, insert_value, list_data,
-  lookup_value, tail_list, un_b_data, un_i_data, un_list_data, un_value_data,
-  value_data,
+  cons_list, constr_data, head_list, insert_value, list_data, lookup_value,
+  tail_list, un_b_data, un_i_data, un_list_data, un_value_data, value_data,
 }
 use vow.{
   Context, Tx, approves, at, datum_of, earliest, first, latest, none, second,
+  third,
 }
 
 /// `Trade` is what the state is for, `Withdraw` is what its owner can always or later do.
@@ -38,14 +38,14 @@ fn pays(
   )
 }
 
-// Datum: seller, price (policy, name, amount).
+// Datum: tag, seller, price (policy, name, amount).
 validator sale {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let ref = first(purpose)
     let datum = second(purpose)
     let Tx { outputs, withdrawals, signatories, .. } = tx
-    let slots = un_list_data(first(datum))
+    let slots = tail_list(un_list_data(first(datum)))
     when as_redeemer(redeemer) is {
       Trade(_) -> {
         let policy = tail_list(slots)
@@ -95,14 +95,14 @@ validator bid {
   }
 }
 
-// Datum: seller, bidder, price (policy, name, amount), deadline.
+// Datum: tag, seller, bidder, price (policy, name, amount), deadline.
 validator reserved {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let ref = first(purpose)
     let datum = second(purpose)
     let Tx { outputs, withdrawals, validity, signatories, .. } = tx
-    let seller = un_list_data(first(datum))
+    let seller = tail_list(un_list_data(first(datum)))
     let policy = tail_list(tail_list(seller))
     let name = tail_list(policy)
     let amount = tail_list(name)
@@ -140,10 +140,9 @@ validator pledge(reserved_hash: Data) {
     let bidder = un_list_data(first(datum))
     when as_redeemer(redeemer) is {
       Trade(own) -> {
-        let own = un_i_data(own)
-        let input = head_list(drop_list(own, inputs))
-        let next = head_list(drop_list(own, outputs))
-        let seller = first(at(outputs, second(redeemer)))
+        let input = at(inputs, own)
+        let next = at(outputs, second(redeemer))
+        let seller = first(at(outputs, third(redeemer)))
         let policy = tail_list(bidder)
         let name = tail_list(policy)
         let price = tail_list(name)
@@ -172,14 +171,17 @@ validator pledge(reserved_hash: Data) {
               [
                 list_data(
                   cons_list(
-                    seller,
+                    own,
                     cons_list(
-                      head_list(bidder),
+                      seller,
                       cons_list(
-                        head_list(price),
+                        head_list(bidder),
                         cons_list(
-                          head_list(price_name),
-                          cons_list(head_list(amount), tail_list(end)),
+                          head_list(price),
+                          cons_list(
+                            head_list(price_name),
+                            cons_list(head_list(amount), tail_list(end)),
+                          ),
                         ),
                       ),
                     ),

@@ -4,7 +4,7 @@ use aiken/builtin.{
 }
 use vow.{
   Context, Minting, Spending, Tx, approves, as_purpose, at, both, datum_of,
-  earliest, first, second, supply, with_value,
+  earliest, first, second, supply, third, with_value,
 }
 
 pub type Redeemer {
@@ -68,8 +68,8 @@ validator card {
         let value = un_value_data(second(out))
         let held = credits(value)
         let burnt = fn(n) { credits(un_value_data(mint)) + n == 0 }
-        let pays = fn(n) {
-          let paid = at(outputs, second(redeemer))
+        let pays = fn(position, n) {
+          let paid = at(outputs, position)
           ( first(paid) == head_list(shop) )
             |> both(datum_of(paid) == ref)
             |> both(n >= 1)
@@ -82,10 +82,10 @@ validator card {
           |> both(
               when as_redeemer(redeemer) is {
                 Spend -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let next_held = credits(un_value_data(second(next)))
                   let n = next_held - held
-                  pays(n)
+                  pays(third(redeemer), n)
                     |> both(
                         next == with_value(
                           out,
@@ -99,7 +99,7 @@ validator card {
                       )
                 }
                 LastSpend ->
-                  pays(issued)
+                  pays(second(redeemer), issued)
                     |> both(assets(value) == issued)
                     |> both(burnt(supply()))
                 Reclaim ->

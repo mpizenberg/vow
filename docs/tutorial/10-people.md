@@ -60,16 +60,16 @@ careful: proved
 slow: proved
 
 $ vow play treasury.vow treasury.journey
-Fund 619 bytes
-line 2: fee 171837, 374 bytes, cpu 0, mem 0
-line 3: fee 206727, 855 bytes, cpu 22387185, mem 48977
-line 4: fee 204873, 855 bytes, cpu 10273286, mem 31982  rejected by Fund script
-line 5: fee 195458, 630 bytes, cpu 12967440, mem 37022
-line 6: fee 206902, 859 bytes, cpu 22385228, mem 48977
-line 7: fee 188407, 511 bytes, cpu 4383111, mem 16299  rejected by Fund script
-line 8: fee 194635, 642 bytes, cpu 6736615, mem 21408
-line 10: fee 169197, 314 bytes, cpu 0, mem 0  rejected by Fund test
-total fee 975559
+Fund 614 bytes
+line 2: fee 171881, 375 bytes, cpu 0, mem 0
+line 3: fee 207108, 857 bytes, cpu 23555832, mem 53909
+line 4: fee 204979, 857 bytes, cpu 10498116, mem 33314  rejected by Fund script
+line 5: fee 195828, 632 bytes, cpu 14208712, mem 41658
+line 6: fee 207284, 861 bytes, cpu 23555832, mem 53909
+line 7: fee 188377, 511 bytes, cpu 4499855, mem 16931  rejected by Fund script
+line 8: fee 194605, 642 bytes, cpu 6853359, mem 22040
+line 10: fee 169241, 315 bytes, cpu 0, mem 0  rejected by Fund test
+total fee 976706
 ```
 
 `alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
@@ -85,12 +85,12 @@ alice close() on fund
 
 ```console
 $ vow play treasury.vow twins.journey
-Fund 619 bytes
-line 2: fee 171837, 374 bytes, cpu 0, mem 0
-line 3: fee 188871, 511 bytes, cpu 6734658, mem 21408
+Fund 614 bytes
+line 2: fee 171881, 375 bytes, cpu 0, mem 0
+line 3: fee 188841, 511 bytes, cpu 6851402, mem 22040
   NEVER USED: Fund pay
   NEVER USED: Fund renew
-total fee 360708
+total fee 360722
 ```
 
 Alice alone can close this fund. A wallet offering *two distinct signers* must also check that the

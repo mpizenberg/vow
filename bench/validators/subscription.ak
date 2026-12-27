@@ -1,10 +1,11 @@
 use aiken/builtin.{
-  constr_data, drop_list, head_list, i_data, insert_value, list_data,
+  cons_list, constr_data, head_list, i_data, insert_value, list_data,
   lookup_value, tail_list, un_b_data, un_i_data, un_list_data, un_value_data,
   value_data,
 }
 use vow.{
   Context, Tx, approves, at, both, datum_of, earliest, first, none, second,
+  third,
 }
 
 pub type Redeemer {
@@ -19,12 +20,12 @@ fn as_redeemer(d: Data) -> Redeemer {
   read(d)
 }
 
-// Datum: subscriber, service, price (policy, name, amount), period, next.
+// Datum: tag, subscriber, service, price (policy, name, amount), period, next.
 validator plan {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let Tx { inputs, outputs, withdrawals, validity, signatories, .. } = tx
-    let subscriber = un_list_data(first(second(purpose)))
+    let subscriber = tail_list(un_list_data(first(second(purpose))))
     let policy = tail_list(tail_list(subscriber))
     let name = tail_list(policy)
     let amount = tail_list(name)
@@ -38,9 +39,9 @@ validator plan {
         )
       _ -> {
         let ref = first(purpose)
-        let own = un_i_data(first(redeemer))
-        let input = head_list(drop_list(own, inputs))
-        let next = head_list(drop_list(own, outputs))
+        let own = first(redeemer)
+        let input = at(inputs, own)
+        let next = at(outputs, second(redeemer))
         let out = second(input)
         let policy_bytes = un_b_data(head_list(policy))
         let name_bytes = un_b_data(head_list(name))
@@ -54,7 +55,7 @@ validator plan {
             [
               first(out),
               value_data(insert_value(policy_bytes, name_bytes, left, value)),
-              constr_data(2, [list_data(slots)]),
+              constr_data(2, [list_data(cons_list(own, slots))]),
               none(),
             ],
           )
@@ -64,7 +65,7 @@ validator plan {
               when as_redeemer(redeemer) is {
                 Collect -> {
                   let service = head_list(tail_list(subscriber))
-                  let paid = at(outputs, second(redeemer))
+                  let paid = at(outputs, third(redeemer))
                   let price = un_i_data(head_list(amount))
                   let period = tail_list(amount)
                   let time = un_i_data(head_list(tail_list(period)))

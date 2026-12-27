@@ -269,15 +269,33 @@ state_fields = |source, s| {
 # The same, wherever its datum and the owner in its address are.
 fields_of : Syntax.Protocol, Syntax.State, (U64 -> Expr), Expr, Str -> Try(Decoded, Syntax.Error)
 fields_of = |source, s, slot, owner, prefix| {
-    offset = first_slot(source, s)
+    offset = head(source, s).len()
     d = decode_all(source, s.fields.drop_if(|f| is_owner(s, f)), |i| slot(i + offset), prefix)?
     owners = s.fields.keep_if(|f| is_owner(s, f)).map(|f| (f.name, Model.Val.Owner(owner)))
     Ok({ ..d, names: owners.concat(d.names) })
 }
 
-# A state with claims starts with its identity, and one that belongs to another with that one's.
-first_slot : Syntax.Protocol, Syntax.State -> U64
-first_slot = |source, s| if s.of.is_ok() or source.claims.any(|c| c.of == s.name) { 1 } else { 0 }
+# A state with claims starts with its identity, and one that belongs to another with that one's, which
+# others share.
+head : Syntax.Protocol, Syntax.State -> List(Model.Head)
+head = |source, s| {
+    own = Model.variable(s.name)
+    has_claim = source.claims.any(|c| c.of == s.name)
+    # Whether an action leaves such a state where there was one before.
+    succeeds = source.actions.any(|a| {
+        turned = a.body.join_map(|line| match line.what {
+            Becomes(from, to, _) => [(from, to)]
+            _ => []
+        })
+        ends = a.body.any(|line| match line.what {
+            Flow({ from: Party(e), amount: Rest, .. }) => Syntax.Exp.show(e) == own
+            _ => Bool.False
+        })
+        turned.any(|(_, to)| to == own) or (!ends and !turned.any(|(from, _)| from == own) and mentioned([s.name], a) == [s.name])
+    })
+    identity = if s.of.is_ok() or has_claim { [Identity] } else { [] }
+    if succeeds and !has_claim { identity.append(Tag) } else { identity }
+}
 
 is_owner : Syntax.State, Syntax.Param -> Bool
 is_owner = |s, f| s.staked == Ok(f.name) and match f.type {
@@ -337,6 +355,7 @@ kind = |base, s| {
             _ => s.name
         },
         mark: mark(base.source, s),
+        head: head(base.source, s),
         seal,
         stake: stake(s, d.names)?,
         owner: s.fields.find_first(|f| is_owner(s, f)).map_ok(|f| f.name).map_err(|_| InDatum),
@@ -761,8 +780,8 @@ is_amount = |type| match type {
 }
 
 # The states an action finds, which are those it mentions before creating one of the same kind.
-mentioned : List(Model.Kind), Syntax.Action -> List(Str)
-mentioned = |kinds, a| {
+mentioned : List(Str), Syntax.Action -> List(Str)
+mentioned = |names, a| {
     found = a.body.fold({ used: [], made: [] }, |acc, s| {
         (uses, makes) = match s.what {
             Flow({ from, to, .. }) => {
@@ -780,7 +799,7 @@ mentioned = |kinds, a| {
         }
         { used: acc.used.concat(uses.drop_if(|v| acc.made.contains(v))), made: acc.made.concat(makes) }
     })
-    kinds.map(|k| k.name).keep_if(|k| found.used.contains(Model.variable(k)))
+    names.keep_if(|k| found.used.contains(Model.variable(k)))
 }
 
 deal : Scope, List(Model.Kind), Syntax.Action -> Try(Model.Deal, Syntax.Error)
@@ -794,7 +813,7 @@ deal = |base, kinds, a| {
             return error(e.at, "`${e.name}` can only end once, and one person gets its rest.")
         }
     }
-    states = mentioned(kinds, a)
+    states = mentioned(kinds.map(|k| k.name), a)
     state : Try(Str, [Creates])
     state = match states {
         [] => Err(Creates)
@@ -1115,7 +1134,7 @@ creation = |scope, kinds, name, args, at| {
     }
     assets = held_assets({ ..scope, names: values.concat(scope.names) }, s)?.map(|h| { name: "${Model.variable(name)}.${h.label}", asset: h.asset })
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
-    Ok({ kind: name, slots: stored, assets, units: assets.concat(units(Model.variable(name), values)), holds: [], stake: staking, claim, mark: mark(scope.source, s), first: first_slot(scope.source, s) })
+    Ok({ kind: name, slots: stored, assets, units: assets.concat(units(Model.variable(name), values)), holds: [], stake: staking, claim, mark: mark(scope.source, s), head: head(scope.source, s) })
 }
 
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)

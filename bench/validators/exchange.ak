@@ -7,7 +7,7 @@ use vow.{
 }
 
 pub type Redeemer {
-  Sell(Data, Int, Int)
+  Sell(Data, Data, Int, Int)
   Add
   Remove
   Close
@@ -81,7 +81,7 @@ validator pool {
               when as_redeemer(redeemer) is {
                 Close -> held_in(un_value_data(mint)) + supply() == 0
                 _ -> {
-                  let next = at(outputs, index)
+                  let next = at(outputs, second(redeemer))
                   let value = un_value_data(second(out))
                   let next_value = un_value_data(second(next))
                   let held = held_in(value)
@@ -111,7 +111,7 @@ validator pool {
                     |> both(lp <= held)
                     |> both(
                         when as_redeemer(redeemer) is {
-                          Sell(_, sold_a, sold_b) -> {
+                          Sell(_, _, sold_a, sold_b) -> {
                             // What leaves is sold at one price for all, less the fee.
                             let fair = fn(sold, all, other, next_other) {
                               (

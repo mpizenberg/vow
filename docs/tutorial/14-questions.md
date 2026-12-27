@@ -145,15 +145,15 @@ at 5000 to 5100: dan withdraw() on fund
 
 ```console
 $ vow play galleryfund.vow galleryfund.journey
-Campaign 943 bytes
-line 4: fee 214103, 913 bytes, cpu 18547011, mem 53162
-line 5: fee 221479, 1085 bytes, cpu 19888794, mem 48156
-line 6: fee 205005, 745 bytes, cpu 9594840, mem 34783  rejected by Campaign script
-line 7: fee 203410, 681 bytes, cpu 13591752, mem 50945  UNEXPECTED: rejected by Campaign script
+Campaign 950 bytes
+line 4: fee 214208, 913 bytes, cpu 18545054, mem 53162
+line 5: fee 221656, 1086 bytes, cpu 19950837, mem 48556
+line 6: fee 205154, 746 bytes, cpu 9592883, mem 34783  rejected by Campaign script
+line 7: fee 203515, 681 bytes, cpu 13589795, mem 50945  UNEXPECTED: rejected by Campaign script
   NEVER USED: Campaign withdraw
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
-total fee 638992
+total fee 639379
 ```
 
 Restore the inclusive threshold. Keep the promises and the journey identical.
@@ -168,14 +168,14 @@ funded: proved
 sole: proved
 
 $ vow play ../protocols/crowdfunding.vow galleryfund.journey
-Campaign 943 bytes
-line 4: fee 214103, 913 bytes, cpu 18547011, mem 53162
-line 5: fee 221479, 1085 bytes, cpu 19884880, mem 48156
-line 6: fee 205005, 745 bytes, cpu 9592883, mem 34783  rejected by Campaign script
-line 7: fee 204692, 681 bytes, cpu 21512865, mem 63267
+Campaign 950 bytes
+line 4: fee 214208, 913 bytes, cpu 18545054, mem 53162
+line 5: fee 221656, 1086 bytes, cpu 19950837, mem 48556
+line 6: fee 205154, 746 bytes, cpu 9594840, mem 34783  rejected by Campaign script
+line 7: fee 204797, 681 bytes, cpu 21514822, mem 63267
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
-total fee 640274
+total fee 640661
 ```
 
 The two unused rules suggest your next test. Take one lovelace off Carol's pledge. Bob can then
@@ -192,14 +192,14 @@ $ echo 'at 5000 to 5100: bob refund(50_000_000) on fund' >> shortfall.journey
 $ echo 'at 5100 to 5200: alice refund(10_000_000) on fund, carol refund(39_999_999) on fund' >> shortfall.journey
 
 $ vow play ../protocols/crowdfunding.vow shortfall.journey
-Campaign 943 bytes
-line 4: fee 214103, 913 bytes, cpu 18547011, mem 53162
-line 5: fee 221479, 1085 bytes, cpu 19884880, mem 48156
-line 6: fee 203410, 681 bytes, cpu 13588342, mem 50945  rejected by Campaign script
-line 7: fee 206580, 745 bytes, cpu 20012955, mem 49056
-line 8: fee 207520, 771 bytes, cpu 14578609, mem 52303
+Campaign 950 bytes
+line 4: fee 214208, 913 bytes, cpu 18545054, mem 53162
+line 5: fee 221656, 1086 bytes, cpu 19950837, mem 48556
+line 6: fee 203515, 681 bytes, cpu 13588342, mem 50945  rejected by Campaign script
+line 7: fee 206757, 746 bytes, cpu 20076955, mem 49456
+line 8: fee 207625, 771 bytes, cpu 14578609, mem 52303
   NEVER USED: Campaign withdraw
-total fee 849682
+total fee 850246
 ```
 
 The reviewer's two claims were true. `exclusive` ruled out **both** exits at once. Only the two

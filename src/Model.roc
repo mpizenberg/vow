@@ -142,6 +142,11 @@ Model :: [].{
     # The asset that a number of a state is an amount of.
     Unit : { name : Str, asset : Model.Asset }
 
+    # What comes before the fields in the datum of a state. An identity is unique, and whoever makes a state
+    # without one can't be trusted to choose a unique value. So where a script makes such a state, a tag says
+    # which input it comes from, and no output passes for what two inputs make.
+    Head : [Identity, Tag]
+
     # One piece of the datum of a new state. Numbers go by the name the new state gives them.
     Slot : [Stored(Expr), Computed(Str, Poly)]
 
@@ -158,8 +163,7 @@ Model :: [].{
         stake : Expr,
         claim : Try(Str, [NoClaim]),
         mark : Try(U64, [NoMark]),
-        # The number of slots before those of its fields, for its identity if it has one.
-        first : U64,
+        head : List(Model.Head),
     }
 
     Next : [
@@ -210,6 +214,7 @@ Model :: [].{
         script : Str,
         # What tells its datum from those of others that share the script and have the same shape.
         mark : Try(U64, [NoMark]),
+        head : List(Model.Head),
         # The token that proves which states belong to one of this kind. It holds those it has not
         # given out.
         seal : Try(Model.Asset, [NoSeal]),
@@ -244,14 +249,6 @@ Model :: [].{
         Every({ paid, .. }) => paid.is_ok()
         _ => Bool.False
     }
-
-    ## Whether a transaction can leave a state of this kind where there was one before.
-    goes_on : Protocol, Str -> Bool
-    goes_on = |protocol, kind| protocol.deals.any(|d| match d.next {
-        Stay => d.state == Ok(kind)
-        Become(c) => c.kind == kind
-        End(_) => Bool.False
-    })
 
     ## The name by which actions refer to a state: its kind with a small first letter.
     variable : Str -> Str

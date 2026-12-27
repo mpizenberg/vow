@@ -239,7 +239,7 @@ restated = |protocol, kind, d, c| {
     number = |p| Poly.replace(p, numbers_kept)
     owner = Expr.Free("${own}.owner")
     parts_kept = c.slots.map_with_index(|s, i| match s {
-        Stored(e) => [{ old: e, new: Expr.Item(Expr.Free("${own}.slots"), i + c.first) }]
+        Stored(e) => [{ old: e, new: Expr.Item(Expr.Free("${own}.slots"), i + c.head.len()) }]
         Computed(_, _) => []
     }).join().concat(d.facts.join_map(|f| match f {
         Approved(Credential(e)) if c.stake == Expr.constr(0, [Expr.constr(0, [e])]) => [{ old: e, new: owner }]

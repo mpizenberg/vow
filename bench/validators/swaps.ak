@@ -1,8 +1,8 @@
 use aiken/builtin.{
-  drop_list, head_list, insert_value, lookup_value, tail_list, un_b_data,
-  un_i_data, un_list_data, un_value_data,
+  head_list, insert_value, lookup_value, tail_list, un_b_data, un_i_data,
+  un_list_data, un_value_data,
 }
-use vow.{Context, Tx, approves, first, latest, owner_of, second, with_value}
+use vow.{Context, Tx, approves, at, first, latest, owner_of, retagged, second}
 
 pub type Redeemer {
   Fill
@@ -15,20 +15,22 @@ fn as_redeemer(d: Data) -> Redeemer {
   read(d)
 }
 
+// Datum: tag, give (policy, name), price (policy, name, num, den), until. The maker is the staking part of
+// the address.
 validator order {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
     let ref = first(purpose)
     let datum = second(purpose)
     let Tx { inputs, outputs, withdrawals, validity, signatories, .. } = tx
-    let own = un_i_data(first(redeemer))
-    let input = head_list(drop_list(own, inputs))
+    let own = first(redeemer)
+    let input = at(inputs, own)
     let out = second(input)
     expect first(input) == ref
     when as_redeemer(redeemer) is {
       Fill -> {
-        let next = head_list(drop_list(own, outputs))
-        let slots = un_list_data(first(datum))
+        let next = at(outputs, second(redeemer))
+        let slots = tail_list(un_list_data(first(datum)))
         let give = un_b_data(head_list(slots))
         let give_name = un_b_data(head_list(tail_list(slots)))
         let price_slot = tail_list(tail_list(slots))
@@ -47,8 +49,9 @@ validator order {
           taken * un_i_data(head_list(num)) <= (
             next_paid - lookup_value(price, price_name, value)
           ) * un_i_data(head_list(tail_list(num)))
-        next == with_value(
+        next == retagged(
           out,
+          own,
           insert_value(
             give,
             give_name,

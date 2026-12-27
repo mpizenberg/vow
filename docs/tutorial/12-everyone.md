@@ -43,11 +43,11 @@ royal: proved for every `Listing` that passes its test
 $ vow play royalty.vow royalty.journey
 Listing 338 bytes
 line 2: fee 183145, 631 bytes, cpu 0, mem 0
-line 3: fee 205527, 942 bytes, cpu 19618072, mem 38360
+line 3: fee 202579, 875 bytes, cpu 19614158, mem 38360
 line 4: fee 175621, 460 bytes, cpu 0, mem 0
 line 5: fee 191484, 665 bytes, cpu 8194220, mem 20488
   NEVER USED: Listing cancel
-total fee 755777
+total fee 752829
 ```
 
 `each c in cuts` turns one flow into many, each with an output of its own. The promise has the same form.
@@ -115,9 +115,10 @@ holding. And there is a subtler problem.
 > with exactly the datum that a transfer would write into a new one. Then she uses it in the same
 > transaction as a transfer. It stays at the same address, so its *continuation* looks just like the new
 > holding. The transfer takes it for the recipient's, and the tokens go anywhere. The independent Aiken
-> version had the same bug. The fix is about positions: the continuation of input `i` is output `i`, so new
-> states have to come after all of these. This was found last, by writing one more protocol, after four
-> rounds of attacks. Assume that there is another one.
+> version had the same bug. The fix is a tag: a state without claims starts its datum with the index of the
+> input that makes it, and the script writes it anew each time. So what two inputs make never looks the same.
+> A state with claims needs no tag, because its identity is unique. This was found last, by writing one more
+> protocol, after four rounds of attacks. Assume that there is another one.
 
 ## Try it
 

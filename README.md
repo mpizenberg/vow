@@ -81,5 +81,6 @@ later improved, so only the second still tells how it does on contracts it has n
    pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
 3. `programmable` does what CIP-113 is for, but its tokens can't join a CIP-113 registry, and holdings of one
    owner [can't be joined](docs/decisions.md#an-action-is-about-one-state-of-a-kind).
-4. Five scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending and loans.
+4. Six scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending, loans and
+   regulated.
 5. Compiling the largest contract takes 7 seconds. Checking its promises takes 0.3.

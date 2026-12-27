@@ -252,8 +252,12 @@ Expr := [
     constr = |i, args| Expr.Call(Prim.constr_data, [Expr.int(i), Expr.list_of(args)])
 
     list_of : List(Expr) -> Expr
-    list_of = |args| {
-        var $list = Expr.Call(Prim.mk_nil, [Expr.Lit(Const.CUnit)])
+    list_of = |args| Expr.starting(args, Expr.Call(Prim.mk_nil, [Expr.Lit(Const.CUnit)]))
+
+    ## A list that starts with some elements and goes on with another list.
+    starting : List(Expr), Expr -> Expr
+    starting = |args, rest| {
+        var $list = rest
         for arg in args.iter_rev() {
             $list = Expr.Call(Prim.mk_cons, [arg, $list])
         }
