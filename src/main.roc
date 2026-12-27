@@ -134,19 +134,20 @@ check = |source| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
     judged = Promise.judge(syntax, checked)?
+    evidence = |numbers, rule| match (numbers, rule) {
+        ([], Ok(_)) => " I found no transaction that breaks it, so it may still be true."
+        ([_, ..], Ok(r)) if breaking(syntax, checked, r, numbers).is_ok() => " `vow counterexample` gives a transaction that does it."
+        _ => ""
+    }
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
         ProvedFor(kind) => "${v.name}: proved for every `${kind}` that passes its test"
         Assumed(text) => "${v.name}: assumed, ${text}"
         Broken(place, numbers, rule) => {
-            shown = match (numbers, rule) {
-                ([], Ok(_)) => ". I found no transaction that breaks it, so it may still be true."
-                ([], _) => "."
-                (_, Ok(r)) if breaking(syntax, checked, r, numbers).is_ok() => ", for example with ${story(numbers)}. `vow counterexample` gives a transaction that does it."
-                _ => ", for example with ${story(numbers)}."
-            }
-            "${v.name}: NOT PROVED for ${place}${shown}"
+            shown = if numbers.is_empty() { "" } else { ", for example with ${story(numbers)}" }
+            "${v.name}: NOT PROVED for ${place}${shown}.${evidence(numbers, rule)}"
         }
+        Recounted(place, numbers, rule) => "${v.name}: NOT PROVED for ${place}.${evidence(numbers, Ok(rule))}"
     })->Str.join_with("\n"))
 }
 
@@ -180,7 +181,7 @@ counterexample = |source, promise| {
     at = { line: 1, col: 1 }
     judged = Promise.judge(syntax, checked)?.find_first(|v| v.name == promise) ? |_| { at, message: "There is no promise `${promise}`." }
     match judged.verdict {
-        Broken(_, [_, ..] as numbers, Ok(rule)) => breaking(syntax, checked, rule, numbers).map_ok(|p| runs([p]))
+        Broken(_, [_, ..] as numbers, Ok(rule)) | Recounted(_, numbers, rule) => breaking(syntax, checked, rule, numbers).map_ok(|p| runs([p]))
         _ => Err(NoExample)
     }.map_err(|_| { at, message: "I have no transaction that breaks `${promise}`." })
 }
@@ -231,7 +232,7 @@ manifest = |syntax, checked, scripts| {
         Proved => [("name", text(v.name)), ("status", text("proved"))]
         ProvedFor(kind) => [("name", text(v.name)), ("status", text("proved")), ("for", text("every `${kind}` that passes its test"))]
         Assumed(why) => [("name", text(v.name)), ("status", text("assumed")), ("because", text(why))]
-        Broken(place, _, _) => [("name", text(v.name)), ("status", text("not proved")), ("breaks", text(place))]
+        Broken(place, _, _) | Recounted(place, _, _) => [("name", text(v.name)), ("status", text("not proved")), ("breaks", text(place))]
     })
     Ok(
         \\{

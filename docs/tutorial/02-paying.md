@@ -182,7 +182,7 @@ promise sole: only buy, cancel, reprice lower sale.price.amount
 $ vow check agent.vow
 paid: proved
 recovered: proved for every `Sale` that passes its test
-sole: NOT PROVED for adjust, which can change the asset that `sale.price.amount` counts, for example with adjust.to.amount = 3, a transaction valid from 49 to 100. `vow counterexample` gives a transaction that does it.
+sole: NOT PROVED for adjust, which can make `sale.price.amount` count another asset, `adjust.to.asset`. `vow counterexample` gives a transaction that does it.
 ```
 
 Alice wanted help with a number. She gave away the painting: the agent can set the price to nothing, then

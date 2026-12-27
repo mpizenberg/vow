@@ -23,6 +23,9 @@ Promise :: [].{
         # Where the promise breaks, with numbers that show it if some were found, and the rule that
         # allows them.
         Broken(Str, List((Str, Int)), Try(Rule.Rule, [NoRule])),
+        # A number counts another asset after this rule. That breaks the promise whatever the numbers
+        # are, so these only serve to build a transaction.
+        Recounted(Str, List((Str, Int)), Rule.Rule),
     ]
 
     judge : Syntax.Protocol, Tighten.Checked -> Try(List({ name : Str, verdict : Promise.Verdict }), Syntax.Error)
@@ -67,7 +70,7 @@ allowed_by = |r, hypotheses, goals| match settle(r.name, hypotheses, goals) {
 # The verdict on several goals together.
 worst : List(Promise.Verdict) -> Promise.Verdict
 worst = |all| all.fold(Proved, |found, v| match (found, v) {
-    (Broken(_, _, _), _) | (_, Proved) => found
+    (Broken(_, _, _), _) | (Recounted(_, _, _), _) | (_, Proved) => found
     (ProvedFor(_), ProvedFor(_)) => found
     _ => v
 })
@@ -176,19 +179,19 @@ added = |kind, whose, r, name| {
 own_asset : Model.Kind, Str -> Str
 own_asset = |kind, name| kind.holds.find_first(|h| Rule.quantity(kind, h.asset) == name).map_ok(|h| h.asset.key) ?? ""
 
-# The numbers of a state that count another asset after a rule than before.
-recounted : Model.Kind, Rule.Rule -> List(Str)
+# The numbers of a state that count another asset after a rule than before, with that asset.
+recounted : Model.Kind, Rule.Rule -> List(Model.Unit)
 recounted = |kind, r| match r.next {
-    Turns(c) if r.kind == kind.name and c.kind == kind.name => c.units.drop_if(|u| kind.units.any(|k| k.name == u.name and k.asset.key == u.asset.key)).map(|u| u.name)
+    Turns(c) if r.kind == kind.name and c.kind == kind.name => c.units.drop_if(|u| kind.units.any(|k| k.name == u.name and k.asset.key == u.asset.key))
     _ => []
 }
 
 # Amounts of two assets can't be compared. So where a rule makes one of these numbers count another asset,
 # the verdict doesn't depend on how much it is.
 comparable : Model.Protocol, Model.Kind, Model.Kind, Rule.Rule, List(Str) -> Try({}, Promise.Verdict)
-comparable = |protocol, kind, whose, r, names| match recounted(kind, r).find_first(|n| names.contains(n)) {
-    Ok(n) => Err(match sure(protocol, whose, r, [Model.Fact.AtLeastZero(Poly.of(-1))]) {
-        Broken(place, numbers, rule) => Broken("${place}, which can change the asset that `${n}` counts", numbers, rule)
+comparable = |protocol, kind, whose, r, names| match recounted(kind, r).find_first(|u| names.contains(u.name)) {
+    Ok(u) => Err(match sure(protocol, whose, r, [Model.Fact.AtLeastZero(Poly.of(-1))]) {
+        Broken(place, numbers, Ok(rule)) => Recounted("${place}, which can make `${u.name}` count another asset, `${u.asset.key}`", numbers, rule)
         verdict => verdict
     })
     Err(_) => Ok({})

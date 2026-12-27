@@ -235,7 +235,7 @@ promise sole: only buy lowers sale.price.amount
 ```console
 $ vow check priced.vow
 paid: proved
-sole: NOT PROVED for raise, which can change the asset that `sale.price.amount` counts, for example with sale.price.amount = 3, raise.to.amount = 103, a transaction valid from 24999 to 50000. `vow counterexample` gives a transaction that does it.
+sole: NOT PROVED for raise, which can make `sale.price.amount` count another asset, `raise.to.asset`. `vow counterexample` gives a transaction that does it.
 
 $ sed 's/^  require to.amount.*/&\n  require to.asset == price.asset/' priced.vow > fixed.vow; vow check fixed.vow
 paid: proved
