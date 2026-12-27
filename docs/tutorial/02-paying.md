@@ -133,7 +133,7 @@ The buyer trusts the painting they see. Alice has to trust the contract. So thes
 ```vow
 # shop.vow, continued
 promise paid: buy -> seller : price
-promise mine: seller can cancel
+promise recovered: seller can cancel
 ```
 
 A payment promise uses the same arrow as a flow, with an *action* on the left: every `buy` gives the seller
@@ -142,43 +142,56 @@ at least the price.
 ```console
 $ vow check shop.vow
 paid: proved
-mine: proved for every `Sale` that passes its test
+recovered: proved for every `Sale` that passes its test
 ```
 
 The shop is safe. But promises are also there for its next version, which will be another contract with
 another hash, and whose author may only run `vow check` again. Would these two promises catch a mistake
-there? Suppose that the author adds a way for a buyer to haggle, and we also try a third promise, `sole`:
+there?
+
+Suppose that sellers ask for help with their prices. In the next version, each sale names an agent who can
+adjust the price while the seller is away. We also try a third promise, `sole`. It lists the actions that
+may lower the price: `buy`, which pays it, and the two that Alice approves.
 
 ```vow
-# haggle.vow
+# agent.vow
 protocol Shop
 
-state Sale(seller: Party, price: Money) staked by seller
+state Sale(seller: Party, agent: Owner, price: Money) staked by seller
 
 buy by anyone
   caller -> seller : price
   sale -> caller : rest
 
-haggle(to: Money) by anyone
+cancel by seller
+  sale -> seller : rest
+
+reprice(to: Money) by seller
+  sale becomes sale(price: to)
+
+adjust(to: Money) by agent
   sale becomes sale(price: to)
 
 promise paid: buy -> seller : price
-promise sole: only buy lowers sale.price.amount
+promise recovered: seller can cancel
+promise sole: only buy, cancel, reprice lower sale.price.amount
 ```
 
 ```console
-$ vow check haggle.vow
+$ vow check agent.vow
 paid: proved
-sole: NOT PROVED for haggle, which can change the asset that `sale.price.amount` counts, for example with haggle.to.amount = 3, a transaction valid from 49 to 100. `vow counterexample` gives a transaction that does it.
+recovered: proved for every `Sale` that passes its test
+sole: NOT PROVED for adjust, which can change the asset that `sale.price.amount` counts, for example with adjust.to.amount = 3, a transaction valid from 49 to 100. `vow counterexample` gives a transaction that does it.
 ```
 
-Anyone can set the price to nothing and then buy. The compiler found a way that is easier to miss: a `Money`
-is an amount *of an asset*, so the new price can be 3 units of a token that Mallory made this morning.
+Alice wanted help with a number. She gave away the painting: the agent can set the price to nothing, then
+buy. The compiler found a way that is easier to miss: a `Money` is an amount *of an asset*, so the new price
+can be a few units of a token that the agent made this morning.
 
-`paid` is still true: every `buy` pays the price. It just says nothing about the other actions, so on its own
-it would have let this version through. `sole` stops it, with an example. So **a payment promise needs a
-companion that says that no other action gets around it.** Our shop deserves one too. There, `cancel` and
-`reprice` may also lower the price, because Alice approves them. Put those exceptions in writing.
+The first two promises are still true. Every `buy` pays the price, and Alice can cancel, if she is faster
+than the agent. They say nothing about the other actions, so on their own they would have let this version
+through. `sole` stops it, with an example. So **a payment promise needs a companion that says that no other
+action gets around it.** Our shop deserves one too:
 
 ```vow
 # shop.vow, continued
@@ -188,7 +201,7 @@ promise sole: only buy, cancel, reprice lower sale.price.amount
 ```console
 $ vow check shop.vow
 paid: proved
-mine: proved for every `Sale` that passes its test
+recovered: proved for every `Sale` that passes its test
 sole: proved
 ```
 

@@ -19,7 +19,7 @@ spend by owner
 state Shelf holds ada
 
 promise found: only uproot lowers elf.ada
-promise mine: owner can uproot
+promise recovered: owner can uproot
 promise saved: only spend lowers purse.ada
 promise free: owner can spend
 promise forever: never lowers shelf.ada

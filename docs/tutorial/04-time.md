@@ -91,7 +91,7 @@ cancel by seller
   lot -> seller : rest
 
 promise full: buy -> seller : high - drop * time since start ada
-promise mine: seller can cancel
+promise recovered: seller can cancel
 ```
 
 `rounding for seller` is needed although nothing is divided. An interval is an uncertain amount too, and
@@ -100,7 +100,7 @@ someone has to gain the difference. Here it means the highest price at any momen
 ```console
 $ vow check lot.vow
 full: proved for every `Lot` that passes its test
-mine: proved for every `Lot` that passes its test
+recovered: proved for every `Lot` that passes its test
 
 $ vow rules lot.vow
 Lot: buy

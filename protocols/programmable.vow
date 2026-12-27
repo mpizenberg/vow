@@ -38,6 +38,6 @@ redeem(n) by owner, rules.issuer
   given rules: Coin from token
   holding -> caller : n token
 
-promise mine: only transfer, seize, redeem lower holding.token
+promise sole: only transfer, seize, redeem lower holding.token
 promise inside: only redeem lowers total holding.token
 promise scarce: only issue lowers 0 - Unit.supply

@@ -24,7 +24,7 @@ buy by anyone
 cancel by seller
   sale -> seller : rest
 
-promise mine: seller can cancel
+promise recovered: seller can cancel
 ```
 
 `given quote: Quote from oracle` reads a UTxO that holds the token `oracle`, and takes its datum as a
@@ -43,7 +43,7 @@ at 900_000 to 1_000_000: bob buy() on monet given Quote(2_000_000, 800_000)
 
 ```console
 $ vow check dollars.vow
-mine: proved for every `Sale` that passes its test
+recovered: proved for every `Sale` that passes its test
 
 $ vow play dollars.vow dollars.journey
 Sale 433 bytes
@@ -80,8 +80,8 @@ $ (cat dollars.vow; echo; echo "promise sold: anyone can buy") > wrong.vow; vow 
 sold: NOT PROVED for buy also needs a statement from outside.
 ```
 
-This one is good to know but no disaster. `mine` is what counts: if the oracle dies, Alice gets her painting
-back. For each protocol with an oracle, ask what people can still do without it. In
+This one is good to know but no disaster. `recovered` is what counts: if the oracle dies, Alice gets her
+painting back. For each protocol with an oracle, ask what people can still do without it. In
 [lending.vow](../../protocols/lending.vow), a borrower can always repay.
 
 > **Decision: facts are the only door.** A `given` is as visible as a parameter, so a reader sees at once
@@ -156,7 +156,7 @@ close by owner
   require holding.token == 0
   holding -> caller : rest
 
-promise mine: only transfer lowers holding.token
+promise sole: only transfer lowers holding.token
 promise inside: never lowers total holding.token
 ```
 
@@ -187,7 +187,7 @@ bob close() on bobs
 
 ```console
 $ vow check coin.vow
-mine: proved
+sole: proved
 inside: proved
 
 $ vow play coin.vow coin.journey

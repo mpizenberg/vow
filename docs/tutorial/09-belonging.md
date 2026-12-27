@@ -49,7 +49,7 @@ seize by anyone, after loan.until
   pool becomes pool(lent: lent - loan.debt)
 
 promise fair: never lowers worth
-promise mine: loan.borrower can repay
+promise repayable: loan.borrower can repay
 promise exit: anyone can redeem(s) when lent == 0
 ```
 
@@ -120,7 +120,7 @@ Now the promises:
 ```console
 $ vow check credit.vow
 fair: proved
-mine: proved
+repayable: proved
 exit: NOT PROVED for last deposit + redeem, for example with Share.supply = 2305843009213693952, total loan.debt = 0, pool.lent = 0, pool.asset = 50001, fee.den = 1, fee.num = 1, redeem.s = 2305843009213693952, a transaction valid from 24 to 50.
 ```
 
@@ -138,7 +138,7 @@ state doesn't say it. Say it:
 ```console
 $ sed 's/staked by borrower/staked by borrower, where debt >= 1/' credit.vow > sound.vow; vow check sound.vow
 fair: proved
-mine: proved
+repayable: proved
 exit: proved
 ```
 
@@ -206,7 +206,7 @@ present. Allow at most 30 days and refuse loans that have already expired.
 ```console
 $ sed 's/who: Owner) by anyone/&, before until, after until - 2_592_000_000/' sound.vow > bound.vow; vow check bound.vow
 fair: proved
-mine: proved
+repayable: proved
 exit: proved
 ```
 

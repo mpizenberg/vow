@@ -39,6 +39,6 @@ promise paid: buy -> seller : price
 promise earned: buy -> market : price * fee
 promise royal: buy -> c.to : price * c.share, each c in cuts
 promise shared: sell -> c.to : price * c.share, each c in cuts
-promise mine: seller can delist
+promise recovered: seller can delist
 promise back: bidder can retract
 promise listed: only buy, favor, reprice, delist lower listing.price.amount

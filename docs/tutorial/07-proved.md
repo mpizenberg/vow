@@ -169,20 +169,20 @@ So there are two ways to say that something is always true, and the difference i
 
 ## Proved, and robbed
 
-Chapter 4 had a theft with two proved promises. Here is another one. Alice lets anyone *raise* the price of
-her painting. What could go wrong?
+Chapter 4 had a theft with two proved promises. Here is another one. Alice has an agent, as in
+chapter 2. This time the agent may only *raise* the price of her painting. What could go wrong?
 
 ```vow
 # raise.vow
 protocol Shop
 
-state Sale(seller: Party, money: Asset, price: Int) staked by seller
+state Sale(seller: Party, agent: Owner, money: Asset, price: Int) staked by seller
 
 buy by anyone
   caller -> seller : price money
   sale -> caller : rest
 
-raise(n, to: Asset) by anyone
+raise(n, to: Asset) by agent
   require n >= price
   sale becomes sale(money: to, price: n)
 
@@ -192,7 +192,7 @@ promise sole: only buy lowers sale.price
 
 ```
 # raise.journey
-alice creates sale(alice, Usd, 50) holding 1 Monet as monet
+alice creates sale(alice, mallory, Usd, 50) holding 1 Monet as monet
 mallory raise(50, Junk) on monet
 mallory buy() on monet
 ```
@@ -203,28 +203,28 @@ paid: proved
 sole: proved
 
 $ vow play raise.vow raise.journey
-Sale 364 bytes
-line 2: fee 175621, 460 bytes, cpu 0, mem 0
-line 3: fee 194993, 708 bytes, cpu 14338082, mem 34072
-line 4: fee 191804, 666 bytes, cpu 7912287, mem 18856
-total fee 562418
+Sale 436 bytes
+line 2: fee 177117, 494 bytes, cpu 0, mem 0
+line 3: fee 199752, 778 bytes, cpu 17329269, mem 40713
+line 4: fee 192912, 666 bytes, cpu 7976287, mem 19256
+total fee 569781
 ```
 
-Everything is proved, every script accepts, and the painting is gone for 50 Junk. The promise says that the
-number never falls, and it doesn't. That this number counts `money` is in your head, not in the source.
-**The compiler only knows what you tell it.** So tell it, with a type:
+Everything is proved, every script accepts, and Mallory, the agent, has the painting for 50 Junk. The
+promise says that the number never falls, and it doesn't. That this number counts `money` is in your head,
+not in the source. **The compiler only knows what you tell it.** So tell it, with a type:
 
 ```vow
 # priced.vow
 protocol Shop
 
-state Sale(seller: Party, price: Money) staked by seller
+state Sale(seller: Party, agent: Owner, price: Money) staked by seller
 
 buy by anyone
   caller -> seller : price
   sale -> caller : rest
 
-raise(to: Money) by anyone
+raise(to: Money) by agent
   require to.amount >= price.amount
   sale becomes sale(price: to)
 
@@ -279,13 +279,13 @@ It isn't covered. `cancel` is missing too, so if nobody buys, Alice can't get he
 with the promise that finds this kind of problem:
 
 ```console
-$ (cat raise.vow; echo; echo "cancel by seller"; echo "  sale -> seller : rest"; echo; echo "promise mine: seller can cancel") > back.vow; vow check back.vow
+$ (cat raise.vow; echo; echo "cancel by seller"; echo "  sale -> seller : rest"; echo; echo "promise recovered: seller can cancel") > back.vow; vow check back.vow
 paid: proved
 sole: NOT PROVED for cancel, for example with sale.price = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
-mine: proved for every `Sale` that passes its test
+recovered: proved for every `Sale` that passes its test
 ```
 
-`mine` is proved, and `sole` isn't any more. To a promise, a sale that ends holds nothing and all its
+`recovered` is proved, and `sole` isn't any more. To a promise, a sale that ends holds nothing and all its
 fields count as zero, so `cancel` "lowers" the price. That is why the lists in this tutorial name the actions
 that end a state: `only buy, cancel lower ...`.
 

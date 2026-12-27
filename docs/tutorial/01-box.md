@@ -106,23 +106,25 @@ Rules say what a script checks. A **promise** says what must be true because of 
 
 ```vow
 # box.vow, continued
-promise mine: friend can open
+promise openable: friend can open
 ```
 
 ```console
 $ vow check box.vow
-mine: proved for every `Box` that passes its test
+openable: proved for every `Box` that passes its test
 ```
+
+`openable` is a name that you choose. It means nothing to the compiler, which only repeats it in its answers.
 
 Try two changes. First, leave the action alone and *claim* anyone can open the box. Then keep the
 original promise and give the action an empty time window.
 
 ```console
 $ sed 's/friend can open/anyone can open/' box.vow > wrong.vow; vow check wrong.vow
-mine: NOT PROVED for open also needs someone else's approval.
+openable: NOT PROVED for open also needs someone else's approval.
 
 $ sed 's/after day/after day, before day/' box.vow > wrong.vow; vow check wrong.vow
-mine: NOT PROVED for open, which is never possible.
+openable: NOT PROVED for open, which is never possible.
 ```
 
 `can` is a strong word. It means that this person needs nobody else's approval, no statement from outside,
@@ -184,12 +186,12 @@ open by friend, after day
 early by giver, friend
   box -> caller : rest
 
-promise mine: friend can open
+promise openable: friend can open
 ```
 
 ```console
 $ vow check early.vow
-mine: proved for every `Box` that passes its test
+openable: proved for every `Box` that passes its test
 
 $ vow rules early.vow
 Box: open

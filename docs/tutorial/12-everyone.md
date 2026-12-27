@@ -91,20 +91,20 @@ Remove just the guard on `close`. Which promise catches it?
 
 ```console
 $ sed '/require holding.token == 0/d' coin.vow > wrong.vow; vow check wrong.vow
-mine: NOT PROVED for close, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+sole: NOT PROVED for close, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 ```
 
 Both promises catch this change. What if you decide that `close` belongs on the list of permitted
-actions and add it to `mine`?
+actions and add it to `sole`?
 
 ```console
 $ sed 's/only transfer lowers/only transfer, close lower/' wrong.vow > loose.vow; vow check loose.vow
-mine: proved
+sole: proved
 inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
 ```
 
-`mine` now allows the escape. `inside` still catches it because it asks where the tokens went.
+`sole` now allows the escape. `inside` still catches it because it asks where the tokens went.
 If you really want an issuer-approved withdrawal, require the issuer's approval in the action and
 list that action as an exception in the promise. A list of exceptions alone checks no signatures.
 

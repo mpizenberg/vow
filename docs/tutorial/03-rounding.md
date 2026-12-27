@@ -138,7 +138,7 @@ cancel by maker
   order -> maker : rest
 
 promise fair: only cancel lowers (order.give * price).amount + order.asset
-promise mine: maker can cancel
+promise recovered: maker can cancel
 ```
 
 The state holds two assets now. `price.asset` has the short name `order.asset`, after its last part.
@@ -154,7 +154,7 @@ alice cancel() on order
 ```console
 $ vow check pile.vow
 fair: proved for every `Order` that passes its test
-mine: proved for every `Order` that passes its test
+recovered: proved for every `Order` that passes its test
 
 $ vow play pile.vow pile.journey
 Order 397 bytes

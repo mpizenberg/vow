@@ -32,7 +32,7 @@ renew(today: Time) by anyone, after today
   require today >= day + 86_400_000
   fund becomes fund(day: today, spent: 0)
 
-promise ours: 2 of owners can close
+promise closable: 2 of owners can close
 promise careful: only close, pay lower fund.ada
 promise slow: only close, renew lower fund.spent
 ```
@@ -55,7 +55,7 @@ rejected: mallory creates fund([mallory], 100_000_000, 0, 0) holding 900_000_000
 
 ```console
 $ vow check treasury.vow
-ours: proved for every `Fund` that passes its test
+closable: proved for every `Fund` that passes its test
 careful: proved
 slow: proved
 
@@ -187,7 +187,7 @@ state Purse(owner: Stealth) holds ada
 spend by owner
   purse -> caller : rest
 
-promise mine: owner can spend
+promise spendable: owner can spend
 ```
 
 ```
@@ -199,7 +199,7 @@ alice spend() on gift
 
 ```console
 $ vow check purse.vow
-mine: proved for every `Purse` that passes its test
+spendable: proved for every `Purse` that passes its test
 
 $ vow play purse.vow purse.journey
 Purse 145 bytes
@@ -243,7 +243,7 @@ To stop the second, bind `today` from both sides, as in chapter 4:
 
 ```console
 $ sed 's/by anyone, after today/&, before today + 3_600_000/' treasury.vow > bound.vow; vow check bound.vow
-ours: proved for every `Fund` that passes its test
+closable: proved for every `Fund` that passes its test
 careful: proved
 slow: proved
 ```
