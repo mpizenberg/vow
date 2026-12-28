@@ -103,15 +103,15 @@ paid: proved
 sole: proved
 
 $ vow play option.vow option.journey
-Written 1022 bytes, Listed 642 bytes
-line 2: fee 177601, 505 bytes, cpu 0, mem 0
-line 3: fee 242045, 1161 bytes, cpu 48360294, mem 123616
-line 4: fee 222710, 1046 bytes, cpu 31426691, mem 64280
-line 5: fee 219436, 1044 bytes, cpu 9488885, mem 36462  rejected by Written script
-line 6: fee 203590, 644 bytes, cpu 16362437, mem 58280
+Written 1_022 bytes, Listed 642 bytes
+line 2: fee 177_601, 505 bytes, cpu 0, mem 0
+line 3: fee 242_045, 1_161 bytes, cpu 48_360_294, mem 123_616
+line 4: fee 222_710, 1_046 bytes, cpu 31_426_691, mem 64_280
+line 5: fee 219_436, 1_044 bytes, cpu 9_488_885, mem 36_462  rejected by Written script
+line 6: fee 203_590, 644 bytes, cpu 16_362_437, mem 58_280
   NEVER USED: Written last exercise
   NEVER USED: Listed cancel
-total fee 845946
+total fee 845_946
 ```
 
 Each promise belongs to someone. `covered` is for the holder. `back`, `paid` and `sole` are for the writer.
@@ -249,14 +249,14 @@ $ vow check menu.vow
 covered: proved
 
 $ vow play menu.vow menu.journey
-Written 1022 bytes, Listed 651 bytes
-line 2: fee 182397, 614 bytes, cpu 0, mem 0
-line 3: fee 244251, 1200 bytes, cpu 49648804, mem 128160
-line 4: fee 209578, 762 bytes, cpu 21392498, mem 65783
+Written 1_022 bytes, Listed 651 bytes
+line 2: fee 182_397, 614 bytes, cpu 0, mem 0
+line 3: fee 244_251, 1_200 bytes, cpu 49_648_804, mem 128_160
+line 4: fee 209_578, 762 bytes, cpu 21_392_498, mem 65_783
   NEVER USED: Written exercise
   NEVER USED: Written lapse
   NEVER USED: Listed cancel
-total fee 636226
+total fee 636_226
 ```
 
 Positions start at zero. Bob picks the second offer with `buy(1)`, so he pays 3 Usd and can still
@@ -300,16 +300,16 @@ so a later attempt to exercise a missing option doesn't obscure the result.
 $ head -3 option.journey > buy.journey
 
 $ vow play wrong.vow buy.journey
-Written 1022 bytes, Listed 651 bytes
-line 2: fee 177601, 505 bytes, cpu 0, mem 0
-line 3: fee 241892, 1159 bytes, cpu 47910961, mem 120721  UNEXPECTED: rejected by Written script
+Written 1_022 bytes, Listed 651 bytes
+line 2: fee 177_601, 505 bytes, cpu 0, mem 0
+line 3: fee 241_892, 1_159 bytes, cpu 47_910_961, mem 120_721  UNEXPECTED: rejected by Written script
   NEVER USED: Written exercise
   NEVER USED: Written last exercise
   NEVER USED: Written lapse
   NEVER USED: Written buy
   NEVER USED: Listed cancel
   NEVER USED: Listed buy
-total fee 419493
+total fee 419_493
 ```
 
 The `Listed` script accepts the payment and the output with 2,000 claims issued. The `Written`

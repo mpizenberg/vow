@@ -47,13 +47,13 @@ recovered: proved for every `Sale` that passes its test
 
 $ vow play dollars.vow dollars.journey
 Sale 433 bytes
-line 4: fee 174081, 425 bytes, cpu 0, mem 0
-line 5: fee 193883, 675 bytes, cpu 7004418, mem 31219  rejected by Sale script
-line 6: fee 193498, 675 bytes, cpu 5932865, mem 25888  rejected by Sale script
-line 7: fee 193966, 675 bytes, cpu 7244999, mem 32352  rejected by Sale script
-line 8: fee 194945, 675 bytes, cpu 13344540, mem 41713
+line 4: fee 174_081, 425 bytes, cpu 0, mem 0
+line 5: fee 193_883, 675 bytes, cpu 7_004_418, mem 31_219  rejected by Sale script
+line 6: fee 193_498, 675 bytes, cpu 5_932_865, mem 25_888  rejected by Sale script
+line 7: fee 193_966, 675 bytes, cpu 7_244_999, mem 32_352  rejected by Sale script
+line 8: fee 194_945, 675 bytes, cpu 13_344_540, mem 41_713
   NEVER USED: Sale cancel
-total fee 369026
+total fee 369_026
 ```
 
 What unit is the price in? A flow in `ada` counts lovelace, so this feed quotes **lovelace per
@@ -206,16 +206,16 @@ inside: proved
 
 $ vow play coin.vow coin.journey
 Holding 577 bytes, Rules 920 bytes
-line 2: fee 203305, 696 bytes, cpu 14438106, mem 42610
-line 3: fee 213329, 899 bytes, cpu 23097040, mem 50711
-line 4: fee 211445, 954 bytes, cpu 26590821, mem 60932
-line 5: fee 202785, 695 bytes, cpu 14440094, mem 34365
-line 6: fee 208387, 952 bytes, cpu 9233209, mem 31148  rejected by Holding script
-line 7: fee 202785, 695 bytes, cpu 14440094, mem 34365
-line 8: fee 191005, 575 bytes, cpu 6238825, mem 21118  rejected by Holding script
-line 9: fee 208457, 888 bytes, cpu 25477455, mem 60866
-line 10: fee 188439, 509 bytes, cpu 7863771, mem 24947
-total fee 1430545
+line 2: fee 203_305, 696 bytes, cpu 14_438_106, mem 42_610
+line 3: fee 213_329, 899 bytes, cpu 23_097_040, mem 50_711
+line 4: fee 211_445, 954 bytes, cpu 26_590_821, mem 60_932
+line 5: fee 202_785, 695 bytes, cpu 14_440_094, mem 34_365
+line 6: fee 208_387, 952 bytes, cpu 9_233_209, mem 31_148  rejected by Holding script
+line 7: fee 202_785, 695 bytes, cpu 14_440_094, mem 34_365
+line 8: fee 191_005, 575 bytes, cpu 6_238_825, mem 21_118  rejected by Holding script
+line 9: fee 208_457, 888 bytes, cpu 25_477_455, mem 60_866
+line 10: fee 188_439, 509 bytes, cpu 7_863_771, mem 24_947
+total fee 1_430_545
 ```
 
 Follow the ada as well as the tokens. Bob has 700 units left after his first transfer. Closing

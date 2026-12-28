@@ -47,11 +47,11 @@ exit: proved
 
 $ vow play vault.vow vault.journey
 Pool 659 bytes
-line 4: fee 202521, 770 bytes, cpu 14357941, mem 40547
-line 5: fee 201111, 733 bytes, cpu 19471447, mem 37926
-line 6: fee 223683, 1246 bytes, cpu 19471447, mem 37926
-line 7: fee 216222, 1096 bytes, cpu 9809572, mem 35082
-total fee 843537
+line 4: fee 202_521, 770 bytes, cpu 14_357_941, mem 40_547
+line 5: fee 201_111, 733 bytes, cpu 19_471_447, mem 37_926
+line 6: fee 223_683, 1_246 bytes, cpu 19_471_447, mem 37_926
+line 7: fee 216_222, 1_096 bytes, cpu 9_809_572, mem 35_082
+total fee 843_537
 ```
 
 The last transaction returns all shares. The pool ends there, and the ada that its UTxO needed goes back
@@ -218,7 +218,7 @@ Set a launch time on `open`. Which script can enforce it when there is no pool i
 ```console
 $ vow play launch.vow launch.journey | head -2
 Pool 691 bytes
-line 4: fee 203659, 776 bytes, cpu 15468825, mem 45980
+line 4: fee 203_659, 776 bytes, cpu 15_468_825, mem 45_980
 ```
 
 ```
@@ -231,7 +231,7 @@ at 4900 to 5000: alice open(1_000_000) as vault
 ```console
 $ vow play launch.vow early.journey | head -2
 Pool 691 bytes
-line 4: fee 203078, 776 bytes, cpu 12466462, mem 39665  UNEXPECTED: rejected by Pool script
+line 4: fee 203_078, 776 bytes, cpu 12_466_462, mem 39_665  UNEXPECTED: rejected by Pool script
 ```
 
 The minting policy sees the lower bound, even on the first transaction. The second journey

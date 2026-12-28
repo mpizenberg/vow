@@ -1,6 +1,6 @@
 # 3. Amounts that don't divide
 
-Alice sells 1,000 Gold at 3/2 Usd each, and lets people take as much as they want. The obvious way to write
+Alice sells 1,000 Gold at 1.50 Usd each, and lets people take as much as they want. The obvious way to write
 it:
 
 ```vow
@@ -18,7 +18,9 @@ cancel by maker
 ```
 
 - `n` is a parameter without a type, which makes it an **amount**: a whole number above zero.
-- A `Price` is a ratio paid in an asset, such as `3/2 Usd`. A number times a price is a `Money`.
+- A `Price` is how much of an asset one unit costs. The chain only has whole numbers, so a price is stored
+  as a fraction: 1.50 Usd is written `3/2 Usd`, which is 3 Usd for every 2 Gold. A number times a price is a
+  `Money`.
 - `holds give` says that the amount of this asset matters. From now on, `order.give` is how much there is.
 
 ```console
@@ -26,9 +28,10 @@ $ vow check market.vow
 market.vow:7:3: This amount may not be a whole number. Say who gains the remainder, as in `rounding for pool`.
 ```
 
-Five Gold cost 7.5 Usd, and nobody can pay half a unit. Someone gains the rest, and the compiler refuses to
-choose for you. In most languages, division silently rounds down, and here that would favor the buyer: they
-could take 1 Gold at a time and pay 1 Usd for each.
+Our tokens have no decimals, so 1 Usd is the smallest amount there is. Five Gold cost 7.50 Usd, and nobody
+can pay half a unit. Someone gains the rest, and the compiler refuses to choose for you. In most languages,
+division silently rounds down, and here that would favor the buyer: they could take 1 Gold at a time and pay
+1 Usd for each.
 
 ```vow
 # market.vow
@@ -165,11 +168,11 @@ recovered: proved for every `Order` that passes its test
 
 $ vow play pile.vow pile.journey
 Order 397 bytes
-line 2: fee 177205, 496 bytes, cpu 0, mem 0
-line 3: fee 211733, 1065 bytes, cpu 19102041, mem 37420
-line 4: fee 201027, 821 bytes, cpu 19485861, mem 37464
-line 5: fee 188247, 587 bytes, cpu 3786284, mem 14029
-total fee 778212
+line 2: fee 177_205, 496 bytes, cpu 0, mem 0
+line 3: fee 211_733, 1_065 bytes, cpu 19_102_041, mem 37_420
+line 4: fee 201_027, 821 bytes, cpu 19_485_861, mem 37_464
+line 5: fee 188_247, 587 bytes, cpu 3_786_284, mem 14_029
+total fee 778_212
 ```
 
 Bob and Carol trade in the same transaction, with one run of the script. Their effects add up, and only the

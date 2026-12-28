@@ -50,11 +50,11 @@ in lovelace. `rejected` means the attempt must fail and the gift remains availab
 ```console
 $ vow play box.vow box.journey
 Box 144 bytes
-line 2: fee 169109, 312 bytes, cpu 0, mem 0
-line 3: fee 180929, 510 bytes, cpu 2475927, mem 13325  rejected by Box script
-line 4: fee 179588, 475 bytes, cpu 3079903, mem 16025  rejected by Box script
-line 5: fee 181299, 510 bytes, cpu 4404283, mem 17326
-total fee 350408
+line 2: fee 169_109, 312 bytes, cpu 0, mem 0
+line 3: fee 180_929, 510 bytes, cpu 2_475_927, mem 13_325  rejected by Box script
+line 4: fee 179_588, 475 bytes, cpu 3_079_903, mem 16_025  rejected by Box script
+line 5: fee 181_299, 510 bytes, cpu 4_404_283, mem 17_326
+total fee 350_408
 ```
 
 Read the line numbers against the file, including its comment. Line 3 has Bob's approval but starts
@@ -166,10 +166,10 @@ at 5000 to 5100: bob open() on first, bob open() on second
 ```console
 $ vow play box.vow two.journey
 Box 144 bytes
-line 2: fee 169109, 312 bytes, cpu 0, mem 0
-line 3: fee 169109, 312 bytes, cpu 0, mem 0
-line 4: fee 184772, 559 bytes, cpu 8808566, mem 34652
-total fee 522990
+line 2: fee 169_109, 312 bytes, cpu 0, mem 0
+line 3: fee 169_109, 312 bytes, cpu 0, mem 0
+line 4: fee 184_772, 559 bytes, cpu 8_808_566, mem 34_652
+total fee 522_990
 ```
 
 It is tempting to read the last line as "Bob opens the first one, then the second one". That is not what

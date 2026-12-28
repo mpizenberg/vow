@@ -65,11 +65,11 @@ at 1700 to 1800: worker draw(400) on job
 ```console
 $ vow play salary.vow salary.journey
 Job 432 bytes
-line 2: fee 179273, 543 bytes, cpu 0, mem 0
-line 3: fee 204464, 872 bytes, cpu 21486682, mem 46533
-line 4: fee 202664, 872 bytes, cpu 9570248, mem 30228  rejected by Job script
-line 5: fee 204464, 872 bytes, cpu 21486682, mem 46533
-total fee 588201
+line 2: fee 179_273, 543 bytes, cpu 0, mem 0
+line 3: fee 204_464, 872 bytes, cpu 21_486_682, mem 46_533
+line 4: fee 202_664, 872 bytes, cpu 9_570_248, mem 30_228  rejected by Job script
+line 5: fee 204_464, 872 bytes, cpu 21_486_682, mem 46_533
+total fee 588_201
 ```
 
 ## Time as a burden
@@ -210,11 +210,11 @@ rejected at 86_402_000 to 86_403_000: eve expire() on rental
 ```console
 $ vow play violin.vow violin.journey
 Shelf 430 bytes, Rented 430 bytes
-line 2: fee 175709, 462 bytes, cpu 0, mem 0
-line 3: fee 205078, 885 bytes, cpu 21678931, mem 47547
-line 4: fee 195636, 715 bytes, cpu 8062946, mem 30564  rejected by Rented script
+line 2: fee 175_709, 462 bytes, cpu 0, mem 0
+line 3: fee 205_078, 885 bytes, cpu 21_678_931, mem 47_547
+line 4: fee 195_636, 715 bytes, cpu 8_062_946, mem 30_564  rejected by Rented script
   NEVER USED: Shelf expire
-total fee 380787
+total fee 380_787
 ```
 
 The `before start` condition prevents backdating. It still lets Mallory book the violin for the
@@ -233,11 +233,11 @@ Decide how far ahead a customer may book. Give them one day, then try the same r
 ```console
 $ head -3 violin.journey > attempt.journey; vow play bounded.vow attempt.journey
 Shelf 455 bytes, Rented 455 bytes
-line 2: fee 175709, 462 bytes, cpu 0, mem 0
-line 3: fee 204068, 891 bytes, cpu 8951868, mem 34863  UNEXPECTED: rejected by Shelf script
+line 2: fee 175_709, 462 bytes, cpu 0, mem 0
+line 3: fee 204_068, 891 bytes, cpu 8_951_868, mem 34_863  UNEXPECTED: rejected by Shelf script
   NEVER USED: Shelf rent
   NEVER USED: Shelf expire
-total fee 379777
+total fee 379_777
 ```
 
 This time you *want* the `UNEXPECTED` rejection. The same journey still expects the old rental to

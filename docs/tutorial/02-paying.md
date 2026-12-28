@@ -23,7 +23,9 @@ What is new:
 - `Money` is an amount of an asset, such as `50 Usd`. The compiler stores it as a policy, a name and a
   number.
 - `staked by seller` puts Alice's staking credential in the address of the UTxO, so her ada keeps its
-  delegation and its vote while it is for sale.
+  delegation and its vote while it is for sale. Without `staked by`, the address has no staking credential,
+  and a transaction that keeps the state can't add one. If the choice were open, whoever builds that
+  transaction could vote with Alice's ada.
 - `sale -> seller : rest` gives what is left to someone by name. If anyone else could `cancel`, the script
   would check that the seller gets it. Here the seller approves, so it doesn't: what people pay to
   themselves is their business.
@@ -53,11 +55,11 @@ Monet can't pay for the Degas.
 ```console
 $ vow play shop.vow shop.journey
 Sale 223 bytes
-line 2: fee 174301, 430 bytes, cpu 0, mem 0
-line 3: fee 174301, 430 bytes, cpu 0, mem 0
-line 4: fee 198405, 830 bytes, cpu 14816067, mem 36224
+line 2: fee 174_301, 430 bytes, cpu 0, mem 0
+line 3: fee 174_301, 430 bytes, cpu 0, mem 0
+line 4: fee 198_405, 830 bytes, cpu 14_816_067, mem 36_224
   NEVER USED: Sale cancel
-total fee 547007
+total fee 547_007
 ```
 
 `NEVER USED` is not an error of the contract. It says that the journey never tried `cancel`, so that part of
@@ -212,11 +214,11 @@ mallory buy() on monet
 ```console
 $ vow play agent.vow agent.journey
 Sale 496 bytes
-line 2: fee 175841, 465 bytes, cpu 0, mem 0
-line 3: fee 200784, 781 bytes, cpu 17399842, mem 40616
-line 4: fee 194050, 669 bytes, cpu 8322869, mem 20660
+line 2: fee 175_841, 465 bytes, cpu 0, mem 0
+line 3: fee 200_784, 781 bytes, cpu 17_399_842, mem 40_616
+line 4: fee 194_050, 669 bytes, cpu 8_322_869, mem 20_660
   NEVER USED: Sale cancel / reprice
-total fee 570675
+total fee 570_675
 ```
 
 Every script accepts.

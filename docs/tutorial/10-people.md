@@ -61,15 +61,15 @@ slow: proved
 
 $ vow play treasury.vow treasury.journey
 Fund 614 bytes
-line 2: fee 171881, 375 bytes, cpu 0, mem 0
-line 3: fee 207108, 857 bytes, cpu 23555832, mem 53909
-line 4: fee 204979, 857 bytes, cpu 10498116, mem 33314  rejected by Fund script
-line 5: fee 195828, 632 bytes, cpu 14208712, mem 41658
-line 6: fee 207284, 861 bytes, cpu 23555832, mem 53909
-line 7: fee 188377, 511 bytes, cpu 4499855, mem 16931  rejected by Fund script
-line 8: fee 194605, 642 bytes, cpu 6853359, mem 22040
-line 10: fee 169241, 315 bytes, cpu 0, mem 0  rejected by Fund test
-total fee 976706
+line 2: fee 171_881, 375 bytes, cpu 0, mem 0
+line 3: fee 207_108, 857 bytes, cpu 23_555_832, mem 53_909
+line 4: fee 204_979, 857 bytes, cpu 10_498_116, mem 33_314  rejected by Fund script
+line 5: fee 195_828, 632 bytes, cpu 14_208_712, mem 41_658
+line 6: fee 207_284, 861 bytes, cpu 23_555_832, mem 53_909
+line 7: fee 188_377, 511 bytes, cpu 4_499_855, mem 16_931  rejected by Fund script
+line 8: fee 194_605, 642 bytes, cpu 6_853_359, mem 22_040
+line 10: fee 169_241, 315 bytes, cpu 0, mem 0  rejected by Fund test
+total fee 976_706
 ```
 
 `alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
@@ -86,11 +86,11 @@ alice close() on fund
 ```console
 $ vow play treasury.vow twins.journey
 Fund 614 bytes
-line 2: fee 171881, 375 bytes, cpu 0, mem 0
-line 3: fee 188841, 511 bytes, cpu 6851402, mem 22040
+line 2: fee 171_881, 375 bytes, cpu 0, mem 0
+line 3: fee 188_841, 511 bytes, cpu 6_851_402, mem 22_040
   NEVER USED: Fund pay
   NEVER USED: Fund renew
-total fee 360722
+total fee 360_722
 ```
 
 Alice alone can close this fund. A wallet offering *two distinct signers* must also check that the
@@ -168,6 +168,9 @@ An `Owner` may be a script that never gets paid, so for owners the script does c
 an `Owner`, it isn't in the datum at all: the address of the UTxO holds it. So all positions of a person can
 be found by their stake credential.
 
+It doesn't have to be the owner. With a field `voter: Owner` and `staked by voter`, whoever creates the state
+picks anyone, and that choice lasts until an action changes the field.
+
 Without `staked by`, nobody decides. That is the default for pools, where the ada belongs to everyone.
 
 > **Decision: never give it to nobody in silence.** The staking part is compared in every new state, like
@@ -203,10 +206,10 @@ spendable: proved for every `Purse` that passes its test
 
 $ vow play purse.vow purse.journey
 Purse 145 bytes
-line 2: fee 171881, 375 bytes, cpu 0, mem 0
-line 3: fee 207391, 673 bytes, cpu 267293188, mem 16481  rejected by Purse script
-line 4: fee 207398, 673 bytes, cpu 267309188, mem 16581
-total fee 379279
+line 2: fee 171_881, 375 bytes, cpu 0, mem 0
+line 3: fee 207_391, 673 bytes, cpu 267_293_188, mem 16_481  rejected by Purse script
+line 4: fee 207_398, 673 bytes, cpu 267_309_188, mem 16_581
+total fee 379_279
 ```
 
 Alice publishes two points, `g` and `g^x`, where only she knows `x`. Bob picks a random `d` and stores

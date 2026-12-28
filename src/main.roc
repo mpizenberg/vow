@@ -315,7 +315,7 @@ show_rule = |protocol, r| {
 
 report : List(Lower.Script), List(Play.Played) -> Str
 report = |scripts, done| {
-    sizes = scripts.map(|s| "${s.kind.name} ${s.code.len().to_str()} bytes")->Str.join_with(", ")
+    sizes = scripts.map(|s| "${s.kind.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
         mem = p.runs.fold(0, |n, r| n + r.outcome.cost.mem)
@@ -332,7 +332,7 @@ report = |scripts, done| {
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
         forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
         stolen = if Play.accepted(p) { Attack.thefts(p).map(|what| "  UNEXPECTED: ${what} can be stolen")->Str.join_with("") } else { "" }
-        "line ${p.at.line.to_str()}: fee ${p.fee.to_str()}, ${p.size.to_str()} bytes, cpu ${cpu.to_str()}, mem ${mem.to_str()}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}"
+        "line ${p.at.line.to_str()}: fee ${grouped(p.fee)}, ${grouped(p.size)} bytes, cpu ${grouped(cpu)}, mem ${grouped(mem)}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}"
     })
     # A case that no transaction takes may never have worked.
     unused = distinct(scripts).join_map(|s| {
@@ -347,8 +347,17 @@ report = |scripts, done| {
         }))).map(|(c, _)| "  NEVER USED: ${s.kind.name} ${c.rule.name}")
         never(s.spends, Bool.False).concat(never(s.mints, Bool.True))
     })
-    [sizes].concat(lines).concat(unused).append("total fee ${done.fold(0, |n, p| n + paid_fee(p)).to_str()}")->Str.join_with("\n")
+    [sizes].concat(lines).concat(unused).append("total fee ${grouped(done.fold(0, |n, p| n + paid_fee(p)))}")->Str.join_with("\n")
 }
+
+# A number as journeys can write it, such as `1_000_000`.
+grouped : U64 -> Str
+grouped = |n| {
+    digits = n.to_str().to_utf8()
+    Str.from_utf8_lossy(digits.map_with_index(|d, i| if i > 0 and (digits.len() - i) % 3 == 0 { ['_', d] } else { [d] }).join())
+}
+
+expect [0, 999, 1000, 12345678].map(grouped) == ["0", "999", "1_000", "12_345_678"]
 
 # Each transaction, followed by its altered versions.
 attacked : List(Play.Played) -> List(Play.Played)
@@ -433,7 +442,7 @@ costs = |scripts, done| {
 
 versus : Costs, Costs -> Str
 versus = |ours, theirs| {
-    side = |c| "${c.fee.to_str()}${if c.ok { "" } else { " (WRONG)" }} (cpu ${c.cpu.to_str()}, mem ${c.mem.to_str()})"
+    side = |c| "${grouped(c.fee)}${if c.ok { "" } else { " (WRONG)" }} (cpu ${grouped(c.cpu)}, mem ${grouped(c.mem)})"
     row = |a, b| "line ${a.line.to_str()}: vow ${side(a)}  aiken ${side(b)}${if a.fee > b.fee { "  MORE" } else { "" }}"
     total = |all| {
         sum = |f| all.steps.fold(0.U64, |n, c| n + f(c)).to_str()
