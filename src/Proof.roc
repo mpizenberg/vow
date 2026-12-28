@@ -144,16 +144,16 @@ search = |hypotheses, large, goal, depth| {
         return Err(NotFound)
     }
     for { move, hypothesis } in best_moves(hypotheses, large, goal) {
-        rest = Poly.minus(Poly.times(move.scale, goal), Poly.times(move.factor, hypotheses.get(hypothesis) ?? Poly.zero))
-        found = match search(hypotheses, large, move.factor, depth - 1) {
-            Ok(factor_proof) => match search(hypotheses, large, rest, depth - 1) {
-                Ok(rest_proof) => Ok(Proof.Step({ scale: move.scale, factor: move.factor, hypothesis, factor_proof, rest_proof }))
-                Err(_) => Err(NotFound)
-            }
-            Err(_) => Err(NotFound)
+        # Where the sign of the factor is unclear, its positive terms may still help. So that the search stays
+        # short, they must get rid of a negative term and bring no other.
+        (factor, factor_proof) = match search(hypotheses, large, move.factor, depth - 1) {
+            Ok(proof) => (move.factor, proof)
+            Err(_) => ({ terms: move.factor.terms.drop_if(|t| t.factor.is_negative()) }, Proof.Evident)
         }
-        match found {
-            Ok(proof) => return Ok(proof)
+        rest = Poly.minus(Poly.times(move.scale, goal), Poly.times(factor, hypotheses.get(hypothesis) ?? Poly.zero))
+        helps = factor == move.factor or (negative(rest).len() < negative(goal).len() and negative(rest).all(|t| negative(goal).any(|g| g.vars == t.vars)))
+        match if helps { search(hypotheses, large, rest, depth - 1) } else { Err(NotFound) } {
+            Ok(rest_proof) => return Ok(Proof.Step({ scale: move.scale, factor, hypothesis, factor_proof, rest_proof }))
             Err(_) => {}
         }
     }
@@ -174,14 +174,14 @@ best_moves = |hypotheses, large, goal| {
         hypotheses.map_with_index(|h, i| match cancel(in_goal, h, name) {
             Ok(move) if is_positive(large, move.scale) => {
                 # What the goal gains when the hypothesis is used.
-                gains = h.terms.keep_if(|t| t.factor.is_negative()).join_map(|t| move.factor.terms.map(|f| f.vars.concat(t.vars)))
+                gains = negative(h).join_map(|t| move.factor.terms.map(|f| f.vars.concat(t.vars)))
                 [{ name, gains, move, hypothesis: i }]
             }
             _ => []
         }).join()
     })
     # A negative term goes with one of its quantities, or is outweighed by something larger.
-    choices = goal.terms.keep_if(|t| t.factor.is_negative()).map(|t| {
+    choices = negative(goal).map(|t| {
         ways.keep_if(|w| t.vars.contains(w.name) or w.gains.any(|g| within(t.vars, g))).map(|w| { move: w.move, hypothesis: w.hypothesis })
     })
     choices.fold(Err(None), |best, c| match best {
@@ -193,6 +193,9 @@ best_moves = |hypotheses, large, goal| {
 # Goals not worth the time: larger than any contract needs, or with nothing on the positive side.
 hopeless : Poly -> Bool
 hopeless = |p| p.terms.len() > 60 or (p.terms.len() > 0 and p != Poly.of(-1) and Poly.all_positive(Poly.negate(p)))
+
+negative : Poly -> List({ vars : List(Str), factor : Int })
+negative = |p| p.terms.keep_if(|t| t.factor.is_negative())
 
 within : List(Str), List(Str) -> Bool
 within = |some, all| some.all(|x| some.count_if(|y| y == x) <= all.count_if(|y| y == x))
@@ -239,6 +242,8 @@ expect {
     one = |name| Poly.minus(v(name), Poly.of(1))
     proved([Poly.minus(Poly.times(v("b"), v("d")), Poly.times(v("c"), v("a"))), one("a"), one("c")], one("d"))
 }
+# A factor of unclear sign splits: 1 <= x <= 5 gives x <= up * x + 5, whatever `up` is.
+expect proved([Poly.minus(v("x"), Poly.of(1)), Poly.minus(Poly.of(5), v("x"))], Poly.minus(Poly.plus(Poly.times(v("up"), v("x")), Poly.of(5)), v("x")))
 # A quantity that is zero disappears: x == 0 and y <= x * z give y <= 0.
 expect proved([v("x"), Poly.negate(v("x")), Poly.minus(Poly.times(v("x"), v("z")), v("y"))], Poly.negate(v("y")))
 # A forged proof is refused.

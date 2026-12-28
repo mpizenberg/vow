@@ -297,7 +297,7 @@ One function says which ends matter, for the script, for the sign of a flow and 
 a `can` promise. When each decided alone, `can` ignored a divisor that changes with time.
 
 *Rejected: always checking both ends, and leaving the rest to the prover.* The scripts are the same, but the
-proof of 17 `can` promises relies on the shorter list, and checking `lending` takes four times as long.
+proof of 18 `can` promises relies on the shorter list, and checking `lending` takes ten times as long.
 
 *Rejected: refusing a price that is negative at any moment of the interval.* Where its
 direction is known, it is only refused when it is negative throughout. The stricter rule is simpler, but a loan
@@ -415,7 +415,9 @@ larger scripts.
 *Rejected: rocsat, Z3 and bit-vectors.*
 
 Every fact about a protocol is a polynomial over integers that is zero or more. A proof removes one
-quantity at a time, using a known inequality multiplied by a factor known to be positive. This
+quantity at a time, using a known inequality multiplied by a factor known to be positive. If a factor such as
+`up - 1` has an unclear sign, its positive part is tried alone, but only where that gets rid of a negative term
+and brings no other. Without this limit, one false promise about `exchange` took minutes instead of seconds. This
 handles products, share prices and rounding at any size of integer, and a proof is checked by
 expanding polynomials: about 40 lines. Bit-vectors can't state "any size", and a 64-bit multiplier
 already defeats SAT solvers. Our promises have almost no case analysis, which is what SAT is for, so
