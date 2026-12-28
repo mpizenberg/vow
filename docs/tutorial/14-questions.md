@@ -129,7 +129,7 @@ contribution can rescue them. The deadline closed that route. See which promise 
 $ vow check galleryfund.vow
 backed: proved
 refundable: proved
-delivered: NOT PROVED for withdraw, for example with campaign.money = 3, campaign.until = 24, Pledge.supply = 3, campaign.goal = 3, a transaction valid from 49 to 100.
+delivered: NOT PROVED for withdraw, for example with campaign.money = 1, campaign.until = 0, Pledge.supply = 1, campaign.goal = 1, a transaction valid from 0 to 1.
 exclusive: proved
 funded: proved
 sole: proved

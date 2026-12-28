@@ -137,7 +137,7 @@ One share per unit of Gold looks natural:
 
 ```console
 $ vow check wrong.vow
-fair: NOT PROVED for deposit + redeem, for example with redeem.s = 0, Share.supply going from 1 to 4611686018427387903, pool.asset going from 50000 to 115294456303693911293950, a transaction valid from 49999 to 50000. `vow counterexample` gives a transaction that does it.
+fair: NOT PROVED for deposit + redeem, for example with redeem.s = 0, Share.supply going from 1 to 2, pool.asset going from 2 to 3, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 
@@ -146,9 +146,8 @@ cheap. Play it on paper with small numbers. Alice opens with 1 Gold and 1 share,
 9 Gold for free. Bob deposits 10 Gold. At the old price he should get 1 share. The broken contract
 hands him 10, leaving Alice with a claim worth only 20/11 Gold.
 
-The example above also dilutes the price, from 50,000 to about 25,000. Its enormous final balance
-illustrates a limit of the model. The compiled script accepted that context, but the balance is too
-large for a Cardano output. A replay checks UPLC, and a small example helps you judge reachability.
+The compiler's example is smaller still. The only share is worth 2 Gold. Someone buys another for 1 Gold, and
+now each is worth 1.50.
 
 The second mistake is rounding the wrong way:
 
@@ -162,8 +161,8 @@ The second mistake is rounding the wrong way:
 
 ```console
 $ vow check wrong.vow
-fair: NOT PROVED for deposit + redeem, for example with Share.supply going from 2305843009213693952 to 4611686018427387903, pool.asset going from 51 to 101, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
-exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2305843009213693952, redeem.s = 1152921504606846976, pool.asset = 1, a transaction valid from 0 to 1.
+fair: NOT PROVED for deposit + redeem, for example with Share.supply going from 2 to 1, pool.asset going from 3 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
 ```
 
 > **Decision: rounding can still cost the caller.** With a high share price, a small deposit can buy zero
@@ -260,13 +259,14 @@ still expects success, so opening early produces `UNEXPECTED`. Now change the ex
 ```console
 $ vow check fee.vow
 fair: proved
-exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2305843009213693952, redeem.s = 2305843009213693952, pool.asset = 102, a transaction valid from 24999 to 50000.
+exit: NOT PROVED for deposit + redeem, for example with Share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
 steady: proved
 ```
 
 The fee stays in the pool, so the price of the remaining shares rises, and `fair` holds. But `exit` is not
-proved, and the example shows why. Redeeming every share would pay out `floor(102 × 99/100) = 100` Gold.
-Two units would remain with no share giving a right to them. A pool only ends when it is empty, so this withdrawal is refused.
+proved, and the example shows why. Redeeming the only share would pay out `floor(1 × 99/100) = 0` Gold. The
+last unit would remain with no share giving a right to it. A pool only ends when it is empty, so this
+withdrawal is refused.
 
 Whoever is last can't return their last share. One way out is an action of their own, without the fee:
 
@@ -283,8 +283,8 @@ promise out: anyone can last(s) when s == Share.supply
 ```console
 $ vow check fee.vow
 fair: proved
-exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2305843009213693952, redeem.s = 2305843009213693952, pool.asset = 102, a transaction valid from 24999 to 50000.
-steady: NOT PROVED for last, for example with Share.supply = 4611686018427387903, pool.asset = 101, last.s = 4611686018427387903, a transaction valid from 24999 to 50000. `vow counterexample` gives a transaction that does it.
+exit: NOT PROVED for deposit + redeem, for example with Share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
+steady: NOT PROVED for last, for example with Share.supply = 1, pool.asset = 1, last.s = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 out: proved
 ```
 

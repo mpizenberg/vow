@@ -8,14 +8,25 @@ import Poly
 import Unique
 
 Example :: [].{
+    ## Numbers that break one of the goals, as simple as `simplest` makes them, or none.
     find : List(Poly), List(Poly), U64 -> List((Str, Int))
-    find = |hypotheses, goals, tries| goals.fold([], |found, goal| if found.is_empty() { search(hypotheses.append(broken(goal)), goal, tries) } else { found })
+    find = |hypotheses, goals, tries| goals.fold([], |found, goal| if found.is_empty() {
+        facts = against(hypotheses, goal)
+        search(facts, goal, tries).map_ok(|picks| simplest(facts, picks).map(|x| (x.name, x.value))) ?? []
+    } else { found })
+
+    exists : List(Poly), Poly, U64 -> Bool
+    exists = |hypotheses, goal, tries| search(against(hypotheses, goal), goal, tries).is_ok()
 }
 
-broken : Poly -> Poly
-broken = |goal| Poly.minus(Poly.negate(goal), Poly.of(1))
+# Each number is a distance above the least that the numbers before it allow.
+Pick : { name : Str, above : Int, value : Int }
 
-search : List(Poly), Poly, U64 -> List((Str, Int))
+# What numbers that break the goal satisfy.
+against : List(Poly), Poly -> List(Poly)
+against = |hypotheses, goal| hypotheses.append(Poly.minus(Poly.negate(goal), Poly.of(1)))
+
+search : List(Poly), Poly, U64 -> Try(List(Pick), [NoNumbers])
 search = |facts, goal, tries| {
     names = Unique.of(facts.join_map(Poly.vars))
     # What the goal is about comes last, so that everything else bounds it.
@@ -26,47 +37,99 @@ search = |facts, goal, tries| {
         $seed = next($seed)
         # Rotating the order gives each quantity a turn at being free.
         first = if $tries % 2 == 0 { 0 } else { $seed % order.len().max(1) }
-        match pick(facts, order.drop_first(first).concat(order.take_first(first)), $seed) {
-            Ok(values) => return values
+        match pick(facts, random(order.drop_first(first).concat(order.take_first(first)), $seed)) {
+            Ok(picks) => return Ok(picks)
             Err(_) => {}
         }
         $tries = $tries + 1
     }
-    []
+    Err(NoNumbers)
+}
+
+# Shortens one distance at a time. What depends on a number follows it, so most results are still
+# examples. Every step shortens a distance, and `$budget` limits how many are tried.
+simplest : List(Poly), List(Pick) -> List(Pick)
+simplest = |facts, picks| {
+    var $best = picks
+    var $budget = 1000.U64
+    var $shorter = Bool.True
+    while $shorter {
+        $shorter = Bool.False
+        for i in $best.map_with_index(|_, i| i) {
+            # Zero is tried first, then halves of what is left above the distances that failed.
+            var $failed = Int.zero
+            var $next = Int.zero
+            var $above = $best.get(i).map_ok(|x| x.above) ?? Int.zero
+            while Int.is_lt($failed, $above) and $budget > 0 {
+                $budget = $budget - 1
+                match pick(facts, $best.map_with_index(|x, k| {
+                    above = if k == i { $next } else { x.above }
+                    { name: x.name, above: |gap| at_most(above, gap) }
+                })) {
+                    Ok(simpler) => {
+                        $best = simpler
+                        $above = $next
+                        $shorter = Bool.True
+                    }
+                    Err(_) => {
+                        $failed = Int.plus($next, Int.one)
+                    }
+                }
+                $next = Int.plus($failed, share(Int.minus($above, $failed), 2))
+            }
+        }
+    }
+    $best
 }
 
 # A linear congruential generator is random enough to vary the numbers.
 next : U64 -> U64
 next = |seed| (seed * 1103515245 + 12345) % 2147483648
 
-pick : List(Poly), List(Str), U64 -> Try(List((Str, Int)), [NoNumbers])
-pick = |facts, order, seed| {
+# How far each number is above its least, given the room that there is.
+Step : { name : Str, above : Try(Int, [Unlimited]) -> Int }
+
+random : List(Str), U64 -> List(Step)
+random = |order, seed| order.fold({ seed, steps: [] }, |acc, name| {
+    after = next(acc.seed)
+    roll = after // 65536
+    above = |gap| {
+        room = gap ?? Int.of([1, 3, 10, 100, 100000].get(roll % 5) ?? 1)
+        match (roll // 5) % 4 {
+            0 => Int.zero
+            1 => room
+            2 => share(room, 2)
+            _ => share(room, 2 + (roll // 20) % 50)
+        }
+    }
+    { seed: after, steps: acc.steps.append({ name, above }) }
+}).steps
+
+pick : List(Poly), List(Step) -> Try(List(Pick), [NoNumbers])
+pick = |facts, steps| {
     var $facts = facts
-    var $values = []
-    var $seed = seed
-    for name in order {
-        (low, high) = bounds($facts, name)?
-        $seed = next($seed)
-        roll = $seed // 65536
-        # Without a limit, small numbers keep the example readable.
-        most = high ?? Int.plus(low, Int.of([1, 3, 10, 100, 100000].get(roll % 5) ?? 1))
-        if Int.is_lt(most, low) {
+    var $picks = []
+    for step in steps {
+        (low, high) = bounds($facts, step.name)?
+        gap = high.map_ok(|h| Int.minus(h, low))
+        if gap.map_ok(|g| g.is_negative()) ?? Bool.False {
             return Err(NoNumbers)
         }
-        gap = Int.minus(most, low)
-        value = match (roll // 5) % 4 {
-            0 => low
-            1 => most
-            2 => Int.plus(low, share(gap, 2))
-            _ => Int.plus(low, share(gap, 2 + (roll // 20) % 50))
-        }
-        $values = $values.append((name, value))
-        $facts = $facts.map(|p| Poly.substitute(p, name, Poly.constant(value)))
+        above = (step.above)(gap)
+        value = Int.plus(low, above)
+        $picks = $picks.append({ name: step.name, above, value })
+        $facts = $facts.map(|p| Poly.substitute(p, step.name, Poly.constant(value)))
         if $facts.any(|p| Poly.as_constant(p).map_ok(|n| n.is_negative()) ?? Bool.False) {
             return Err(NoNumbers)
         }
     }
-    Ok($values)
+    Ok($picks)
+}
+
+at_most : Int, Try(Int, [Unlimited]) -> Int
+at_most = |n, limit| match limit {
+    Ok(most) if Int.is_lt(most, n) => most
+    _ => n
 }
 
 share : Int, U64 -> Int
@@ -115,3 +178,13 @@ expect {
 }
 # There is nothing to find when the goal follows.
 expect Example.find([Poly.minus(Poly.named("a"), Poly.named("b"))], [Poly.minus(Poly.named("a"), Poly.named("b"))], 3000) == []
+# Of all prices with a rounded payment, one of the simplest is found.
+expect {
+    v = |name| Poly.named(name)
+    whole = |name| Poly.minus(v(name), Poly.of(1))
+    owed = Poly.times(v("n"), v("num"))
+    paid = Poly.times(v("paid"), v("den"))
+    rounded = Poly.minus(Poly.plus(paid, Poly.minus(v("den"), Poly.of(1))), owed)
+    found = Example.find([whole("n"), whole("den"), rounded], [Poly.minus(paid, owed)], 3000)
+    !found.is_empty() and found.all(|(_, x)| !Int.is_lt(Int.of(2), x))
+}

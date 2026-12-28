@@ -32,7 +32,7 @@ promise solvent: never lowers pool.a * pool.b
 
 ```console
 $ vow check swap.vow
-solvent: NOT PROVED for sellA + sellB, for example with Lp.supply = 2305843009213693951, pool.a going from 50001 to 12500, pool.b going from 1 to 2, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sellA + sellB, for example with Lp.supply = 0, pool.a going from 3 to 1, pool.b going from 1 to 2, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 The price before the transaction is a price for a trade of size zero. Someone who sells a lot at that price
@@ -166,7 +166,7 @@ exit: proved
 
 ```console
 $ vow check wrong.vow | grep solvent
-solvent: NOT PROVED for sellA + sellB + remove, for example with sellA.n = 0, sellB.n = 2, `sellA` moving 0, `sellB` moving 100, Lp.supply going from 2305843009213693952 to 576460752303423488, pool.b going from 1 to 3, pool.a going from 250 to 4, a transaction valid from 0 to 10. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sellA + sellB + remove, for example with sellA.n = 0, sellB.n = 1, `sellA` moving 0, `sellB` moving 15, Lp.supply going from 1828782020630234 to 472189487316297, pool.b going from 1 to 2, pool.a going from 30 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 Each action is harmless by itself, and the mix is a theft. `remove` pays out at the reserves *before* the
@@ -206,7 +206,7 @@ The first design of Vow promised that no trade lowers `pool.a * pool.b` per clai
 
 ```console
 $ vow check wrong.vow
-solvent: NOT PROVED for remove, for example with pool.b going from 50001 to 1, Lp.supply going from 2305843009213693952 to 46115937865516, pool.a going from 2500100 to 100, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for remove, for example with pool.b going from 2 to 1, Lp.supply going from 2 to 1, pool.a going from 2 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 
@@ -267,7 +267,7 @@ exit: proved
 
 ```console
 $ vow check wrong.vow
-solvent: NOT PROVED for sellA + sellB, for example with fee.num = 100, sellB.n = 50000, fee.den = 101, Lp.supply = 2305843009213693952, pool.b going from 2 to 51, pool.a going from 51 to 1, sellA.n = 52, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sellA + sellB, for example with fee.num = 1, sellB.n = 1, fee.den = 1, Lp.supply = 1, pool.b going from 1 to 1, pool.a going from 2 to 1, sellA.n = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 

@@ -106,8 +106,8 @@ Remove just the guard on `close`. Which promise catches it?
 
 ```console
 $ vow check wrong.vow
-sole: NOT PROVED for close, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
-inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+sole: NOT PROVED for close, for example with holding.token = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+inside: NOT PROVED for close / transfer, for example with holding.token = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 Both promises catch this change. What if you decide that `close` belongs on the list of permitted
@@ -122,7 +122,7 @@ actions and add it to `sole`?
 ```console
 $ vow check loose.vow
 sole: proved
-inside: NOT PROVED for close / transfer, for example with holding.token = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+inside: NOT PROVED for close / transfer, for example with holding.token = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 `sole` now allows the escape. `inside` still catches it because it asks where the tokens went.

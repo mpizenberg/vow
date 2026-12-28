@@ -84,3 +84,5 @@ later improved, so only the second still tells how it does on contracts it has n
 4. Six scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending, loans and
    regulated.
 5. Compiling the largest contract takes 7 seconds. Checking its promises takes 0.3.
+6. Counterexamples are simplified one number at a time. Those that can only shrink together stay large, as in the
+   mix of trades and withdrawals of [chapter 6](docs/tutorial/06-together.md). This should be improved.

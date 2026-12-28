@@ -311,7 +311,7 @@ Remove the funding and accounting conditions together and check `free` again.
 
 ```console
 $ vow check wrong.vow | grep free
-free: NOT PROVED for dismiss, for example with job.end = 1, job.rate = 1, job.start = 1, job.drawn = 50001, a transaction valid from 2 to 3.
+free: NOT PROVED for dismiss, for example with job.end = 0, job.rate = 0, job.start = 0, job.drawn = 1, a transaction valid from 0 to 1.
 ```
 
 </details>

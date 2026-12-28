@@ -105,7 +105,7 @@ here.
 
 ```console
 $ vow check wrong.vow
-fair: NOT PROVED for redeem, for example with Share.supply going from 2305843009213693951 to 1152921504606846975, pool.asset going from 1 to 0, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+fair: NOT PROVED for redeem, for example with Share.supply going from 2 to 1, pool.asset going from 1 to 0, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
 590299010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83

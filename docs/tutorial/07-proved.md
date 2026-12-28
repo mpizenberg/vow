@@ -140,7 +140,7 @@ promise exit: anyone can redeem(s)
 ```console
 $ vow check plain.vow
 backed: proved
-exit: NOT PROVED for redeem, for example with Share.supply = 4611686018427387903, redeem.s = 2305843009213693951, pool.asset = 2305843009213693950, a transaction valid from 49 to 100.
+exit: NOT PROVED for redeem, for example with Share.supply = 2, redeem.s = 1, pool.asset = 0, a transaction valid from 0 to 1.
 ```
 
 `keeps` means that something is true from the creation of the state on. It is proved. So why isn't `exit`?
@@ -263,7 +263,7 @@ with the promise that finds this kind of problem:
 ```console
 $ vow check back.vow
 paid: proved
-sole: NOT PROVED for cancel, for example with sale.price = 50001, a transaction valid from 2 to 3. `vow counterexample` gives a transaction that does it.
+sole: NOT PROVED for cancel, for example with sale.price = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 recovered: proved for every `Sale` that passes its test
 ```
 

@@ -111,7 +111,7 @@ Tighten :: [].{
         })
         # Most true goals have a short proof, and most false ones a counterexample that is quicker to
         # find than long proofs are to rule out.
-        proved(2) or (Example.find(hyps, [p], 200).is_empty() and proved(4))
+        proved(2) or (!Example.exists(hyps, p, 200) and proved(4))
     })
 }
 

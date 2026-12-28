@@ -115,19 +115,19 @@ Now let the rounding favor the buyer:
 
 ```console
 $ vow check wrong.vow
-paid: NOT PROVED for take, for example with order.give going from 2 to 0, order.price.den = 101, a payment of 10 order.price.asset, order.price.num = 507, a transaction valid from 24 to 50. `vow counterexample` gives a transaction that does it.
+paid: NOT PROVED for take, for example with order.give going from 1 to 0, order.price.den = 2, a payment of 0 order.price.asset, order.price.num = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 sole: proved
 ```
 
-Read the example as a story. The price is 507/101, a little more than 5. Someone took the last two units,
-which cost a little more than 10, and paid 10. This is not only an argument on paper: the compiler built
-this transaction, and the compiled script accepted it. `vow counterexample wrong.vow paid` prints the script
-and its argument, so that any other evaluator can check. When the compiler finds no example, it says that
-the promise may still be true.
+Read the example as a story. The price is 1/2, so 1 Gold costs half a Usd. Someone took the last Gold and
+paid nothing. This is not only an argument on paper: the compiler built this transaction, and the compiled
+script accepted it. `vow counterexample wrong.vow paid` prints the script and its argument, so that any other
+evaluator can check. When the compiler finds no example, it says that the promise may still be true.
 
 > **Inside the compiler.** To look for an example, it picks one quantity at a time. What is already picked
-> bounds the next one, and it tries the ends of that range first, because contracts break at the edges. That
-> is why examples have zeros, ones and huge numbers in them.
+> bounds the next one, and it tries the ends of that range first, because contracts break at the edges.
+> Then it lowers one number at a time, for as long as the promise still breaks. A number that stays large has
+> to be, or could only shrink together with another.
 
 ## Paid now, or later?
 

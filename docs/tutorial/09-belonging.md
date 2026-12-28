@@ -130,7 +130,7 @@ Now the promises:
 $ vow check credit.vow
 fair: proved
 repayable: proved
-exit: NOT PROVED for last deposit + redeem, for example with Share.supply = 2305843009213693952, total loan.debt = 0, pool.lent = 0, pool.asset = 50001, fee.den = 1, fee.num = 1, redeem.s = 2305843009213693952, a transaction valid from 24 to 50.
+exit: NOT PROVED for last deposit + redeem, for example with Share.supply = 1, total loan.debt = 0, pool.lent = 0, pool.asset = 1, fee.den = 1, fee.num = 0, redeem.s = 1, a transaction valid from 0 to 1.
 ```
 
 `exit` says that people can leave when nothing is lent. In the example, everybody leaves at once: `last
