@@ -157,6 +157,53 @@ buy(moment: Time) by anyone, after moment
 The buyer would like a late moment, and `after moment` only allows one that has passed. The `require` matters too:
 squaring makes a moment long before `start` as cheap as one long after it.
 
+## Dividing by the time
+
+`high / time since start` isn't a straight line, and at `start` it means nothing at all. Vow accepts it:
+
+```vow
+# decay.vow
+protocol Clearance
+
+state Lot(seller: Party, high: Int, start: Time) staked by seller
+
+buy by anyone
+  caller -> seller : high / time since start ada, rounding for seller
+  lot -> caller : rest
+```
+
+```console
+$ vow rules decay.vow
+Lot: buy
+  hints pay#0
+  fact -1 + now.from - lot.start >= 0
+  fact now.from * pay#0 - lot.start * pay#0 - lot.high >= 0
+  fact -pay#0 + paid:0:ada >= 0
+  fact pay#0 >= 0
+  pays ada: paid:0:ada
+```
+
+The script never divides. It takes the price from the redeemer, as `pay#0`, and checks that
+`price * time since start >= high`, which is a straight line again. That is only right for a divisor above
+zero, so the first fact, which nobody wrote, says that `time since start` is at least 1. A divisor must be at least 1
+at every moment of the interval, so no interval can contain the moment where the price is undefined:
+
+```
+# decay.journey
+eve creates lot(eve, 5_000_000_000, 1000) holding 1 Violin as fiddle
+rejected at 900 to 1100: bob buy() on fiddle
+at 1001 to 1100: bob buy() on fiddle
+```
+
+```console
+$ vow play decay.vow decay.journey
+Lot 211 bytes
+line 2: fee 174_565, 436 bytes, cpu 0, mem 0
+line 3: fee 187_602, 636 bytes, cpu 2_761_466, mem 15_125  rejected by Lot script
+line 4: fee 189_070, 644 bytes, cpu 9_324_729, mem 26_253
+total fee 363_635
+```
+
 ## Storing the time
 
 The boss wants to restart the clock. There is no `now` to store, so this fails:

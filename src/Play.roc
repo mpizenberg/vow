@@ -685,8 +685,11 @@ spend = |w, d, live, uses, e| {
         $value = Ledger.add($value, m.value)
         $d = gain($d, p.u.who, Ledger.negate(m.value))
         $amounts = m.rounded.fold($amounts, |all, (name, n)| add_number(all, name, n))
+        var $j = 0.U64
         for q in p.deal.payments {
             n = due(q.amount, q.round, Bool.True, number, e) ? |_| { at: e.at, message: "I can't compute a payment of `${p.deal.action}`." }
+            $amounts = add_number($amounts, "pay#${$j.to_str()}", n)
+            $j = $j + 1
             to = data_at(scene, q.to) ?? Data.B([])
             made : Try({ kind : Str, datum : Data, room : I128 }, [Nothing])
             made = match q.made {
