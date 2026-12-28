@@ -43,7 +43,7 @@ protocol, and the option never knows who has it.
 
 ```console
 $ vow check call.vow
-covered: NOT PROVED for exercise, for example with exercise.n = 1, written.give = 0, Exercise.supply = 2, written.strike.den = 1, payment 0 = 0, written.strike.num = 0, written.until = 1, a transaction valid from 0 to 1.
+covered: NOT PROVED for exercise, for example with exercise.n = 1, written.give = 0, Exercise.supply = 2, written.strike.den = 1, written.strike.num = 0, written.until = 1, a transaction valid from 0 to 1.
 ```
 
 In the example, more claims are out than the option has Gold. You know that `buy` hands out exactly

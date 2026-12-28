@@ -7,6 +7,7 @@ import Expr
 import Example
 import Int
 import Model
+import Parser
 import Poly
 import Ratio
 import Rule
@@ -438,7 +439,7 @@ can = |source, checked, who, name, args, conditions, at| {
         })
         settled = |p| concrete(Poly.replace(p, after.map(|x| { ..x, name: "final ${x.name}" })))
         known = Tighten.known(protocol, kind, { ..r, facts: kind.genuine })
-        conditions_met = known.concat(Tighten.hypotheses(stated)).concat(amounts_given).concat(claims).concat(used.rounding)
+        conditions_met = known.concat(Tighten.hypotheses(stated)).concat(amounts_given).concat(claims)
         # A transition that issues claims must also pass the new state's minting policy.
         mint = checked.creates.keep_if(|m| m.actions.contains(name)).join_map(|m| match r.next {
             Turns(c) => {
@@ -459,7 +460,10 @@ can = |source, checked, who, name, args, conditions, at| {
             Stays | Turns(_) | Ends(Ok(_)) => after.map(|x| Model.Fact.AtLeastZero(x.value))
             _ => []
         }
-        worst([settle(r.name, conditions_met, room), settle(r.name, conditions_met.concat(window), checks.concat(holds))])
+        worst(used.rounding.join_map(|rounding| {
+            met = conditions_met.concat(rounding)
+            [settle(r.name, met, room), settle(r.name, met.concat(window), checks.concat(holds))]
+        }))
     }
     (closes, stays) = (rules.keep_if(is_closing), rules.drop_if(is_closing))
     if returned.is_zero() or closes.is_empty() {
@@ -491,42 +495,41 @@ is_closing = |r| match r.next {
 Used : {
     nets : List({ key : Str, amount : Poly }),
     paid : List({ name : Str, value : Poly }),
-    # What rounding says about each quotient.
-    rounding : List(Poly),
+    # What rounding says about the quotients, for each choice of the ends that decide them.
+    rounding : List(List(Poly)),
 }
 
 amounts : Model.Deal -> Used
 amounts = |deal| {
-    # `down * den <= num < (down + 1) * den`, and the same from above when rounding up.
-    # A wallet counts with the end of the interval that costs most.
+    # A wallet gives the least that is fair, or takes the most: one unit less, or more, is not fair at
+    # one end of the interval.
     quotient = |name, exact, round, incoming| if round == Exact {
-        { amount: exact.num, facts: [] }
+        { amount: exact.num, ways: [[]] }
     } else {
-        grows = Poly.all_positive(Poly.linear_in(exact.num, "now").factor)
-        r = Ratio.map(exact, |p| Poly.replace(p, [{ name: "now", value: Poly.named(if grows == incoming { "now.until" } else { "now.from" }) }]))
         q = Poly.named(name)
-        surplus = Poly.minus(Poly.times(q, r.den), r.num)
-        slack = Poly.minus(r.den, Poly.of(1))
-        facts = if round == Up { [surplus, Poly.minus(slack, surplus)] } else { [Poly.negate(surplus), Poly.plus(surplus, slack)] }
-        { amount: q, facts }
+        fair = Rule.fair(q, exact, round, incoming)
+        spare = Poly.minus(Poly.minus(exact.den, Poly.of(1)), fair)
+        ends = Rule.ends(fair)
+        { amount: q, ways: ends.map(|end| ends.map(|e| Rule.at_end(fair, e)).append(Rule.at_end(spare, end))) }
     }
     var $nets = []
-    var $rounding = []
+    var $rounding = [[]]
     var $i = 0.U64
     for m in deal.moves {
-        got = quotient("move ${$i.to_str()}", m.amount, m.round, m.into)
+        got = quotient(Rule.moved(deal.action, $i), m.amount, m.round, m.into)
         signed = if m.into { got.amount } else { Poly.negate(got.amount) }
         $nets = match $nets.find_first_index(|n| n.key == m.asset.key) {
             Ok(k) => $nets.update(k, |n| { ..n, amount: Poly.plus(n.amount, signed) }) ?? $nets
             Err(_) => $nets.append({ key: m.asset.key, amount: signed })
         }
-        $rounding = $rounding.concat(got.facts)
+        $rounding = $rounding.join_map(|known| got.ways.map(|way| known.concat(way)))
         $i = $i + 1
     }
     var $paid = []
     var $receivers = []
+    var $j = 0.U64
     for p in deal.payments {
-        got = quotient("payment ${$paid.len().to_str()}", p.amount, p.round, Bool.True)
+        got = quotient(Rule.owed($j), p.amount, p.round, Bool.True)
         # A new state gets all it holds in one output, and a person one for each asset.
         receiver = (p.to, if p.made.is_ok() { "" } else { p.asset.key })
         if !$receivers.contains(receiver) {
@@ -538,7 +541,25 @@ amounts = |deal| {
             Ok(j) => $paid.update(j, |q| { ..q, value: Poly.plus(q.value, got.amount) }) ?? $paid
             Err(_) => $paid.append({ name, value: got.amount })
         }
-        $rounding = $rounding.concat(got.facts)
+        $rounding = $rounding.join_map(|known| got.ways.map(|way| known.concat(way)))
+        $j = $j + 1
     }
     { nets: $nets, paid: $paid, rounding: $rounding }
+}
+
+# Someone who pays a price that changes with time gives enough at both ends of the interval, whether time
+# divides it or its direction depends on the state.
+expect {
+    can_buy = |condition, price| {
+        source = "protocol P\n\nstate Lot(seller: Party, high: Int, up: Int, down: Int, start: Time) staked by seller, where ${condition}\n\nbuy by anyone, after start\n  caller -> seller : ${price} ada, rounding for seller\n  lot -> caller : rest\n\npromise open: anyone can buy\n"
+        syntax = Parser.parse(source)?
+        Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?).map_ok(|all| all.map(|p| p.verdict))
+    }
+    proved = |verdicts| match verdicts {
+        Ok([ProvedFor("Lot")]) => Bool.True
+        _ => Bool.False
+    }
+    proved(can_buy("high >= 1", "high / (1 + time since start)"))
+        and proved(can_buy("up >= down", "high + (up - down) * time since start"))
+            and !proved(can_buy("down >= up", "high + (up - down) * time since start"))
 }

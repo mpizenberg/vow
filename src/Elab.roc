@@ -370,7 +370,7 @@ kind = |base, s| {
         if facts.join_map(polys_of).join_map(Poly.vars).any(|v| v.starts_with("total ") and !members.any(|m| v.starts_with(m))) {
             return error(Syntax.Exp.pos(e), "A state only knows totals over the states that belong to it.")
         }
-        lasts = |p| Poly.degree(p, "now") <= 1 and Poly.all_positive(Poly.linear_in(p, "now").factor)
+        lasts = |p| Poly.degree(p, "now") <= 1 and Rule.ends(p) == ["now.from"]
         if facts.join_map(Model.Fact.bounds).all(lasts) { Ok(facts) } else { error(Syntax.Exp.pos(e), "This may stop being true as time passes.") }
     })?.join()
     shape = d.names.map_try(|(name, v)| shapes(base.source, v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))

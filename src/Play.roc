@@ -542,7 +542,7 @@ moved = |scene, action, moves, number, e| {
         n = due(m.amount, m.round, m.into, number, e) ? |_| { at: e.at, message: "I can't compute an amount of `${action}`." }
         signed = if m.into { n } else { n.negate() }
         $value = Ledger.add($value, Ledger.set([], bytes_at(scene, m.asset.policy), bytes_at(scene, m.asset.name), signed))
-        $rounded = $rounded.append(("${action}#${$i.to_str()}", n))
+        $rounded = $rounded.append((Rule.moved(action, $i), n))
         $i = $i + 1
     }
     Ok({ value: $value, rounded: $rounded })
@@ -688,7 +688,7 @@ spend = |w, d, live, uses, e| {
         var $j = 0.U64
         for q in p.deal.payments {
             n = due(q.amount, q.round, Bool.True, number, e) ? |_| { at: e.at, message: "I can't compute a payment of `${p.deal.action}`." }
-            $amounts = add_number($amounts, "pay#${$j.to_str()}", n)
+            $amounts = add_number($amounts, Rule.owed($j), n)
             $j = $j + 1
             to = data_at(scene, q.to) ?? Data.B([])
             made : Try({ kind : Str, datum : Data, room : I128 }, [Nothing])

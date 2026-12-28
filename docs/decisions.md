@@ -293,6 +293,16 @@ at the end that is worse for whoever submits. When the direction depends on othe
 checked, and the prover drops one if it can: `where high >= low` is enough for a falling price. Time
 multiplied by itself is refused, since the worst moment could be inside the interval.
 
+One function says which ends matter, for the script, for the sign of a flow and for what a wallet pays in
+a `can` promise. When each decided alone, `can` ignored a divisor that changes with time.
+
+*Rejected: always checking both ends, and leaving the rest to the prover.* The scripts are the same, but the
+proof of 17 `can` promises relies on the shorter list, and checking `lending` takes four times as long.
+
+*Rejected: refusing a price that is negative at any moment of the interval.* Where its
+direction is known, it is only refused when it is negative throughout. The stricter rule is simpler, but a loan
+in `lending` could not always be repaid.
+
 ## Conditions about time are kept only if they stay true
 
 `where time since since >= 0` can be known later without checking it again, because time only

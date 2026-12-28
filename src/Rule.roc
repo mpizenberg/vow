@@ -86,6 +86,14 @@ Rule :: [].{
     paid : U64, Model.Asset -> Str
     paid = |k, asset| "paid:${k.to_str()}:${asset.key}"
 
+    ## Names the rounded amount of a move, by its place in the action.
+    moved : Str, U64 -> Str
+    moved = |action, i| "${action}#${i.to_str()}"
+
+    ## Names the rounded amount of a payment, by its place in the action.
+    owed : U64 -> Str
+    owed = |k| "pay#${k.to_str()}"
+
     ## What the source calls an asset that a state holds.
     label_of : Model.Kind, Model.Asset -> Str
     label_of = |kind, asset| kind.holds.find_first(|h| h.asset.key == asset.key).map_ok(|h| h.label) ?? asset.key
@@ -101,27 +109,44 @@ Rule :: [].{
         Unique.of(moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| r.by))
     }
 
+    ## The ends of a transaction's interval where `p` can be lowest. What grows or falls evenly is
+    ## never lower in between.
+    ends : Poly -> List(Str)
+    ends = |p| {
+        factor = Poly.linear_in(p, "now").factor
+        if Poly.all_positive(factor) {
+            ["now.from"]
+        } else if Poly.all_positive(Poly.negate(factor)) {
+            ["now.until"]
+        } else {
+            ["now.from", "now.until"]
+        }
+    }
+
+    ## `p` at one end of the interval.
+    at_end : Poly, Str -> Poly
+    at_end = |p, end| Poly.replace(p, [{ name: "now", value: Poly.named(end) }])
+
     ## Conditions on `now` must hold throughout the interval in which the transaction is valid, so
-    ## the uncertainty always counts against whoever submits it. What grows or falls evenly holds
-    ## throughout when it does at both ends.
+    ## the uncertainty always counts against whoever submits it.
     throughout : Model.Deal, List(Model.Fact) -> Try(List(Model.Fact), Syntax.Error)
     throughout = |d, facts| facts.map_try(|f| {
         polys = Model.Fact.bounds(f)
         if polys.any(|p| Poly.degree(p, "now") > 1) {
             return Err({ at: d.at, message: "`${d.action}` multiplies the time by itself. A script only checks the ends of the interval, and here the worst moment could be between them. Take the moment as a parameter, and say `before` or `after` it." })
         }
-        factors = polys.map(|p| Poly.linear_in(p, "now").factor)
-        at_end = |side| Model.Fact.map(f, |p| Poly.replace(p, [{ name: "now", value: Poly.named(side) }]))
-        Ok(if polys.all(|p| !Poly.mentions(p, "now")) {
-            [f]
-        } else if factors.all(Poly.all_positive) {
-            [at_end("now.from")]
-        } else if factors.all(|p| Poly.all_positive(Poly.negate(p))) {
-            [at_end("now.until")]
-        } else {
-            [at_end("now.from"), at_end("now.until")]
-        })
+        Ok(if polys.is_empty() { [f] } else { Unique.of(polys.join_map(Rule.ends)).map(|end| Model.Fact.map(f, |p| Rule.at_end(p, end))) })
     }).map_ok(|all| all.join())
+
+    ## What makes `got` a fair amount for a flow, when this is at least zero. Whoever submits the
+    ## transaction can always refuse it, so only the other side needs protection: a state or a party
+    ## must receive at least its due, and a state must give at most what it owes.
+    fair : Poly, Ratio, Model.Rounding, Bool -> Poly
+    fair = |got, amount, round, at_least| {
+        surplus = Poly.minus(Poly.times(got, amount.den), amount.num)
+        favored = if at_least { surplus } else { Poly.negate(surplus) }
+        if (round == Up) == at_least { favored } else { Poly.plus(favored, Poly.minus(amount.den, Poly.of(1))) }
+    }
 
     ## Whether two actions can act on the same state in one transaction.
     together : Model.Deal, Model.Deal -> Bool
@@ -339,35 +364,18 @@ add_net = |nets, asset, amount| match nets.find_first_index(|n| n.asset.key == a
 # A flow never goes the other way. What is due over the whole interval is the most that is due at any
 # moment in it.
 forward : List({ amount : Ratio, .. }), Bool -> List(Model.Fact)
-forward = |flows, due| flows.keep_if(|m| m.amount.num.terms.any(|t| t.factor.is_negative())).map(|m| {
-    factor = Poly.linear_in(m.amount.num, "now").factor
-    most = if !due or Poly.is_zero(factor) { m.amount.num } else if Poly.all_positive(factor) {
-        Poly.substitute(m.amount.num, "now", Poly.named("now.until"))
-    } else if Poly.all_positive(Poly.negate(factor)) {
-        Poly.substitute(m.amount.num, "now", Poly.named("now.from"))
-    } else {
-        m.amount.num
-    }
-    Model.Fact.AtLeastZero(most)
+forward = |flows, due| flows.map(|m| m.amount.num).keep_if(|p| p.terms.any(|t| t.factor.is_negative())).join_map(|p| {
+    Rule.ends(if due { Poly.negate(p) } else { p }).map(|end| Model.Fact.AtLeastZero(Rule.at_end(p, end)))
 })
 
-# The amount of a move, as a new unknown when it involves a division. Whoever submits the
-# transaction can always refuse it, so only the other side needs protection: a state or a party
-# must receive at least its due, and a state must give at most what it owes.
+# The amount of a move, as a new unknown when it involves a division.
 settle : Sum, Str, Ratio, Model.Rounding, Bool -> (Sum, Poly)
 settle = |sum, name, amount, round, at_least| {
     if round == Exact {
         return (sum, amount.num)
     }
     got = Poly.named(name)
-    surplus = Poly.minus(Poly.times(got, amount.den), amount.num)
-    almost = Poly.minus(amount.den, Poly.of(1))
-    fair = if at_least {
-        if round == Up { surplus } else { Poly.plus(surplus, almost) }
-    } else {
-        if round == Down { Poly.negate(surplus) } else { Poly.minus(almost, surplus) }
-    }
-    ({ ..sum, unknown: sum.unknown.append(name), facts: sum.facts.append(Model.Fact.AtLeastZero(fair)) }, got)
+    ({ ..sum, unknown: sum.unknown.append(name), facts: sum.facts.append(Model.Fact.AtLeastZero(Rule.fair(got, amount, round, at_least))) }, got)
 }
 
 add_moves : Sum, Str, List(Model.Move) -> Sum
@@ -375,7 +383,7 @@ add_moves = |sum, action, moves| {
     var $sum = sum
     var $i = 0.U64
     for m in moves {
-        (next, amount) = settle($sum, "${action}#${$i.to_str()}", m.amount, m.round, m.into)
+        (next, amount) = settle($sum, Rule.moved(action, $i), m.amount, m.round, m.into)
         signed = if m.into { amount } else { Poly.negate(amount) }
         $sum = { ..next, nets: add_net(next.nets, m.asset, signed) }
         $i = $i + 1
@@ -417,7 +425,7 @@ rule = |kind, deals, anywhere| {
     var $payments = []
     var $k = 0.U64
     for p in first.payments {
-        (next, amount) = settle($sum, "pay#${$k.to_str()}", p.amount, p.round, Bool.True)
+        (next, amount) = settle($sum, Rule.owed($k), p.amount, p.round, Bool.True)
         $sum = next
         # Two names may stand for the same asset, so each gets an output of its own.
         joins = |q| q.to == p.to and if p.made.is_ok() { q.made.is_ok() } else { q.made.is_err() and q.lines.any(|l| l.asset.key == p.asset.key) }

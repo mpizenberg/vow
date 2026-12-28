@@ -157,7 +157,7 @@ story = |numbers| {
     find = |name| numbers.find_first(|(n, _)| n == name).map_ok(|(_, x)| x)
     told = numbers.join_map(|(n, x)| match n.split_on(":") {
         # The interval in which the transaction is valid is told at the end.
-        [name] if ["final ", "now.", "move "].any(|p| name.starts_with(p)) or name.contains("seal of ") => []
+        [name] if ["final ", "now.", "pay#"].any(|p| name.starts_with(p)) or name.contains("seal of ") => []
         # A rounded amount that an action moves, which the source gives no name.
         [name] if name.contains("#") => ["`${name.split_on("#").first() ?? name}` moving ${x.to_str()}"]
         [name] => match find("final ${name}") {

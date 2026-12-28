@@ -162,7 +162,7 @@ The second mistake is rounding the wrong way:
 ```console
 $ vow check wrong.vow
 fair: NOT PROVED for deposit + redeem, for example with Share.supply going from 2 to 1, pool.asset going from 3 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
-exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
+exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2, redeem.s = 1, pool.asset = 1, `redeem` moving 1, a transaction valid from 0 to 1.
 ```
 
 > **Decision: rounding can still cost the caller.** With a high share price, a small deposit can buy zero
@@ -259,7 +259,7 @@ still expects success, so opening early produces `UNEXPECTED`. Now change the ex
 ```console
 $ vow check fee.vow
 fair: proved
-exit: NOT PROVED for deposit + redeem, for example with Share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
+exit: NOT PROVED for deposit + redeem, for example with `redeem` moving 0, Share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
 steady: proved
 ```
 
@@ -283,7 +283,7 @@ promise out: anyone can last(s) when s == Share.supply
 ```console
 $ vow check fee.vow
 fair: proved
-exit: NOT PROVED for deposit + redeem, for example with Share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
+exit: NOT PROVED for deposit + redeem, for example with `redeem` moving 0, Share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
 steady: NOT PROVED for last, for example with Share.supply = 1, pool.asset = 1, last.s = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 out: proved
 ```
