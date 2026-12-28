@@ -282,13 +282,13 @@ The proof covers every allowed fee. Set the actual 0.3% in the journey as 3/1000
 ```console
 $ vow play fee.vow fee.journey
 Pool 995 bytes
-line 6: fee 209_561, 810 bytes, cpu 15_485_749, mem 43_293
-line 7: fee 229_167, 1_240 bytes, cpu 21_413_754, mem 47_778
-line 8: fee 207_563, 749 bytes, cpu 21_411_797, mem 47_778
+line 6: fee 209_540, 810 bytes, cpu 15_437_749, mem 42_993
+line 7: fee 229_146, 1_240 bytes, cpu 21_363_797, mem 47_478
+line 8: fee 207_542, 749 bytes, cpu 21_363_797, mem 47_478
   NEVER USED: Pool add
   NEVER USED: Pool remove
   NEVER USED: Pool last remove
-total fee 646_291
+total fee 646_228
 ```
 
 The [repository journey](../../protocols/exchange.journey) also exercises `add` and `remove`.

@@ -106,7 +106,7 @@ $ vow play option.vow option.journey
 Written 1_022 bytes, Listed 642 bytes
 line 2: fee 177_601, 505 bytes, cpu 0, mem 0
 line 3: fee 242_045, 1_161 bytes, cpu 48_360_294, mem 123_616
-line 4: fee 222_710, 1_046 bytes, cpu 31_426_691, mem 64_280
+line 4: fee 222_710, 1_046 bytes, cpu 31_428_648, mem 64_280
 line 5: fee 219_436, 1_044 bytes, cpu 9_488_885, mem 36_462  rejected by Written script
 line 6: fee 203_590, 644 bytes, cpu 16_362_437, mem 58_280
   NEVER USED: Written last exercise
@@ -171,8 +171,8 @@ would have two names, and every rule about the two would count it twice.
 
 ```console
 $ vow build option.vow option.journey | grep '"states"' | cut -c 1-100
-    { "states": ["Written"], "hash": "3d97dfd5c4714cfd7d6675dea73f02e8998eee0ee55257ad5c1dcafa", "co
-    { "states": ["Listed"], "hash": "53329d13d11a22a09b83561193544628073c80a1725d35c0b1ade110", "cod
+    { "states": ["Written"], "hash": "efaa087414960d4f1eedf389935e9ff8cdce56f42966a33283a28663", "co
+    { "states": ["Listed"], "hash": "f67f5035b2944a623067c93987783e94caf9638917cdf075a3956a36", "cod
 ```
 
 > **Decision: one script for each kind of state.** Whoever uses a script pays 15 lovelace for each of its
@@ -252,7 +252,7 @@ $ vow play menu.vow menu.journey
 Written 1_022 bytes, Listed 651 bytes
 line 2: fee 182_397, 614 bytes, cpu 0, mem 0
 line 3: fee 244_251, 1_200 bytes, cpu 49_648_804, mem 128_160
-line 4: fee 209_578, 762 bytes, cpu 21_392_498, mem 65_783
+line 4: fee 209_578, 762 bytes, cpu 21_395_908, mem 65_783
   NEVER USED: Written exercise
   NEVER USED: Written lapse
   NEVER USED: Listed cancel
@@ -302,14 +302,14 @@ $ head -3 option.journey > buy.journey
 $ vow play wrong.vow buy.journey
 Written 1_022 bytes, Listed 651 bytes
 line 2: fee 177_601, 505 bytes, cpu 0, mem 0
-line 3: fee 241_892, 1_159 bytes, cpu 47_910_961, mem 120_721  UNEXPECTED: rejected by Written script
+line 3: fee 241_893, 1_159 bytes, cpu 47_914_875, mem 120_721  UNEXPECTED: rejected by Written script
   NEVER USED: Written exercise
   NEVER USED: Written last exercise
   NEVER USED: Written lapse
   NEVER USED: Written buy
   NEVER USED: Listed cancel
   NEVER USED: Listed buy
-total fee 419_493
+total fee 419_494
 ```
 
 The `Listed` script accepts the payment and the output with 2,000 claims issued. The `Written`

@@ -459,6 +459,10 @@ Tried and dropped: functions that also receive what their caller already knows (
 and never calling a function that computes something needed later (140,000 more over all protocols,
 because scripts grew by up to 28%).
 
+A comparison can be written in many ways, with each variable on either side. Each condition takes the one that
+adds the fewest expressions to what its action computes already. This made 10 of 25 protocols cheaper, but `bond` dearer by
+up to 165 lovelace a transaction: its actions compute less, and look less alike.
+
 Numbers among the parameters take part in the arithmetic before it is compiled. A rate of 1/10 cancels
 against other constants instead of being multiplied by 1 on chain, which made the last lines cheaper
 where Aiken still won.

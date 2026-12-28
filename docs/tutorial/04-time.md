@@ -64,12 +64,12 @@ at 1700 to 1800: worker draw(400) on job
 
 ```console
 $ vow play salary.vow salary.journey
-Job 432 bytes
+Job 431 bytes
 line 2: fee 179_273, 543 bytes, cpu 0, mem 0
-line 3: fee 204_464, 872 bytes, cpu 21_486_682, mem 46_533
-line 4: fee 202_664, 872 bytes, cpu 9_570_248, mem 30_228  rejected by Job script
-line 5: fee 204_464, 872 bytes, cpu 21_486_682, mem 46_533
-total fee 588_201
+line 3: fee 204_434, 872 bytes, cpu 21_369_474, mem 46_431
+line 4: fee 202_669, 872 bytes, cpu 9_618_248, mem 30_528  rejected by Job script
+line 5: fee 204_434, 872 bytes, cpu 21_369_474, mem 46_431
+total fee 588_141
 ```
 
 ## Time as a burden
@@ -197,11 +197,11 @@ at 1001 to 1100: bob buy() on fiddle
 
 ```console
 $ vow play decay.vow decay.journey
-Lot 211 bytes
+Lot 208 bytes
 line 2: fee 174_565, 436 bytes, cpu 0, mem 0
-line 3: fee 187_602, 636 bytes, cpu 2_761_466, mem 15_125  rejected by Lot script
-line 4: fee 189_070, 644 bytes, cpu 9_324_729, mem 26_253
-total fee 363_635
+line 3: fee 187_557, 636 bytes, cpu 2_761_466, mem 15_125  rejected by Lot script
+line 4: fee 188_990, 644 bytes, cpu 9_169_776, mem 25_851
+total fee 363_555
 ```
 
 ## Storing the time

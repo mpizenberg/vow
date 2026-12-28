@@ -54,6 +54,10 @@ Expr := [
         Item(x, _) | Rest(x, _) | Fst(x) | Snd(x) => [x]
     }
 
+    ## Adds an expression and its parts to those found, each once.
+    below : List(Expr), Expr -> List(Expr)
+    below = |found, e| if found.contains(e) { found } else { Expr.children(e).fold(found, Expr.below).append(e) }
+
     ## Applies a function to every expression of a formula.
     map : Expr.Formula, (Expr -> Expr) -> Expr.Formula
     map = |formula, f| match formula {

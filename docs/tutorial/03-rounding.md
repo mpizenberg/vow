@@ -170,8 +170,8 @@ recovered: proved for every `Order` that passes its test
 $ vow play pile.vow pile.journey
 Order 397 bytes
 line 2: fee 177_205, 496 bytes, cpu 0, mem 0
-line 3: fee 211_733, 1_065 bytes, cpu 19_102_041, mem 37_420
-line 4: fee 201_027, 821 bytes, cpu 19_485_861, mem 37_464
+line 3: fee 211_733, 1_065 bytes, cpu 19_103_998, mem 37_420
+line 4: fee 201_027, 821 bytes, cpu 19_483_904, mem 37_464
 line 5: fee 188_247, 587 bytes, cpu 3_786_284, mem 14_029
 total fee 778_212
 ```

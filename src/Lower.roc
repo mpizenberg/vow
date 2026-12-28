@@ -144,12 +144,6 @@ sum = |e, p, read| if p.terms.len() < 3 {
     Expr.add(e, Lower.arrange(p, read))
 }
 
-size : Expr -> U64
-size = |e| match e {
-    Free(_) | Lit(_) | Context => 0
-    _ => Expr.children(e).fold(1, |n, x| n + size(x))
-}
-
 # ---- the parts of a transaction ----
 
 script_info : Expr
@@ -311,7 +305,7 @@ test = |protocol, params, kind| match Tighten.test(protocol, kind) {
             Expr.at_most(Expr.Call(Prim.len_bytes, [Expr.Call(Prim.serialise, [Expr.Context])]), Expr.int(4000)),
         ].concat(facts.map(|f| match f {
             Real(e, Address) => real_address(e)
-            _ => fact(q, f, 0)
+            _ => fact(q, f, 0, [])
         })))
         settled = Expr.settled(Expr.map(formula, expand(params, [], [kind], kind, rule, Alone)))
         code = Uplc.to_script(Gen.script(settled))
@@ -594,23 +588,29 @@ quantities = |kind, rule| {
     { read, through_finals, everyone }
 }
 
-fact : Quantities, Model.Fact, U64 -> Expr.Formula
-fact = |q, f, i| {
-    # Ways to compare the parts of `p` that have opposite signs. The sign of a net change is unknown,
-    # so its terms can go on either side.
-    sides = |p| {
-        signed = |x| {
-            positive = { terms: x.terms.keep_if(|t| !t.factor.is_negative()) }
-            (positive, Poly.minus(positive, x))
-        }
-        moved = Poly.vars(p).keep_if(|v| v.starts_with(Rule.net(""))).map(|v| {
-            with_net = { terms: p.terms.keep_if(|t| t.vars.contains(v)) }
-            (Poly.minus(p, with_net), (q.through_finals)(Poly.negate(with_net)))
+# Checks facts in the ways that add the least to what the script computes for them and for `others`.
+facts_beside : Quantities, List(Model.Fact), List(Expr.Formula) -> List(Expr.Formula)
+facts_beside = |q, facts, others| {
+    start = { checks: [], seen: others.join_map(Expr.exprs).fold([], Expr.below) }
+    facts.fold(start, |{ checks, seen }, f| {
+        check = fact(q, f, checks.len(), seen)
+        { checks: checks.append(check), seen: Expr.exprs(check).fold(seen, Expr.below) }
+    }).checks
+}
+
+fact : Quantities, Model.Fact, U64, List(Expr) -> Expr.Formula
+fact = |q, f, i, seen| {
+    # Ways to compare the parts of `p`: those of opposite signs, or those with and without one of its variables.
+    sides = |p| [(q.through_finals)(p), p].join_map(|x| {
+        positive = { terms: x.terms.keep_if(|t| !t.factor.is_negative()) }
+        moved = Poly.vars(x).map(|v| {
+            without = { terms: x.terms.drop_if(|t| t.vars.contains(v)) }
+            (without, Poly.minus(without, x))
         })
-        [signed((q.through_finals)(p)), signed(p)].concat(moved)
-    }
+        [(positive, Poly.minus(positive, x))].concat(moved)
+    })
     shortest = |options| {
-        cost = |x| Expr.exprs(x).fold(0, |n, e| n + size(e))
+        cost = |x| Expr.exprs(x).fold(seen, Expr.below).len()
         options.fold(Expr.Formula.Reject, |best, x| match best {
             Reject => x
             _ => if cost(x) < cost(best) { x } else { best }
@@ -649,7 +649,7 @@ fact = |q, f, i| {
             Expr.Formula.Each(list, plans, Expr.Formula.All(checks.concat(facts.map(|x| match x {
                 # Nobody else in the transaction shows that this address is real.
                 Real(e, Address) => real_address(e)
-                _ => fact(inside, x, i)
+                _ => fact(inside, x, i, seen)
             }))))
         }
         Different(a, b) => {
@@ -823,8 +823,9 @@ spending = |kind, rule| {
         (Ends(_), Ok(seal), IsZero(p)) | (Closes(_), Ok(seal), IsZero(p)) => Poly.vars(p) == [Rule.quantity(kind, seal)]
         _ => Bool.False
     }
-    facts = rule.facts.map_with_index(|f, i| if burns(f) { Expr.Formula.All([]) } else { fact(q, f, i) })
-    Expr.Formula.All(facts.concat(paid).append(next))
+    others = paid.append(next)
+    facts = List.map2(rule.facts, facts_beside(q, rule.facts, others), |f, check| if burns(f) { Expr.Formula.All([]) } else { check })
+    Expr.Formula.All(facts.concat(others))
 }
 
 burnt : Expr, Expr -> Expr.Formula
@@ -883,14 +884,15 @@ creating = |kind, rule| {
         Ok(seal) => [Expr.same_int(lookup(seal, Expr.Free("${own}.value")), Expr.int(Model.whole_supply))]
         Err(_) => []
     }
-    Expr.Formula.All([
+    genuine = [
         Expr.same_bytes(Expr.as_bytes(Expr.Fst(Expr.Free("item"))), identity(seed)),
         Expr.same_int(Expr.as_int(Expr.Snd(Expr.Free("item"))), Expr.int(Model.whole_supply)),
         Expr.same_data(Expr.Item(slots, 0), Expr.Fst(Expr.Free("item"))),
         Expr.same_data(Expr.field(Expr.Item(made, 0), 0), Expr.Free("script:${kind.name}")),
         staked(rule, made, stake),
         Expr.has_tag(Expr.Item(made, 3), 1),
-    ].concat(rule.facts.map_with_index(|f, i| fact(q, f, i))).concat(fixed).concat(sealed))
+    ]
+    Expr.Formula.All(genuine.concat(facts_beside(q, rule.facts, genuine.concat(fixed))).concat(fixed).concat(sealed))
 }
 
 # Seals are minted with claims, whose own check finds all of them in the new state. The names of

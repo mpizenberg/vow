@@ -152,7 +152,7 @@ at 5000 to 5100: dan withdraw() on fund
 $ vow play galleryfund.vow galleryfund.journey
 Campaign 950 bytes
 line 4: fee 214_208, 913 bytes, cpu 18_545_054, mem 53_162
-line 5: fee 221_656, 1_086 bytes, cpu 19_950_837, mem 48_556
+line 5: fee 221_656, 1_086 bytes, cpu 19_952_794, mem 48_556
 line 6: fee 205_154, 746 bytes, cpu 9_592_883, mem 34_783  rejected by Campaign script
 line 7: fee 203_515, 681 bytes, cpu 13_589_795, mem 50_945  UNEXPECTED: rejected by Campaign script
   NEVER USED: Campaign withdraw
@@ -175,12 +175,12 @@ sole: proved
 $ vow play ../protocols/crowdfunding.vow galleryfund.journey
 Campaign 950 bytes
 line 4: fee 214_208, 913 bytes, cpu 18_545_054, mem 53_162
-line 5: fee 221_656, 1_086 bytes, cpu 19_950_837, mem 48_556
-line 6: fee 205_154, 746 bytes, cpu 9_594_840, mem 34_783  rejected by Campaign script
-line 7: fee 204_797, 681 bytes, cpu 21_514_822, mem 63_267
+line 5: fee 221_655, 1_086 bytes, cpu 19_948_880, mem 48_556
+line 6: fee 205_154, 746 bytes, cpu 9_592_883, mem 34_783  rejected by Campaign script
+line 7: fee 204_797, 681 bytes, cpu 21_512_865, mem 63_267
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
-total fee 640_661
+total fee 640_660
 ```
 
 The two unused rules suggest your next test. Take one lovelace off Carol's pledge. Bob can then
@@ -202,12 +202,12 @@ at 5100 to 5200: alice refund(10_000_000) on fund, carol refund(39_999_999) on f
 $ vow play ../protocols/crowdfunding.vow shortfall.journey
 Campaign 950 bytes
 line 4: fee 214_208, 913 bytes, cpu 18_545_054, mem 53_162
-line 5: fee 221_656, 1_086 bytes, cpu 19_950_837, mem 48_556
+line 5: fee 221_655, 1_086 bytes, cpu 19_948_880, mem 48_556
 line 6: fee 203_515, 681 bytes, cpu 13_588_342, mem 50_945  rejected by Campaign script
-line 7: fee 206_757, 746 bytes, cpu 20_076_955, mem 49_456
+line 7: fee 206_757, 746 bytes, cpu 20_078_408, mem 49_456
 line 8: fee 207_625, 771 bytes, cpu 14_578_609, mem 52_303
   NEVER USED: Campaign withdraw
-total fee 850_246
+total fee 850_245
 ```
 
 The reviewer's two claims were true. `exclusive` ruled out **both** exits at once. Only the two

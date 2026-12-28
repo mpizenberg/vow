@@ -237,8 +237,8 @@ same_path : Path, Path -> Bool
 same_path = |found, expected| {
     within = |some, all| some.all(|c| all.any(|d| same_condition(c, d)))
     needed = expected.conditions.fold([], |all, c| match c {
-        Is(e, _) => below(all, e)
-        Every(xs, ys, _) => below(below(all, xs), ys)
+        Is(e, _) => Expr.below(all, e)
+        Every(xs, ys, _) => Expr.below(Expr.below(all, xs), ys)
     })
     within(found.conditions, expected.conditions)
         and within(expected.conditions, found.conditions)
@@ -251,9 +251,6 @@ same_condition = |a, b| match (a, b) {
     (Every(xs, ys, p), Every(zs, ws, q)) => xs == zs and ys == ws and agree(p, q)
     _ => Bool.False
 }
-
-below : List(Expr), Expr -> List(Expr)
-below = |found, e| if found.contains(e) { found } else { Expr.children(e).fold(found, below).append(e) }
 
 # Reading one element of a list means that those before it can be read.
 implies : Expr, Expr -> Bool

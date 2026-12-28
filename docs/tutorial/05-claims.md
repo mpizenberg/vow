@@ -48,8 +48,8 @@ exit: proved
 $ vow play vault.vow vault.journey
 Pool 659 bytes
 line 4: fee 202_521, 770 bytes, cpu 14_357_941, mem 40_547
-line 5: fee 201_111, 733 bytes, cpu 19_471_447, mem 37_926
-line 6: fee 223_683, 1_246 bytes, cpu 19_471_447, mem 37_926
+line 5: fee 201_111, 733 bytes, cpu 19_472_900, mem 37_926
+line 6: fee 223_683, 1_246 bytes, cpu 19_472_900, mem 37_926
 line 7: fee 216_222, 1_096 bytes, cpu 9_809_572, mem 35_082
 total fee 843_537
 ```

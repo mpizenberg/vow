@@ -211,7 +211,7 @@ sole: proved
 $ vow play raise.vow raise.journey
 Sale 436 bytes
 line 2: fee 177_117, 494 bytes, cpu 0, mem 0
-line 3: fee 199_752, 778 bytes, cpu 17_329_269, mem 40_713
+line 3: fee 199_752, 778 bytes, cpu 17_332_679, mem 40_713
 line 4: fee 192_912, 666 bytes, cpu 7_976_287, mem 19_256
 total fee 569_781
 ```

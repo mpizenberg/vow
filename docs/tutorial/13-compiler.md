@@ -199,7 +199,7 @@ $ vow build short.vow short.journey | cut -c 1-150
   "protocol": "Vault",
   "plutus": "V3, protocol version 11",
   "scripts": [
-    { "states": ["Pool"], "hash": "711f9d90ef25193f427152c60b285d89a5882dde6338cbd9574e6556", "code": "590293010100232323293754009229001914800c8a40064
+    { "states": ["Pool"], "hash": "bcad4c5d8fe3440a8152e400869deab358c4df6fe57a1c42d5b2a684", "code": "590293010100232323293754009229001914800c8a40064
         { "action": "redeem", "tag": 0, "redeemer": ["input of the state", "output that continues the state"] },
         { "action": "last redeem", "tag": 1, "redeemer": ["input of the state"] }
       ], "mint": [
