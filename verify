@@ -1,7 +1,7 @@
 #!/bin/sh
 # Rebuilds everything, runs all tests and proofs, and compares Vow with Aiken.
 #
-# Needs Roc 0.1.0, Aiken 1.1.24 (or its path in AIKEN), rustup and Perl.
+# Needs Roc 0.1.0, Aiken 1.1.24 (or its path in AIKEN), rustup, Zig 0.17.1, Node and Perl.
 cd "$(dirname "$0")" || exit 1
 aiken=${AIKEN:-aiken}
 out=$(mktemp -d)
@@ -17,6 +17,7 @@ echo "Building"
 roc build src/main.roc --specialize=no --output="$out/vow" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
 roc build src/main.roc --opt=dev --output="$out/vow-dev" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
 roc build --fuzz src/fuzz.roc --specialize=no --output="$out/fuzz" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
+web/build "$out/web" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
 (cd measure && cargo build --release --quiet) || exit 1
 (cd bench && $aiken build --trace-level silent > "$out/log" 2>&1) || { cat "$out/log"; exit 1; }
 measure=measure/target/release/measure
@@ -55,6 +56,9 @@ try() {
     set -- "protocols/$name.vow" "protocols/$name.journey"
     "$out/vow" play "$@" > "$dir/play" 2>&1 || problem "$name: $(cat "$dir/play")"
     grep -q 'UNEXPECTED\|NEVER USED' "$dir/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$dir/play")"
+    node tests/web.mjs "$out/web" play "$@" | cmp -s - "$dir/play" || problem "$name: the web page plays it differently"
+    "$out/vow" check "$1" > "$dir/check"
+    node tests/web.mjs "$out/web" check "$1" | cmp -s - "$dir/check" || problem "$name: the web page has other verdicts"
     "$out/vow" runs "$@" > "$dir/runs"
     "$out/vow-dev" runs "$@" | cmp -s - "$dir/runs" || problem "$name: development and release builds of the compiler disagree"
     $measure < "$dir/runs" | sed 's/^fail.*/fail/' > "$dir/measured"
