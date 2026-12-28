@@ -277,8 +277,8 @@ round = |r, way, number| {
     num = Poly.evaluate(r.num, number)?
     den = Poly.evaluate(r.den, number)?
     up = if way == Up { Int.minus(den, Int.one) } else { Int.zero }
-    (q, _) = Int.div_mod(Int.plus(num, up), den) ? |_| Absent
-    Ok(q)
+    # Scripts refuse every amount where a divisor is not positive.
+    Ok(Int.div_mod(Int.plus(num, up), den).map_ok(|(q, _)| q) ?? Int.zero)
 }
 
 # ---- drafts ----

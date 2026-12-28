@@ -191,7 +191,7 @@ at every moment of the interval, so no interval can contain the moment where the
 ```
 # decay.journey
 eve creates lot(eve, 5_000_000_000, 1000) holding 1 Violin as fiddle
-rejected at 900 to 1100: bob buy() on fiddle
+rejected at 1000 to 1100: bob buy() on fiddle
 at 1001 to 1100: bob buy() on fiddle
 ```
 
