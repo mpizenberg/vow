@@ -477,6 +477,18 @@ protocol, it lowered what the scripts cost by 1.2%, which is 0.1% of the fees. T
 Other forms for conditions gave almost nothing. Half of the gain came from cheap values that cost less to compute again than
 to name, and one pass over the names finds that half.
 
+What others do, from a search in December 2026. It found nothing on our exact cost, which is the size plus the most
+expensive path, where names cost something too.
+
+- The closest model is [multi-query optimization](https://arxiv.org/abs/cs/9910021): which intermediate results of
+  several database queries to keep. One of its methods picks them greedily, as we do.
+- [Miniscript](https://github.com/rust-bitcoin/rust-miniscript/blob/master/doc/compiler.md) minimizes size plus expected
+  witness for Bitcoin. For each part it keeps the best script of every type, where we keep one form of each condition.
+- [Cranelift](https://www.cfallin.org/blog/2026/04/09/aegraph) gained 0.1% of execution time by keeping equivalent forms
+  in an e-graph. Its rules leave out associativity and most other algebra, so it says little about factoring.
+- Not tried here: Scalus binds five or more independent values with [one `case`](https://github.com/scalus3/scalus/blob/75cf0be1ccfb8b06b24a973362d1900ad18bc05b/docs/internal/CASE_CONSTR_COST_MODEL.md).
+  This saved 533 lovelace over ten validators together.
+
 ## The policy of a claim stays in the state's script
 
 *Deferred: a separate policy whose hash is in the state's datum.*
