@@ -23,9 +23,10 @@ What is new:
 - `Money` is an amount of an asset, such as `50 Usd`. The compiler stores it as a policy, a name and a
   number.
 - `staked by seller` puts Alice's staking credential in the address of the UTxO, so her ada keeps its
-  delegation and its vote while it is for sale. Without `staked by`, the address has no staking credential,
-  and a transaction that keeps the state can't add one. If the choice were open, whoever builds that
-  transaction could vote with Alice's ada.
+  delegation and its vote while it is for sale. If her own address has none, neither has the sale. Without
+  `staked by`, the address has no staking credential. Either way, a transaction that keeps the state can't
+  change that. Otherwise, whoever builds it could vote with Alice's ada. Chapter 10 shows how to
+  let Alice pick someone else.
 - `sale -> seller : rest` gives what is left to someone by name. If anyone else could `cancel`, the script
   would check that the seller gets it. Here the seller approves, so it doesn't: what people pay to
   themselves is their business.

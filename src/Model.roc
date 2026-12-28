@@ -250,6 +250,22 @@ Model :: [].{
         _ => Bool.False
     }
 
+    ## The staking part of an address, for the credential of an owner.
+    staked_by : Expr -> Expr
+    staked_by = |credential| Expr.constr(0, [Expr.constr(0, [credential])])
+
+    ## The credential in the staking part of an address.
+    staker : Expr -> Expr
+    staker = |staking| Expr.field(Expr.field(staking, 0), 0)
+
+    ## The staking part of the address of a state, by the name of its variable.
+    staking_of : Str -> Expr
+    staking_of = |own| Expr.Free("${own}.staking")
+
+    ## The staking part that the creator of a state picks, where its kind leaves the choice.
+    picked_for : Str -> Expr
+    picked_for = |kind_name| Expr.Free("arg:staking of ${kind_name}")
+
     ## The name by which actions refer to a state: its kind with a small first letter.
     variable : Str -> Str
     variable = |kind| {

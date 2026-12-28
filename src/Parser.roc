@@ -189,7 +189,7 @@ state : Cursor, Syntax.Pos -> Try(Syntax.State, Syntax.Error)
 state = |c, at| {
     (name, c1) = name_token(c, "the state's name")?
     (parts, c2) = if peek(c1) == "(" { fields(c1)? } else { ([], c1) }
-    var $s = { name, fields: parts, holds: [], staked: Err(Nobody), of: Err(Free), invariants: [], at }
+    var $s = { name, fields: parts, holds: [], staked: Nobody, of: Err(Free), invariants: [], at }
     var $c = c2
     while token($c).kind != End {
         clause = if peek($c) == "," { skip($c) } else { $c }
@@ -200,7 +200,7 @@ state = |c, at| {
                 $c = end
             }
             "of" if $s.of.is_ok() => return fail(clause, "A state can only belong to one other.")
-            "staked" if $s.staked.is_ok() => return fail(clause, "Only one party can decide on the staking of a state.")
+            "staked" if $s.staked != Nobody => return fail(clause, "Only one party can decide on the staking of a state.")
             "of" => {
                 (whole, end) = name_token(skip(clause), "a state")?
                 $s = { ..$s, of: Ok(whole) }
@@ -208,8 +208,8 @@ state = |c, at| {
             }
             "staked" => {
                 (_, c3) = word(skip(clause), "by")?
-                (who, end) = name_token(c3, "a field")?
-                $s = { ..$s, staked: Ok(who) }
+                (who, end) = name_token(c3, "a field or `anyone`")?
+                $s = { ..$s, staked: if who == "anyone" { Anyone } else { By(who) } }
                 $c = end
             }
             "where" => {
@@ -589,12 +589,13 @@ use = |c| {
     (verb, c2) = name_token(c1, "an action")?
     (what, c3) = if verb == "creates" { name_token(c2, "a state")? } else { (verb, c2) }
     (args, c4) = if peek(c3) == "(" { parenthesized(c3, literal)? } else { ([], c3) }
-    (holding, c5) = if peek(c4) == "holding" { separated_by(skip(c4), "and", literal)? } else { ([], c4) }
+    (staked, c10) = if peek(c4) == "staked" { label(skip(c4), "by")? } else { (Err(NoLabel), c4) }
+    (holding, c5) = if peek(c10) == "holding" { separated_by(skip(c10), "and", literal)? } else { ([], c10) }
     (on, c9) = label(c5, "on")?
     (beside, c6) = label(c9, "with")?
     (facts, c8) = if peek(c6) == "given" { separated_by(skip(c6), "and", literal)? } else { ([], c6) }
     (new, c7) = label(c8, "as")?
-    Ok(({ who: people.first() ?? "", others: people.drop_first(1), what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, facts, on, beside, label: new }, c7))
+    Ok(({ who: people.first() ?? "", others: people.drop_first(1), what: if verb == "creates" { Creates(what, holding) } else { Does(what) }, args, facts, staked, on, beside, label: new }, c7))
 }
 
 label : Cursor, Str -> Got(Try(Str, [NoLabel]))

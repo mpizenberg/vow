@@ -52,7 +52,9 @@ after the fields are optional:
 - `of Pool`: only actions on this `Pool`, which needs a claim, create and end the state. An action that
   uses both must end it.
 - `staked by borrower`: who decides on the delegation and votes of its ada, a `Party`, an `Owner` or a
-  `Key`. Default: nobody.
+  `Key`. A `Party` whose address has no staking credential leaves it to nobody. With `staked by anyone`, whoever
+  creates the state picks a staking credential or none, which stays the same while the state continues. Default:
+  nobody.
 - `where`: conditions that are true whenever the state exists. They are checked where an action could
   break them, and known everywhere else.
 
@@ -230,6 +232,8 @@ alice creates order(alice, Gold, 3/2 Usd, 9000) holding 100 Gold as order
 carol repay() on pool with loan given Quote(300, 50_000)
 ```
 
+`alice creates jar(alice) staked by carol` picks Carol for a state that is `staked by anyone`, and so does
+`bob split(10) staked by carol on pot` for the one that an action creates. Otherwise nobody is picked.
 Only those who act sign: `rejected: bob cancel() on order` tests that it isn't Bob's. Several people can act
 together, as in `alice and bob control() on account`. The first of them gives and gets what moves. The local model checks scripts,
 wallet tests and output values, including minimum ada. It estimates fees even for rejected attempts, and leaves them out

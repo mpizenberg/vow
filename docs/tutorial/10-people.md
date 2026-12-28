@@ -168,10 +168,52 @@ An `Owner` may be a script that never gets paid, so for owners the script does c
 an `Owner`, it isn't in the datum at all: the address of the UTxO holds it. So all positions of a person can
 be found by their stake credential.
 
-It doesn't have to be the owner. With a field `voter: Owner` and `staked by voter`, whoever creates the state
-picks anyone, and that choice lasts until an action changes the field.
+Often the protocol doesn't care who that is, or if there is anyone at all. It only has to respect the choice:
 
-Without `staked by`, nobody decides. That is the default for pools, where the ada belongs to everyone.
+```vow
+# jar.vow
+protocol Tips
+
+state Jar(owner: Owner) holds ada, staked by anyone
+
+tip(n) by anyone
+  require n >= 1
+  caller -> jar : n ada
+
+empty by owner
+  jar -> caller : rest
+```
+
+With `staked by anyone`, whoever creates the state picks a staking credential, or none. Alice lets Carol vote
+with one jar, and nobody with the other:
+
+```
+# jar.journey
+alice creates jar(alice) staked by carol holding 5_000_000 ada as kitchen
+alice creates jar(alice) holding 5_000_000 ada as garden
+bob tip(2_000_000) on kitchen, bob tip(2_000_000) on garden
+alice empty() on kitchen, alice empty() on garden
+```
+
+```console
+$ vow play jar.vow jar.journey
+Jar 302 bytes
+line 2: fee 170_253, 338 bytes, cpu 0, mem 0
+line 3: fee 169_021, 310 bytes, cpu 0, mem 0
+line 4: fee 196_507, 722 bytes, cpu 23_718_918, mem 54_032
+line 5: fee 186_656, 561 bytes, cpu 7_299_392, mem 26_594
+total fee 722_437
+```
+
+Bob fills both jars, but he can't change who votes with them. The choice lasts as long as the state, even if it
+becomes a state of another kind that is `staked by anyone`. It takes no field, because the address holds it. If an
+action needs to change it, or a rule needs to name that person, use a field: `voter: Owner` and `staked by voter`.
+
+When an action creates the state, whoever builds that transaction picks, and that may be a stranger. Name a
+field if it should be someone in particular.
+
+Without `staked by`, nobody decides. That is the default because the ada of a pool belongs to everyone. If
+the choice were open, whoever creates the pool could vote with all of it, and nothing in the source would say so.
 
 > **Decision: never give it to nobody in silence.** The staking part is compared in every new state, like
 > the rest of the address. If it were not, someone who continues your order could put their own credential

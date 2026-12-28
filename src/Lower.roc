@@ -2,7 +2,6 @@
 
 import Const
 import Data
-import Elab
 import Expr
 import Gen
 import Int
@@ -300,11 +299,10 @@ test = |protocol, params, kind| match Tighten.test(protocol, kind) {
         rule = { ..bare_rule(kind.name), reads: kind.reads.concat(protocol.param_reads) }
         q = quantities(kind, rule)
         output = Expr.fields(Expr.Context)
-        staking = Expr.field(Expr.Item(output, 0), 1)
         formula = Expr.Formula.All([
             Expr.has_tag(Expr.Item(output, 2), 2),
             Expr.same_data(Expr.Item(output, 3), no_script),
-            if kind.owner.is_ok() { someone(staking) } else { Expr.same_data(staking, kind.stake) },
+            if kind.owner.is_ok() { someone(staking_part(output)) } else { staked(rule, output, kind.stake) },
             match kind.mark {
                 Ok(k) => Expr.has_tag(datum_of(output), k.to_i128())
                 Err(_) => Expr.Formula.All([])
@@ -362,14 +360,14 @@ expand = |params, done, group, kind, r, place| {
             slots_in(own_datum, kind.mark)
         } else if name == "${own}.value" {
             Expr.as_value(Expr.Item(own_part, 1))
-        } else if name == "${own}.owner" {
-            staking_credential(own_part)
+        } else if name == "${own}.staking" {
+            staking_part(own_part)
         } else if name == "${beside}.slots" {
             slots_in(datum_of(side_output), mark_of(group, r.side))
         } else if name == "${beside}.value" {
             Expr.as_value(Expr.Item(side_output, 1))
-        } else if name == "${beside}.owner" {
-            staking_credential(side_output)
+        } else if name == "${beside}.staking" {
+            staking_part(side_output)
         } else if name == "${own}.id" or name == "${beside}.id" {
             Expr.as_bytes(Expr.Item(Expr.Free("${name.drop_suffix(".id")}.slots"), 0))
         } else if name.ends_with(".id") {
@@ -406,8 +404,8 @@ shown = |r, name| {
         if found.is_ok() {
             return found
         }
-        if c.stake == Elab.staked_by(Expr.Free(name)) {
-            return Ok(staking_credential(output))
+        if c.stake == Model.staked_by(Expr.Free(name)) {
+            return Ok(Model.staker(staking_part(output)))
         }
         i = c.slots.find_first_index(|s| match s {
             Stored(e) => e == Expr.Free(name)
@@ -457,17 +455,22 @@ recognized = |group, formula, kind, mark, datum| {
     }
 }
 
-# The credential in the staking part of an output's address.
-staking_credential : Expr -> Expr
-staking_credential = |output| Expr.field(Expr.field(Expr.field(Expr.Item(output, 0), 1), 0), 0)
+# The staking part of an output's address.
+staking_part : Expr -> Expr
+staking_part = |output| Expr.field(Expr.Item(output, 0), 1)
 
 # The staking part of a new state's address. One that shows whom the builder chose can only be wrong
-# by being absent or a pointer.
+# by being absent, unless that is a choice too, or a pointer.
 staked : Rule.Rule, Expr, Expr -> Expr.Formula
 staked = |rule, output, stake| {
-    staking = Expr.field(Expr.Item(output, 0), 1)
-    is_shown = Expr.free(stake).any(|n| stake == Elab.staked_by(Expr.Free(n)) and shown(rule, n) == Ok(staking_credential(output)))
-    if is_shown { someone(staking) } else { Expr.same_data(staking, stake) }
+    staking = staking_part(output)
+    match stake {
+        Free(_) => Expr.Formula.Switch(Expr.tag(staking), [someone(staking), Expr.Formula.All([])])
+        _ => {
+            is_shown = Expr.free(stake).any(|n| stake == Model.staked_by(Expr.Free(n)) and shown(rule, n) == Ok(Model.staker(staking)))
+            if is_shown { someone(staking) } else { Expr.same_data(staking, stake) }
+        }
+    }
 }
 
 # The staking part of an address that names a key or a script.
@@ -939,4 +942,16 @@ expect {
     good = [Data.Constr(0, [hash]), Data.Constr(1, [hash])]
     bad = [Data.I(Int.zero), Data.Constr(2, [hash]), Data.Constr(0, []), Data.Constr(0, [short]), Data.Constr(0, [hash, hash]), Data.Constr(0, [Data.I(Int.one)])]
     good.all(accepts) and !bad.any(accepts)
+}
+
+# Where anyone can be picked, so can nobody. A pointer could keep the state from being continued.
+expect {
+    hash = Data.B(List.repeat(1, 28))
+    accepts = |staking| {
+        output = Data.Constr(0, [Data.Constr(0, [Data.Constr(0, [hash]), staking])])
+        Expr.holds(staked(bare_rule("S"), Expr.fields(Expr.Free("x")), Model.staking_of("s")), |_| Ok(Const.CData(output)))
+    }
+    pointer = Data.Constr(1, [Data.I(Int.one), Data.I(Int.one), Data.I(Int.one)])
+    good = [Data.Constr(1, []), Data.Constr(0, [Data.Constr(0, [Data.Constr(0, [hash])])]), Data.Constr(0, [Data.Constr(0, [Data.Constr(1, [hash])])])]
+    good.all(accepts) and !accepts(Data.Constr(0, [pointer]))
 }

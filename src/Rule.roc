@@ -237,12 +237,12 @@ restated = |protocol, kind, d, c| {
     outside = protocol.param_reads.concat(d.reads.keep_if(published)).map(|x| x.name).append("now")
     visible_number = |v| outside.contains(v) or numbers_kept.any(|n| n.name == v)
     number = |p| Poly.replace(p, numbers_kept)
-    owner = Expr.Free("${own}.owner")
+    owner = Model.staker(Model.staking_of(own))
     parts_kept = c.slots.map_with_index(|s, i| match s {
         Stored(e) => [{ old: e, new: Expr.Item(Expr.Free("${own}.slots"), i + c.head.len()) }]
         Computed(_, _) => []
     }).join().concat(d.facts.join_map(|f| match f {
-        Approved(Credential(e)) if c.stake == Expr.constr(0, [Expr.constr(0, [e])]) => [{ old: e, new: owner }]
+        Approved(Credential(e)) if c.stake == Model.staked_by(e) => [{ old: e, new: owner }]
         _ => []
     }))
     part = |e| Expr.renamed(e, parts_kept)

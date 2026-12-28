@@ -65,7 +65,7 @@ Play :: [].{
         }
         inputs = deals.join_map(|d| d.inputs.drop_if(|p| p.type == Named("Int")).join_map(|p| fill(p.type, "${d.action}.${p.name}").map_with_index(|x, k| ("arg:${p.name}:${k.to_str()}", Const.CData(x)))))
         choices = deals.join_map(|d| d.choices.map(|c| ("hint:${c}", Const.CInt(Int.zero))))
-        bare_scene = { world, live: Ok({ kind: kind.name, input: state }), beside, given: inputs.concat(choices), next_id: [] }
+        bare_scene = { world, live: Ok({ kind: kind.name, input: state }), beside, given: inputs.concat(choices).concat(deals.join_map(|d| picks(d, Err(NoStake)))), next_id: [] }
         informed = |earlier| { ..bare_scene, given: bare_scene.given.concat(earlier.map(seen)) }
         published = deals.join_map(|d| d.given).fold([], |earlier, g| earlier.append(match checked.protocol.kinds.find_first(|k| g.type == Named(k.name)) {
             Ok(k) => {
@@ -234,10 +234,7 @@ lookup = |scene, name| {
             }
         }
         match part {
-            "owner" => match output.address.stake {
-                Ok(credential) => Ok(Const.CData(Ledger.Cred.to_data(credential)))
-                Err(_) => Err(Absent)
-            }
+            "staking" => Ok(Const.CData(Ledger.stake_data(output.address.stake)))
             "slots" => Ok(data_list(datum_slots(output)))
             "value" => Ok(Const.CValue(output.value))
             "id" => match datum_slots(output).first() {
@@ -401,7 +398,10 @@ create = |w, d, u, variable, holding, at| {
     all = parts.drop_if(|(name, _)| Ok(name) == s.kind.owner).join_map(|(_, stored)| stored)
     owner = match parts.find_first(|(name, _)| Ok(name) == s.kind.owner) {
         Ok((_, [Constr(_, [B(h)])])) => Ok(Ledger.Cred.Key(h))
-        _ => Err(NoStake)
+        _ => picked(u)
+    }
+    if u.staked.is_ok() and s.kind.stake != Model.staking_of(variable) {
+        return error(at, "A `${variable}` is not `staked by anyone`, so nobody can be picked.")
     }
     value = holding.fold([], |v, h| match h {
         Worth(n, _, name) => {
@@ -420,6 +420,20 @@ create = |w, d, u, variable, holding, at| {
         live: d.live.append({ label: name, kind: s.kind.name, output: name, from: Err(Nobody) }),
     }, u.who, Ledger.negate(output.value)))
 }
+
+# Whose staking the creator of a state picks: nobody's, unless the journey says so.
+picked : Syntax.Use -> Try(Ledger.Cred, [NoStake])
+picked = |u| match u.staked {
+    Ok(who) => wallet(who).stake
+    Err(_) => Err(NoStake)
+}
+
+# What an action needs to know for the new states whose staking its caller picks.
+picks : Model.Deal, Try(Ledger.Cred, [NoStake]) -> List((Str, Const))
+picks = |deal, stake| deal.creates.concat(deal.payments.join_map(|p| p.made.map_ok(|c| [c]) ?? [])).join_map(|c| match c.stake {
+    Free(name) => [(name, Const.CData(Ledger.stake_data(stake)))]
+    _ => []
+})
 
 stake_at : Scene, Expr -> Try(Ledger.Cred, [NoStake])
 stake_at = |scene, e| match data_at(scene, e) {
@@ -467,7 +481,10 @@ arguments = |scene, deal, u, at| {
     if u.args.len() != deal.inputs.len() + deal.choices.len() {
         return error(at, "`${deal.action}` takes ${(deal.inputs.len() + deal.choices.len()).to_str()} arguments.")
     }
-    start = { numbers: [], given: [], published: [] }
+    start = { numbers: [], given: picks(deal, picked(u)), published: [] }
+    if u.staked.is_ok() and start.given.is_empty() {
+        return error(at, "`${deal.action}` creates no state that is `staked by anyone`, so nobody can be picked.")
+    }
     inputs = List.map2(deal.inputs, u.args, |i, x| (i, x)).fold_try(start, |acc, (input, x)| match (input.type, x) {
         (Named("Int"), Count(n)) => Ok({ ..acc, numbers: acc.numbers.append(("${deal.action}.${input.name}", n)) })
         _ => {

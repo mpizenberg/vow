@@ -131,11 +131,14 @@ Ledger :: [].{
     address_data : Ledger.Address -> Data
     address_data = |a| Data.Constr(0, [
         Ledger.Cred.to_data(a.pay),
-        match a.stake {
-            Ok(c) => Data.Constr(0, [Data.Constr(0, [Ledger.Cred.to_data(c)])])
-            Err(_) => nothing
-        },
+        Ledger.stake_data(a.stake),
     ])
+
+    stake_data : Try(Ledger.Cred, [NoStake]) -> Data
+    stake_data = |stake| match stake {
+        Ok(c) => Data.Constr(0, [Data.Constr(0, [Ledger.Cred.to_data(c)])])
+        Err(_) => nothing
+    }
 
     ref_data : Ledger.Ref -> Data
     ref_data = |r| Data.Constr(0, [Data.B(r.id), Data.I(Int.of_u64(r.index))])

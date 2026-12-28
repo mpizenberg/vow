@@ -79,10 +79,6 @@ Elab :: [].{
         Ok({ name: source.name, params: source.params, param_reads: params.reads, param_facts: params.facts, names, kinds, deals })
     }
 
-    ## The staking part of an address, for the credential of an owner.
-    staked_by : Expr -> Expr
-    staked_by = |credential| Expr.constr(0, [Expr.constr(0, [credential])])
-
     ## The kind of state that a promise talks about: the first one it names, by itself, by its
     ## claim or in a definition.
     subject : Syntax.Protocol, Model.Protocol, Syntax.Exp -> Try(Model.Kind, [NoSubject])
@@ -263,7 +259,7 @@ encode = |source, type, path, v, at| {
 state_fields : Syntax.Protocol, Syntax.State -> Try(Decoded, Syntax.Error)
 state_fields = |source, s| {
     own = Model.variable(s.name)
-    fields_of(source, s, |i| Expr.Item(Expr.Free("${own}.slots"), i), Expr.Free("${own}.owner"), "${own}.")
+    fields_of(source, s, |i| Expr.Item(Expr.Free("${own}.slots"), i), Model.staker(Model.staking_of(own)), "${own}.")
 }
 
 # The same, wherever its datum and the owner in its address are.
@@ -298,7 +294,7 @@ head = |source, s| {
 }
 
 is_owner : Syntax.State, Syntax.Param -> Bool
-is_owner = |s, f| s.staked == Ok(f.name) and match f.type {
+is_owner = |s, f| s.staked == By(f.name) and match f.type {
     Named("Owner") => Bool.True
     _ => Bool.False
 }
@@ -354,7 +350,7 @@ kind = |base, s| {
         mark: mark(base.source, s),
         head: head(base.source, s),
         seal,
-        stake: stake(s, d.names)?,
+        stake: stake(s, d.names, Model.staking_of(own))?,
         owner: s.fields.find_first(|f| is_owner(s, f)).map_ok(|f| f.name).map_err(|_| InDatum),
         invariants: [],
         genuine: match (s.of, claim) {
@@ -400,7 +396,7 @@ tokens = |k| {
 shapes : Syntax.Protocol, Model.Val, Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
 shapes = |source, v, at| match v {
     # The ledger only accepts real addresses, so an owner that is part of one is real.
-    Owner(Free(n)) if n.ends_with(".owner") => Ok([])
+    Owner(e) if Expr.free(e).any(|n| n.ends_with(".staking")) => Ok([])
     Party(e) => Ok([Model.Fact.Real(e, Address)])
     Owner(e) => Ok([Model.Fact.Real(e, Credential)])
     Key(e) => Ok([Model.Fact.Real(e, Hash)])
@@ -502,14 +498,16 @@ data_in = |prefix, values| values.join_map(|(field, v)| {
     }
 })
 
-# The staking part of the address of a state, given the values of its fields.
-stake : Syntax.State, List((Str, Model.Val)) -> Try(Expr, Syntax.Error)
-stake = |s, values| match s.staked {
-    Err(_) => Ok(Expr.data(Data.Constr(1, [])))
-    Ok(name) => match find(values, name) {
+# The staking part of the address of a state, given the values of its fields, and what it is where
+# they don't say.
+stake : Syntax.State, List((Str, Model.Val)), Expr -> Try(Expr, Syntax.Error)
+stake = |s, values, otherwise| match s.staked {
+    Nobody => Ok(Expr.data(Data.Constr(1, [])))
+    Anyone => Ok(otherwise)
+    By(name) => match find(values, name) {
         Ok(Party(address)) => Ok(Expr.field(address, 1))
-        Ok(Owner(cred)) => Ok(Elab.staked_by(cred))
-        Ok(Key(hash)) => Ok(Elab.staked_by(Expr.constr(0, [hash])))
+        Ok(Owner(cred)) => Ok(Model.staked_by(cred))
+        Ok(Key(hash)) => Ok(Model.staked_by(Expr.constr(0, [hash])))
         _ => error(s.at, "`${name}` should be a field of `${s.name}` of type Party, Owner or Key.")
     }
 }
@@ -1098,8 +1096,9 @@ locals = |a| a.params.map(|p| (p.name, p.at)).concat(a.choices.map(|c| (c.name, 
     _ => []
 }))
 
-creation : Scope, List(Model.Kind), Str, List(Syntax.Arg), Syntax.Pos -> Try(Model.Creation, Syntax.Error)
-creation = |scope, kinds, name, args, at| {
+# A new state. If its staking is anyone's, it has `staking`.
+creation : Scope, List(Model.Kind), Str, List(Syntax.Arg), Expr, Syntax.Pos -> Try(Model.Creation, Syntax.Error)
+creation = |scope, kinds, name, args, staking, at| {
     fields = kinds.find_first(|k| k.name == name).map_ok(|k| k.fields) ?? []
     named = args.any(|x| x.name.is_ok())
     if !named and args.len() != fields.len() {
@@ -1124,7 +1123,6 @@ creation = |scope, kinds, name, args, at| {
         }
     })?
     values = List.map2(fields, slots, |f, v| (f.name, v))
-    staking = stake(s, values)?
     stored = List.map2(fields, slots, |f, v| (f, v)).drop_if(|(f, _)| is_owner(s, f)).map_try(|(f, v)| {
         encode(scope.source, f.type, "${Model.variable(name)}.${f.name}", v, at)
     })?.join()
@@ -1136,7 +1134,7 @@ creation = |scope, kinds, name, args, at| {
     }
     assets = held_assets({ ..scope, names: values.concat(scope.names) }, s)?.map(|h| { name: "${Model.variable(name)}.${h.label}", asset: h.asset })
     claim = scope.source.claims.find_first(|x| x.of == name).map_ok(|x| x.name).map_err(|_| NoClaim)
-    Ok({ kind: name, slots: stored, assets, units: assets.concat(units(Model.variable(name), values)), holds: [], stake: staking, claim, mark: mark(scope.source, s), head: head(scope.source, s) })
+    Ok({ kind: name, slots: stored, assets, units: assets.concat(units(Model.variable(name), values)), holds: [], stake: stake(s, values, staking)?, claim, mark: mark(scope.source, s), head: head(scope.source, s) })
 }
 
 statement : Scope, List(Model.Kind), Model.Deal, Syntax.Statement -> Try((Model.Deal, Scope), Syntax.Error)
@@ -1159,7 +1157,7 @@ statement = |scope, kinds, d, s| match s.what {
             if Model.variable(k.name) != from and k.seal.is_ok() {
                 return error(s.at, "Other states belong to a `${k.name}`, so only an action that starts with `new ${to}` can create one.")
             }
-            c = creation(scope, kinds, k.name, args, s.at)?
+            c = creation(scope, kinds, k.name, args, Model.staking_of(from), s.at)?
             Ok((leads_to(d, Become(c), s.at)?, scope))
         }
         Ok(_) => error(s.at, "`${from}` is not the state this action changes.")
@@ -1305,7 +1303,7 @@ flow = |scope, kinds, d, f, at| {
                 return error(at, "An action can only create one `${k}`, with one flow.")
             }
             seal = whole.seal ? |_| { at, message: "`${whole.name}` has no seal." }
-            made = creation(scope, kinds, k, args, at)?
+            made = creation(scope, kinds, k, args, Model.picked_for(k), at)?
             listed(k, made.assets.map(|a| a.asset))?
             address = script_address(k, made)
             one = Ratio.of(Poly.of(1))
@@ -1317,7 +1315,7 @@ flow = |scope, kinds, d, f, at| {
         }
         # Beside a state that is spent, a new one is paid for like a party, before any party.
         Fresh(k, args) if d.state.is_ok() => {
-            c = creation(scope, kinds, k, args, at)?
+            c = creation(scope, kinds, k, args, Model.picked_for(k), at)?
             if c.claim.is_ok() {
                 return error(at, "A `${k}` has claims, so only an action that starts with `new ${Model.variable(k)}` can create one.")
             }
@@ -1333,7 +1331,7 @@ flow = |scope, kinds, d, f, at| {
             error(at, "`new ${name}` would create a second `${k}`. To put more in the first one, write `-> ${name}`.")
         }
         Fresh(k, args) => {
-            c = creation(scope, kinds, k, args, at)?
+            c = creation(scope, kinds, k, args, Model.picked_for(k), at)?
             onto({ ..given, creates: given.creates.append(c) }, k, Bool.True)
         }
     }

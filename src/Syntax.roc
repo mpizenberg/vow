@@ -49,7 +49,8 @@ Syntax :: [].{
         name : Str,
         fields : List(Syntax.Param),
         holds : List(Syntax.Exp),
-        staked : Try(Str, [Nobody]),
+        # Who decides on the staking of its ada. `Anyone` is whom its creator picks, if anybody.
+        staked : [Nobody, Anyone, By(Str)],
         # The state whose actions create and end states of this kind.
         of : Try(Str, [Free]),
         invariants : List(Syntax.Exp),
@@ -137,6 +138,8 @@ Syntax :: [].{
         args : List(Syntax.Literal),
         # What outside sources publish, for each `given` of the action.
         facts : List(Syntax.Literal),
+        # Whom the creator of a state picks for its staking.
+        staked : Try(Str, [NoLabel]),
         on : Try(Str, [NoLabel]),
         beside : Try(Str, [NoLabel]),
         label : Try(Str, [NoLabel]),
