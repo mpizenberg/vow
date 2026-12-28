@@ -29,13 +29,15 @@ and no other action takes claims back.
 
 `./verify` rebuilds everything, tests it, proves every promise, attacks every script and compares the
 fees with Aiken. It needs Roc 0.1.0, Aiken 1.1.24 (`AIKEN=path` if it is not the default), rustup and
-Perl, and takes a few minutes.
+Perl, and takes a few minutes. `nix develop` gives a shell with everything it needs.
 
 ```sh
 roc build src/main.roc --specialize=no --output=vow
 ./vow check protocols/vault.vow
 ./vow build protocols/vault.vow protocols/vault.journey
 ```
+
+With Nix, `nix run github:mpizenberg/vow -- check FILE` does the same without a clone.
 
 ## Reading the comparison
 
