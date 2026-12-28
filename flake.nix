@@ -18,14 +18,17 @@
         x86_64-linux = {
           roc = { name = "linux_x86_64"; hash = "sha256-QPPkP3YtvxhZcgFzmm9kW63NBe2/nqNTgFxUU6kzbP0="; };
           aiken = { name = "x86_64-unknown-linux-musl"; hash = "sha256-w3iszNr5Uz8zdepiPJSNPcsh9+jF7Lt0EWLFNlNHCxM="; };
+          zig = { name = "x86_64-linux"; hash = "sha256-NYGGPjy8/Q/ODvxoLOfp6T2pZmipd3kdNWom0qfpsXo="; };
         };
         aarch64-linux = {
           roc = { name = "linux_arm64"; hash = "sha256-Y1w4oBKP3HfP5PIl7NLiE+JPBP5l48y6/qXKIOBB0B8="; };
           aiken = { name = "aarch64-unknown-linux-musl"; hash = "sha256-+uoktgynU8Pv5l/xvR22JiIIhXXhcCNJxbhKdasmtLw="; };
+          zig = { name = "aarch64-linux"; hash = "sha256-oVRtVkbrGEQ3kY1mNcprdioOiJ6sCc73IO56HtP+d5U="; };
         };
         aarch64-darwin = {
           roc = { name = "macos_apple_silicon"; hash = "sha256-YUPtfrK1vrrvpsS0j5fe3g6XZE1P3gdrYlgHbL7PxQQ="; };
           aiken = { name = "aarch64-apple-darwin"; hash = "sha256-X6pS+0Zmhq1RHADhuFwNPrBiCxMZKwZOEW+AiS5BlnY="; };
+          zig = { name = "aarch64-macos"; hash = "sha256-dfG8eh6YUvF+yaDBiV92fE7FbUa8ioNJIO7OHQNZ3Y0="; };
         };
       };
 
@@ -46,6 +49,16 @@
           aiken = released "aiken" "1.1.24"
             "https://github.com/aiken-lang/aiken/releases/download/v1.1.24/aiken-${archives.aiken.name}.tar.gz"
             archives.aiken.hash;
+          # Zig finds its library next to its executable.
+          zig = pkgs.stdenvNoCC.mkDerivation {
+            name = "zig-0.17.1";
+            src = pkgs.fetchurl {
+              url = "https://ziglang.org/download/0.17.1/zig-${archives.zig.name}-0.17.1.tar.xz";
+              inherit (archives.zig) hash;
+            };
+            installPhase = "mkdir -p $out/bin && cp -r zig lib $out/bin";
+            dontFixup = true;
+          };
 
           # The platform that `src/main.roc` names, and the package that it names in turn. Roc would download them.
           rocPackages = [
@@ -76,12 +89,22 @@
             dontFixup = true;
             meta.mainProgram = "vow";
           };
+
+          # The page that runs the compiler in the browser.
+          web = pkgs.stdenvNoCC.mkDerivation {
+            name = "vow-web";
+            src = lib.fileset.toSource { root = ./.; fileset = lib.fileset.unions [ ./src ./web ./protocols ]; };
+            nativeBuildInputs = [ roc zig ];
+            buildPhase = "XDG_CACHE_HOME=$TMPDIR ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig sh web/build $out";
+            dontInstall = true;
+            dontFixup = true;
+          };
         in
         {
-          packages.default = vow;
+          packages = { default = vow; inherit web; };
           # Everything that `./verify` needs.
           devShells.default = pkgs.mkShell {
-            packages = [ roc aiken pkgs.perl (pkgs.rust-bin.fromRustupToolchainFile ./measure/rust-toolchain.toml) ];
+            packages = [ roc aiken zig pkgs.nodejs pkgs.perl (pkgs.rust-bin.fromRustupToolchainFile ./measure/rust-toolchain.toml) ];
           };
         };
 

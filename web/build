@@ -1,0 +1,15 @@
+#!/bin/sh
+# Builds the web page in a folder, to be served as it is.
+#
+#   web/build FOLDER        needs Roc 0.1.0 and Zig 0.17.1
+set -e
+mkdir -p "$1/protocols"
+out=$(cd "$1" && pwd)
+cd "$(dirname "$0")/.."
+mkdir -p web/platform/targets/wasm32
+zig build-obj web/platform/host.zig -target wasm32-freestanding -O ReleaseFast -fPIC -ffunction-sections -fdata-sections \
+    -femit-bin=web/platform/targets/wasm32/host.wasm
+roc build src/web.roc --target=wasm32 --specialize=no --output="$out/vow.wasm"
+cp web/index.html web/vow.js web/worker.js "$out"
+cp protocols/* "$out/protocols"
+(cd protocols && ls *.vow | sed 's/\.vow$//') > "$out/protocols/names.txt"
