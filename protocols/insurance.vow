@@ -10,6 +10,7 @@ claim Share of Pool
 state Policy(owner: Owner, cover: Int, start: Time) of Pool
   holds ada, staked by owner, where cover >= 1
 
+let day = 86_400_000
 let worth = pool.asset / Share.supply
 
 open(n) by anyone
@@ -24,7 +25,7 @@ redeem(s) by anyone
   caller -> pool : s Share
   pool -> caller : s * worth asset, rounding for pool
 
-insure(cover, start: Time, who: Owner) by anyone, before start, after start - 86_400_000
+insure(cover, start: Time, who: Owner) by anyone, before start, after start - day
   caller -> new policy(who, cover, start) : 2_000_000 ada
   caller -> pool : cover * rate asset, rounding for pool
   pool becomes pool(locked: locked + cover)

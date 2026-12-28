@@ -10,8 +10,10 @@ claim Share of Pool
 state Loan(borrower: Owner, debt: Int, since: Time) of Pool
   holds pledge, staked by borrower, where time since since >= 0
 
+let minute = 60_000
+let year = 365 * 24 * 60 * minute
 let worth = (pool.asset + lent) / Share.supply
-let owed = loan.debt + loan.debt * rate * time since loan.since / 31_536_000_000
+let owed = loan.debt + loan.debt * rate * time since loan.since / year
 
 open(n) by anyone
   caller -> new pool(0) : n asset
@@ -27,7 +29,7 @@ redeem(s) by anyone
 
 borrow(d, c, start: Time, who: Owner) by anyone
   given quote: Quote from oracle
-  require time since quote.at <= 600_000
+  require time since quote.at <= 10 * minute
   require d <= c * quote.price * limit
   caller -> new loan(who, d, start) : c pledge
   pool -> caller : d asset
@@ -40,7 +42,7 @@ repay by loan.borrower
 
 liquidate by anyone
   given quote: Quote from oracle
-  require time since quote.at <= 600_000
+  require time since quote.at <= 10 * minute
   require owed > loan.pledge * quote.price * safe
   caller -> pool : owed asset, rounding for pool
   loan -> caller : rest

@@ -11,12 +11,14 @@ protocol Dollars(oracle: Asset)
 
 type Quote(price: Ratio, at: Time)
 
+let minute = 60_000
+
 state Sale(seller: Party, usd: Int) staked by seller
 
 buy by anyone
   given quote: Quote from oracle
   require time since quote.at >= 0
-  require time since quote.at <= 600_000
+  require time since quote.at <= 10 * minute
   require quote.price > 0
   caller -> seller : usd * quote.price ada, rounding for seller
   sale -> caller : rest
@@ -105,7 +107,7 @@ check as well. Will the script accept a zero quote now?
  buy by anyone
    given quote: Quote from oracle
    require time since quote.at >= 0
-   require time since quote.at <= 600_000
+   require time since quote.at <= 10 * minute
 -  require quote.price > 0
 -  caller -> seller : usd * quote.price ada, rounding for seller
 +  caller -> seller : usd / quote.price ada, rounding for seller

@@ -221,8 +221,10 @@ present. Allow at most 30 days and refuse loans that have already expired.
 
 ```diff
 # bound.vow, from sound.vow
++let day = 86_400_000
++
 -borrow(d, c, until: Time, who: Owner) by anyone
-+borrow(d, c, until: Time, who: Owner) by anyone, before until, after until - 2_592_000_000
++borrow(d, c, until: Time, who: Owner) by anyone, before until, after until - 30 * day
 ```
 
 ```console

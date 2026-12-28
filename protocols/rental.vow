@@ -1,12 +1,14 @@
 protocol Rental
 
+let day = 86_400_000
+
 state Listed(owner: Party, price: Money, period: Duration)
   staked by owner
 
 state Rented(owner: Party, price: Money, period: Duration, renter: Party, until: Time)
   staked by renter
 
-rent(start: Time, who: Party) by anyone, before start, after start - 86_400_000
+rent(start: Time, who: Party) by anyone, before start, after start - day
   caller -> owner : price
   listed becomes rented(owner, price, period, who, start + period)
 

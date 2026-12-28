@@ -242,12 +242,15 @@ Eve rents out a violin by the day. The renter chooses when the rental starts:
 # violin.vow
 protocol Violin
 
+let hour = 3_600_000
+let day = 24 * hour
+
 state Shelf(owner: Party, price: Money) staked by owner
 state Rented(owner: Party, price: Money, until: Time) staked by owner
 
 rent(start: Time) by anyone, before start
   caller -> owner : price
-  shelf becomes rented(owner, price, start + 86_400_000)
+  shelf becomes rented(owner, price, start + day)
 
 expire by anyone, after until
   rented becomes shelf(owner, price)
@@ -255,6 +258,9 @@ expire by anyone, after until
 promise paid: rent -> owner : price
 promise returned: anyone can expire
 ```
+
+Vow has no units: a duration is a number of milliseconds. `let` gives it a name, and the script is the same as with the
+number itself.
 
 ```console
 $ vow check violin.vow
@@ -286,27 +292,29 @@ year 3000 at the price of one day.
 The token never left the contract. `returned` says someone can put it back on the shelf once
 `until` arrives. It says nothing about how soon that is, or whether anyone will do it.
 
-Decide how far ahead a customer may book. Give them one day, then try the same rental.
+Decide how far ahead a customer may book. That has nothing to do with how long they rent. If they
+always take the violin right away, an hour leaves enough time to submit the transaction. Try the same rental:
 
 ```diff
 # bounded.vow, from violin.vow
 -rent(start: Time) by anyone, before start
-+rent(start: Time) by anyone, before start, after start - 86_400_000
++rent(start: Time) by anyone, before start, after start - hour
 ```
 
 ```console
 $ head -3 violin.journey > attempt.journey; vow play bounded.vow attempt.journey
-Shelf 455 bytes, Rented 455 bytes
+Shelf 457 bytes, Rented 457 bytes
 line 2: fee 175_709, 462 bytes, cpu 0, mem 0
-line 3: fee 204_068, 891 bytes, cpu 8_951_868, mem 34_863  UNEXPECTED: rejected by Shelf script
+line 3: fee 204_077, 891 bytes, cpu 8_903_868, mem 34_563  UNEXPECTED: rejected by Shelf script
   NEVER USED: Shelf rent
   NEVER USED: Shelf expire
-total fee 379_777
+total fee 379_786
 ```
 
 This time you *want* the `UNEXPECTED` rejection. The same journey still expects the old rental to
-succeed. With the new rule, `start` is at most one day after the lower bound. Add the rental day,
-and the shelf is locked for at most two days before anyone can call `expire`.
+succeed. With the new rule, `start` is at most one hour after the lower bound. Add the rental day,
+and anyone can call `expire` 25 hours after that bound at the latest. A longer window would let customers
+book in advance, but the violin would be off the shelf while it waits for them.
 
 > **Inside the compiler.** Conditions of a state (`where`, in chapter 8) may mention time only if they stay
 > true once they are: `time since start >= 0` is accepted, `time since start <= 100` is an error. The

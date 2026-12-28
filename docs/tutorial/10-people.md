@@ -18,6 +18,8 @@ contract, such as a multisig, is an `Owner`. Only someone who will be paid has t
 # treasury.vow
 protocol Treasury
 
+let hour = 3_600_000
+
 state Fund(owners: List<Key>, limit: Int, day: Time, spent: Int) holds ada
 
 close by 2 of owners
@@ -29,7 +31,7 @@ pay(n, to: Party) by 1 of owners
   fund becomes fund(spent: spent + n)
 
 renew(today: Time) by anyone, after today
-  require today >= day + 86_400_000
+  require today >= day + 24 * hour
   fund becomes fund(day: today, spent: 0)
 
 promise closable: 2 of owners can close
@@ -289,7 +291,7 @@ To stop the second, bind `today` from both sides, as in chapter 4:
 ```diff
 # bound.vow, from treasury.vow
 -renew(today: Time) by anyone, after today
-+renew(today: Time) by anyone, after today, before today + 3_600_000
++renew(today: Time) by anyone, after today, before today + hour
 ```
 
 ```console
