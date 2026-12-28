@@ -134,21 +134,24 @@ invariants = |protocol, kind| {
 
 spending : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
 spending = |protocol, kind| {
-    # What a well formed state never allows needs no code.
-    rules = Rule.spending(protocol, kind)?.keep_if(|r| is_possible(protocol, kind, r)).map_try(|r| {
+    # Claims can often return without ever being the last ones.
+    rules = Rule.spending(protocol, kind)?.drop_if(|r| Rule.is_closing(r) and !is_possible(protocol, kind, r)).map_try(|r| {
+        if !is_possible(protocol, kind, r) {
+            return refused(protocol, r, "`${r.name}` is never possible: its conditions can't all hold during a whole interval.")
+        }
         kept = after(protocol, kind, r)
         missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
         match missing.find_first(|f| Tighten.hypotheses([f]).any(|p| Poly.vars(p).any(is_total))) {
             # No transaction shows all states, so no script can check their sum.
-            Ok(f) => {
-                at = protocol.deals.find_first(|d| r.actions.contains(d.action)).map_ok(|d| d.at) ?? { line: 1, col: 1 }
-                Err({ at, message: "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f, protocol.names)}." })
-            }
+            Ok(f) => refused(protocol, r, "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f, protocol.names)}.")
             Err(_) => Ok(lean(protocol, kind, { ..r, facts: r.facts.concat(missing) }))
         }
     })?
     Ok(merged(kind, rules))
 }
+
+refused : Model.Protocol, Rule.Rule, Str -> Try(_, Syntax.Error)
+refused = |protocol, r, message| Err({ at: protocol.deals.find_first(|d| r.actions.contains(d.action)).map_ok(|d| d.at) ?? { line: 1, col: 1 }, message })
 
 is_possible : Model.Protocol, Model.Kind, Rule.Rule -> Bool
 is_possible = |protocol, kind, r| !Tighten.follows(Tighten.known(protocol, kind, r), Model.Fact.AtLeastZero(Poly.of(-1)))
@@ -160,8 +163,7 @@ creating = |protocol, kind| {
         if is_possible(protocol, kind, needed) {
             Ok(lean(protocol, kind, needed))
         } else {
-            at = protocol.deals.find_first(|d| r.actions.contains(d.action)).map_ok(|d| d.at) ?? { line: 1, col: 1 }
-            Err({ at, message: "`${r.name}` can never create a `${kind.name}`: it would break what is always true of one, or divide by zero later." })
+            refused(protocol, r, "`${r.name}` can never create a `${kind.name}`: it would break what is always true of one, or divide by zero later.")
         }
     })
 }

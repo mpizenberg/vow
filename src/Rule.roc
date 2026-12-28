@@ -55,6 +55,13 @@ Rule :: [].{
         }))
     }
 
+    ## Whether a rule ends a state because its last claims return.
+    is_closing : Rule.Rule -> Bool
+    is_closing = |r| match r.next {
+        Closes(_) => Bool.True
+        _ => Bool.False
+    }
+
     ## Every way to create a state whose claims are minted with it.
     creating : Model.Protocol, Model.Kind -> Try(List(Rule.Rule), Syntax.Error)
     creating = |protocol, kind| {

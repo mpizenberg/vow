@@ -138,6 +138,7 @@ script that needs one.
 - Payments, and what a person gets of a `rest`, are "at least": anyone can pay more, never less.
 - What an amount is divided by is at least 1, before and after every transaction. An action that would
   break this is refused.
+- An action whose conditions can never all hold is refused, as far as the prover can tell.
 - What the caller pays to themselves isn't checked.
 - A `Party` that an action stores in a state must get something in the same transaction, if only their
   change. This proves that they can be paid later. A `Stealth` that an action stores is checked too, for

@@ -141,8 +141,11 @@ Then keep the original promise and give the action an empty time window:
 
 ```console
 $ vow check wrong.vow
-openable: NOT PROVED for open, which is never possible.
+wrong.vow:6:1: `open` is never possible: its conditions can't all hold during a whole interval.
 ```
+
+This error doesn't come from the promise. Vow refuses any action that it can tell nobody could ever use: here,
+whatever is in the box would be lost.
 
 `can` is a strong word. It means that this person needs nobody else's approval, no statement from outside,
 and that no check of the script can stop them once the action's own time window is open. If the action takes

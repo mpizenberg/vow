@@ -278,9 +278,6 @@ pays = |source, checked, name, who, due, each, at| {
     { deal, kind, rules } = action(checked, name, at)?
     { to, asset, amount, list } = Elab.payment(source, checked.protocol, kind, who, due, each, at)?
     about(checked.protocol, kind, [amount.num, amount.den].concat(amount.by), at)?
-    if rules.is_empty() {
-        return Ok(Broken("${name}, which is never possible", [], Err(NoRule)))
-    }
     whom = Syntax.Exp.show(who)
     match list {
         Ok(everyone) => return Ok(worst(rules.map(|r| pays_each(checked.protocol, kind, r, { list: everyone, to, asset, amount, whom }))))
@@ -420,9 +417,6 @@ can = |source, checked, who, name, args, conditions, at| {
     amounts_given = deal.params.map(|p| Poly.minus(Poly.named(p), Poly.of(1)))
     supply = kind.claim.map_ok(|c| Poly.named("${c}.supply")) ?? Poly.zero
     returned = used.nets.find_first(|n| Ok(n.key) == kind.claim).map_ok(|n| n.amount) ?? Poly.zero
-    if rules.is_empty() {
-        return Ok(Broken("${name}, which is never possible", [], Err(NoRule)))
-    }
     # Nobody can return more claims than exist.
     left = Poly.minus(supply, returned)
     window = Tighten.hypotheses(Rule.throughout(deal, deal.window)?)
@@ -465,7 +459,7 @@ can = |source, checked, who, name, args, conditions, at| {
             [settle(r.name, met, room), settle(r.name, met.concat(window), checks.concat(holds))]
         }))
     }
-    (closes, stays) = (rules.keep_if(is_closing), rules.drop_if(is_closing))
+    (closes, stays) = (rules.keep_if(Rule.is_closing), rules.drop_if(Rule.is_closing))
     if returned.is_zero() or closes.is_empty() {
         return Ok(judged(worst(stays.map(|r| allows(r, [left])))))
     }
@@ -484,12 +478,6 @@ stored = |deal, name| match deal.next {
         _ => found
     })
     _ => Err(Kept)
-}
-
-is_closing : Rule.Rule -> Bool
-is_closing = |r| match r.next {
-    Closes(_) => Bool.True
-    _ => Bool.False
 }
 
 Used : {
