@@ -4,3 +4,4 @@ bench/plutus.json
 bench/aiken.lock
 /vow
 /play/
+/result
