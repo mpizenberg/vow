@@ -317,9 +317,6 @@ kind = |base, s| {
             return error(s.at, "`${h.asset.key}` is already the claim of `${s.name}`. Leave it out of `holds`.")
         }
         claim_of(base.source, h.asset, [], s.at)?
-        if holds.count_if(|x| x.label == h.label) > 1 or d.reads.any(|x| x.name == "${own}.${h.label}") {
-            return error(s.at, "`${own}.${h.label}` names two amounts. Give each a different name.")
-        }
         if holds.count_if(|x| x.asset.key == h.asset.key) > 1 {
             return error(s.at, "`${s.name}` lists the same asset twice in `holds`.")
         }
@@ -449,19 +446,26 @@ alike = |source, s| {
     if s.of.is_ok() or group.len() > 1 { group } else { [] }
 }
 
-# The last part of `holds price.asset` names the quantity `order.asset`.
-held_label : Syntax.Exp -> Str
-held_label = |e| match e {
-    Name(x, _) | Dot(_, x, _) => x
-    _ => ""
+# A path into a state, such as `order.price.asset`: the state, and what follows its name.
+within : Scope, Syntax.Exp -> Try((Syntax.State, Str), [NoState])
+within = |scope, e| {
+    path = Syntax.Exp.show(e).split_first(".") ? |_| NoState
+    match find(scope.names, path.before) {
+        Ok(StateOf(name)) => Ok((scope.source.states.find_first(|s| s.name == name) ? |_| NoState, path.after))
+        _ => Err(NoState)
+    }
 }
+
+# Whether `holds` lists an asset by this name, which then names its amount in the state.
+holds_as : Syntax.State, Str -> Bool
+holds_as = |s, label| s.holds.any(|h| Syntax.Exp.show(h) == label)
 
 # The assets whose amounts matter in a state, given the values of its fields.
 held_assets : Scope, Syntax.State -> Try(List({ label : Str, asset : Model.Asset }), Syntax.Error)
 held_assets = |scope, s| s.holds.map_try(|e| {
-    label = held_label(e)
-    if label.is_empty() {
-        return error(Syntax.Exp.pos(e), "Name the asset in `holds` so its amount has a name.")
+    label = match e {
+        Name(_, _) | Dot(_, _, _) => Syntax.Exp.show(e)
+        _ => return error(Syntax.Exp.pos(e), "Name the asset in `holds` so its amount has a name.")
     }
     match eval(scope, e)? {
         AssetOf(a) => Ok({ label, asset: a })
@@ -574,24 +578,21 @@ eval = |scope, e| match e {
         Ok(Model.Val.Num(Ratio.named("${claim}.supply")))
     }
     Dot(inner, f, at) => {
+        match within(scope, e) {
+            Ok((s, label)) if holds_as(s, label) => return Ok(Model.Val.Num(Ratio.named(Syntax.Exp.show(e))))
+            _ => {}
+        }
         v = eval(scope, inner)?
         missing = error(at, "`${Syntax.Exp.show(inner)}` has no `${f}`.")
         match v {
             StateOf(name) => {
-                state = scope.source.states.find_first(|s| s.name == name)
-                holds = state.map_ok(|s| s.holds) ?? []
-                held = holds.any(|h| held_label(h) == f)
-                if held {
-                    Ok(Model.Val.Num(Ratio.named("${Model.variable(name)}.${f}")))
-                } else {
-                    fields = match state {
-                        Ok(s) => state_fields(scope.source, s)?.names
-                        Err(_) => []
-                    }
-                    match find(fields, f) {
-                        Ok(x) => Ok(x)
-                        Err(_) => missing
-                    }
+                fields = match scope.source.states.find_first(|s| s.name == name) {
+                    Ok(s) => state_fields(scope.source, s)?.names
+                    Err(_) => []
+                }
+                match find(fields, f) {
+                    Ok(x) => Ok(x)
+                    Err(_) => missing
                 }
             }
             Money(a, amount) => match f {
@@ -612,10 +613,11 @@ eval = |scope, e| match e {
         }
     }
     # Over all the states of a kind that belong to one other, or over all there are.
-    Total(Dot(Name(member, _), field, at), _) if scope.source.states.any(|x| Model.variable(x.name) == member) => {
-        sums = scope.source.states.any(|x| Model.variable(x.name) == member and if x.of.is_ok() { x.fields.any(|f| f.name == field) } else { x.holds.any(|h| held_label(h) == field) })
-        match eval(scope, Syntax.Exp.Dot(Name(member, at), field, at))? {
-            Num(r) if sums and r == Ratio.named("${member}.${field}") => Ok(Model.Val.Num(Ratio.named("total ${member}.${field}")))
+    Total(Dot(_, _, at) as inner, _) if within(scope, inner).is_ok() => {
+        sums = within(scope, inner).map_ok(|(s, label)| if s.of.is_ok() { s.fields.any(|f| f.name == label) } else { holds_as(s, label) }) ?? Bool.False
+        path = Syntax.Exp.show(inner)
+        match eval(scope, inner)? {
+            Num(r) if sums and r == Ratio.named(path) => Ok(Model.Val.Num(Ratio.named("total ${path}")))
             _ => error(at, "Only an amount that a state holds has a total or, if it belongs to another state, a field that is a number.")
         }
     }

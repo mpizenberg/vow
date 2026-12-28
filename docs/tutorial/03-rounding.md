@@ -147,11 +147,12 @@ take(n) by anyone
 cancel by maker
   order -> maker : rest
 
-promise fair: only cancel lowers (order.give * price).amount + order.asset
+promise fair: only cancel lowers (order.give * price).amount + order.price.asset
 promise recovered: maker can cancel
 ```
 
-The state holds two assets now. `price.asset` has the short name `order.asset`, after its last part.
+The state holds two assets now. `give` and `price.asset` say which ones. With the state in front, they say how
+much of each it holds: `order.give` is an amount of Gold, and `order.price.asset` an amount of Usd.
 
 ```
 # pile.journey
@@ -183,8 +184,8 @@ traders check it before signing. Alice waits for her money, but one `cancel` giv
 This is a choice for each protocol, and not one that the language makes for you. Pay directly when a state
 is used once, like a sale. Let the money pile up when many people use the same state.
 
-The promise changed as well. `(order.give * price).amount + order.asset` is what the order is worth at
-Alice's own price, in Usd. No action except `cancel` lowers it. It covers `take` without naming it, and also
+The promise changed as well. `(order.give * price).amount + order.price.asset` is what the order is
+worth at Alice's own price, in Usd. No action except `cancel` lowers it. It covers `take` without naming it, and also
 any action that you add later.
 
 ## Try it

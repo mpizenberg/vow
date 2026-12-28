@@ -57,9 +57,9 @@ after the fields are optional:
   break them, and known everywhere else.
 
 An action refers to a state by its name in lower case: `loan.pledge`, `loan.debt`. Inside an action
-on `loan`, `debt` is enough. Each asset in `holds` has one distinct name for its balance. For
-`holds price.asset` on an order, that name is `order.asset`. A claim already belongs to its state
-and stays out of `holds`.
+on `loan`, `debt` is enough. What `holds` lists names an asset, and with the state before it, how much of
+it there is: with `holds price.asset`, `order.price.asset` is an amount of `price.asset`. A claim already
+belongs to its state and stays out of `holds`.
 
 ## Claim
 

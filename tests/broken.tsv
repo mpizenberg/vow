@@ -68,8 +68,7 @@ vault	promise fair: never lowers pool.asset / Share.supply	let after = final poo
 vault	deposit(n) by anyone	deposit(n) by anyone\n  require final pool.asset >= 0	fair: proved
 crowdfunding	holds money	holds money, Pledge	`Pledge` is already the claim of `Campaign`
 subscription	holds price	holds price, price.asset	lists the same asset twice
-swaps	price: Price, until: Time)\n  holds give, price.asset	price: Price, extra: Money, until: Time)\n  holds give, price.asset, extra.asset	`order.asset` names two amounts
-swaps	price: Price, until	price: Price, asset: Int, until	`order.asset` names two amounts
+swaps	price: Price, until: Time)\n  holds give, price.asset	price: Price, extra: Money, until: Time)\n  holds give, price.asset, extra.asset	fair: proved
 subscription	plan -> service : price	plan -> service : price * 2 / 2	received: proved
 subscription	plan -> service : price	plan -> service : price * 2 / 2, rounding for plan	received: proved
 option	lapse by writer	leak(n) by anyone, before until\n  caller -> written : n Exercise\n  written -> caller : n give\n\nlapse by writer	sole: NOT PROVED for leak
