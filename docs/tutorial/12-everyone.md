@@ -43,11 +43,11 @@ royal: proved for every `Listing` that passes its test
 $ vow play royalty.vow royalty.journey
 Listing 338 bytes
 line 2: fee 183_145, 631 bytes, cpu 0, mem 0
-line 3: fee 202_579, 875 bytes, cpu 19_614_158, mem 38_360
+line 3: fee 202_599, 875 bytes, cpu 19_736_214, mem 38_552
 line 4: fee 175_621, 460 bytes, cpu 0, mem 0
-line 5: fee 191_484, 665 bytes, cpu 8_194_220, mem 20_488
+line 5: fee 191_401, 665 bytes, cpu 8_002_220, mem 19_288
   NEVER USED: Listing cancel
-total fee 752_829
+total fee 752_766
 ```
 
 `each c in cuts` turns one flow into many, each with an output of its own. The promise has the same form.

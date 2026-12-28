@@ -108,7 +108,7 @@ $ vow check wrong.vow
 fair: NOT PROVED for redeem, for example with Share.supply going from 2 to 1, pool.asset going from 1 to 0, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
-590299010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83
+590291010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83
 ```
 
 Here `cut` shows only the first 100 characters. Take it off to get both hex strings on each line,
@@ -117,7 +117,7 @@ replay from the `play` directory.
 
 ```console
 $ vow counterexample wrong.vow fair | ../measure/target/release/measure
-ok 18091830 37617
+ok 21069561 38798
 ```
 
 `ok` means the evaluator saw the script accept. The property failed precisely because that transaction
@@ -158,7 +158,7 @@ than everything else.
 
 > **Decision: search instead of rules.** Clever rewriting (equality saturation) finds cheaper formulas, but
 > our losses to hand-written Aiken came from repeated code, not from poor arithmetic. The price is time: the
-> largest contract compiles in about 7 seconds. `vow check` doesn't do this step, so proving stays fast.
+> largest contract compiles in about 10 seconds. `vow check` doesn't do this step, so proving stays fast.
 
 ## 7. Checking the compiler
 
@@ -199,7 +199,7 @@ $ vow build short.vow short.journey | cut -c 1-150
   "protocol": "Vault",
   "plutus": "V3, protocol version 11",
   "scripts": [
-    { "states": ["Pool"], "hash": "bcad4c5d8fe3440a8152e400869deab358c4df6fe57a1c42d5b2a684", "code": "590293010100232323293754009229001914800c8a40064
+    { "states": ["Pool"], "hash": "87207009f032a2e1742b96280d2eb4d763406faf9fb87a196ae2b006", "code": "59028b010100232323293754009229001914800c8a40064
         { "action": "redeem", "tag": 0, "redeemer": ["input of the state", "output that continues the state"] },
         { "action": "last redeem", "tag": 1, "redeemer": ["input of the state"] }
       ], "mint": [

@@ -67,12 +67,12 @@ bob take(200) on order
 
 ```console
 $ vow play market.vow order.journey
-Order 416 bytes
+Order 413 bytes
 line 2: fee 177_205, 496 bytes, cpu 0, mem 0  rejected by Order test
 line 3: fee 177_205, 496 bytes, cpu 0, mem 0
-line 4: fee 206_763, 937 bytes, cpu 22_208_460, mem 40_077
+line 4: fee 206_694, 937 bytes, cpu 22_170_393, mem 39_709
   NEVER USED: Order cancel
-total fee 383_968
+total fee 383_899
 ```
 
 The first line is `rejected` by the test. On chain, nothing would stop it: Mallory's order would exist, and
@@ -211,9 +211,9 @@ sole: proved
 $ vow play raise.vow raise.journey
 Sale 436 bytes
 line 2: fee 177_117, 494 bytes, cpu 0, mem 0
-line 3: fee 199_752, 778 bytes, cpu 17_332_679, mem 40_713
-line 4: fee 192_912, 666 bytes, cpu 7_976_287, mem 19_256
-total fee 569_781
+line 3: fee 199_728, 778 bytes, cpu 17_287_466, mem 40_345
+line 4: fee 192_891, 666 bytes, cpu 7_928_287, mem 18_956
+total fee 569_736
 ```
 
 Mallory gets the painting again, for 50 Junk, and this time `sole` is proved. It says that the number never

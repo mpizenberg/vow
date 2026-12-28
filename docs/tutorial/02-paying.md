@@ -55,12 +55,12 @@ Monet can't pay for the Degas.
 
 ```console
 $ vow play shop.vow shop.journey
-Sale 223 bytes
+Sale 221 bytes
 line 2: fee 174_301, 430 bytes, cpu 0, mem 0
 line 3: fee 174_301, 430 bytes, cpu 0, mem 0
-line 4: fee 198_405, 830 bytes, cpu 14_816_067, mem 36_224
+line 4: fee 198_333, 830 bytes, cpu 14_720_067, mem 35_624
   NEVER USED: Sale cancel
-total fee 547_007
+total fee 546_935
 ```
 
 `NEVER USED` is not an error of the contract. It says that the journey never tried `cancel`, so that part of

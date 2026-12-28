@@ -62,16 +62,16 @@ careful: proved
 slow: proved
 
 $ vow play treasury.vow treasury.journey
-Fund 613 bytes
+Fund 606 bytes
 line 2: fee 171_881, 375 bytes, cpu 0, mem 0
-line 3: fee 207_079, 857 bytes, cpu 23_440_581, mem 53_807
-line 4: fee 204_985, 857 bytes, cpu 10_548_073, mem 33_614  rejected by Fund script
-line 5: fee 195_813, 632 bytes, cpu 14_210_669, mem 41_658
-line 6: fee 207_255, 861 bytes, cpu 23_438_624, mem 53_807
-line 7: fee 188_362, 511 bytes, cpu 4_499_855, mem 16_931  rejected by Fund script
-line 8: fee 194_590, 642 bytes, cpu 6_853_359, mem 22_040
+line 3: fee 206_902, 857 bytes, cpu 23_321_191, mem 52_703
+line 4: fee 204_737, 857 bytes, cpu 10_194_221, mem 31_582  rejected by Fund script
+line 5: fee 195_600, 632 bytes, cpu 13_975_413, mem 40_090
+line 6: fee 207_078, 861 bytes, cpu 23_321_191, mem 52_703
+line 7: fee 188_195, 511 bytes, cpu 4_355_855, mem 16_031  rejected by Fund script
+line 8: fee 194_441, 642 bytes, cpu 6_767_292, mem 21_372
 line 10: fee 169_241, 315 bytes, cpu 0, mem 0  rejected by Fund test
-total fee 976_618
+total fee 975_902
 ```
 
 `alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
@@ -87,12 +87,12 @@ alice close() on fund
 
 ```console
 $ vow play treasury.vow twins.journey
-Fund 613 bytes
+Fund 606 bytes
 line 2: fee 171_881, 375 bytes, cpu 0, mem 0
-line 3: fee 188_826, 511 bytes, cpu 6_851_402, mem 22_040
+line 3: fee 188_676, 511 bytes, cpu 6_765_335, mem 21_372
   NEVER USED: Fund pay
   NEVER USED: Fund renew
-total fee 360_707
+total fee 360_557
 ```
 
 Alice alone can close this fund. A wallet offering *two distinct signers* must also check that the
@@ -199,12 +199,12 @@ alice empty() on kitchen, alice empty() on garden
 
 ```console
 $ vow play jar.vow jar.journey
-Jar 302 bytes
+Jar 299 bytes
 line 2: fee 170_253, 338 bytes, cpu 0, mem 0
 line 3: fee 169_021, 310 bytes, cpu 0, mem 0
-line 4: fee 196_507, 722 bytes, cpu 23_718_918, mem 54_032
-line 5: fee 186_656, 561 bytes, cpu 7_299_392, mem 26_594
-total fee 722_437
+line 4: fee 196_379, 722 bytes, cpu 23_523_004, mem 52_832
+line 5: fee 186_528, 561 bytes, cpu 7_107_392, mem 25_394
+total fee 722_181
 ```
 
 Bob fills both jars, but he can't change who votes with them. The choice lasts as long as the state, even if it
@@ -249,11 +249,11 @@ $ vow check purse.vow
 spendable: proved for every `Purse` that passes its test
 
 $ vow play purse.vow purse.journey
-Purse 145 bytes
+Purse 143 bytes
 line 2: fee 171_881, 375 bytes, cpu 0, mem 0
-line 3: fee 207_391, 673 bytes, cpu 267_293_188, mem 16_481  rejected by Purse script
-line 4: fee 207_398, 673 bytes, cpu 267_309_188, mem 16_581
-total fee 379_279
+line 3: fee 207_350, 673 bytes, cpu 267_306_216, mem 16_277  rejected by Purse script
+line 4: fee 207_357, 673 bytes, cpu 267_322_216, mem 16_377
+total fee 379_238
 ```
 
 Alice publishes two points, `g` and `g^x`, where only she knows `x`. Bob picks a random `d` and stores

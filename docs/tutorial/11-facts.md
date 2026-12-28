@@ -48,14 +48,14 @@ $ vow check dollars.vow
 recovered: proved for every `Sale` that passes its test
 
 $ vow play dollars.vow dollars.journey
-Sale 433 bytes
+Sale 428 bytes
 line 4: fee 174_081, 425 bytes, cpu 0, mem 0
-line 5: fee 193_883, 675 bytes, cpu 7_004_418, mem 31_219  rejected by Sale script
-line 6: fee 193_498, 675 bytes, cpu 5_932_865, mem 25_888  rejected by Sale script
-line 7: fee 193_966, 675 bytes, cpu 7_244_999, mem 32_352  rejected by Sale script
-line 8: fee 194_945, 675 bytes, cpu 13_344_540, mem 41_713
+line 5: fee 193_766, 675 bytes, cpu 6_908_418, mem 30_619  rejected by Sale script
+line 6: fee 193_381, 675 bytes, cpu 5_836_865, mem 25_288  rejected by Sale script
+line 7: fee 193_828, 675 bytes, cpu 7_100_999, mem 31_452  rejected by Sale script
+line 8: fee 194_843, 675 bytes, cpu 13_306_028, mem 41_277
   NEVER USED: Sale cancel
-total fee 369_026
+total fee 368_924
 ```
 
 What unit is the price in? A flow in `ada` counts lovelace, so this feed quotes **lovelace per
@@ -207,17 +207,17 @@ sole: proved
 inside: proved
 
 $ vow play coin.vow coin.journey
-Holding 577 bytes, Rules 920 bytes
-line 2: fee 203_305, 696 bytes, cpu 14_438_106, mem 42_610
-line 3: fee 213_329, 899 bytes, cpu 23_097_040, mem 50_711
+Holding 577 bytes, Rules 918 bytes
+line 2: fee 203_333, 696 bytes, cpu 15_291_328, mem 42_542
+line 3: fee 213_299, 899 bytes, cpu 23_097_040, mem 50_711
 line 4: fee 211_445, 954 bytes, cpu 26_590_821, mem 60_932
-line 5: fee 202_785, 695 bytes, cpu 14_440_094, mem 34_365
+line 5: fee 202_755, 695 bytes, cpu 14_440_094, mem 34_365
 line 6: fee 208_387, 952 bytes, cpu 9_233_209, mem 31_148  rejected by Holding script
-line 7: fee 202_785, 695 bytes, cpu 14_440_094, mem 34_365
+line 7: fee 202_755, 695 bytes, cpu 14_440_094, mem 34_365
 line 8: fee 191_005, 575 bytes, cpu 6_238_825, mem 21_118  rejected by Holding script
 line 9: fee 208_457, 888 bytes, cpu 25_477_455, mem 60_866
 line 10: fee 188_439, 509 bytes, cpu 7_863_771, mem 24_947
-total fee 1_430_545
+total fee 1_430_483
 ```
 
 Follow the ada as well as the tokens. Bob has 700 units left after his first transfer. Closing

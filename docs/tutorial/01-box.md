@@ -52,9 +52,9 @@ $ vow play box.vow box.journey
 Box 144 bytes
 line 2: fee 169_109, 312 bytes, cpu 0, mem 0
 line 3: fee 180_929, 510 bytes, cpu 2_475_927, mem 13_325  rejected by Box script
-line 4: fee 179_588, 475 bytes, cpu 3_079_903, mem 16_025  rejected by Box script
-line 5: fee 181_299, 510 bytes, cpu 4_404_283, mem 17_326
-total fee 350_408
+line 4: fee 179_567, 475 bytes, cpu 3_031_903, mem 15_725  rejected by Box script
+line 5: fee 181_278, 510 bytes, cpu 4_356_283, mem 17_026
+total fee 350_387
 ```
 
 Read the line numbers against the file, including its comment. Line 3 has Bob's approval but starts
@@ -171,8 +171,8 @@ $ vow play box.vow two.journey
 Box 144 bytes
 line 2: fee 169_109, 312 bytes, cpu 0, mem 0
 line 3: fee 169_109, 312 bytes, cpu 0, mem 0
-line 4: fee 184_772, 559 bytes, cpu 8_808_566, mem 34_652
-total fee 522_990
+line 4: fee 184_730, 559 bytes, cpu 8_712_566, mem 34_052
+total fee 522_948
 ```
 
 It is tempting to read the last line as "Bob opens the first one, then the second one". That is not what

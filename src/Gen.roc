@@ -1,6 +1,7 @@
 # Turns a formula into a script.
 #
-# Every value is computed at most once on each path, at the point where it is first needed.
+# Every value is computed at the point where it is first needed, and has a name if more work needs it,
+# unless computing it again costs less.
 # Lists and pairs are taken apart with `case`, which yields all parts for the price of one step.
 # What several branches compute, or one path computes with different parts, becomes a function when
 # this lowers the fees.
@@ -21,7 +22,10 @@ Gen :: [].{
     script = |formula| {
         (bare, goals) = Graph.goals(Graph.empty, formula)
         (graph, templates) = Share.templates(bare, goals)
-        plain = |begin| { goals: begin, templates: [], best: written(graph, begin, []) }
+        plain = |begin| {
+            blank = { goals: begin, templates: [], unnamed: [], best: { term: Uplc.Error, fee: 18446744073709551615 } }
+            cheaper(graph, blank, blank)
+        }
         first = with_functions(graph, templates, plain(goals))
         # Few templates ever help, and those that don't help first rarely do before the end.
         again = |plan| with_functions(graph, first.templates, plan)
@@ -30,37 +34,46 @@ Gen :: [].{
         one = again(with_groups(graph, first))
         two = again(with_groups(graph, again(plain(joined))))
         best = if one.best.fee < two.best.fee { one } else { two }
-        Uplc.Lam(context, with_functions(graph, templates, with_groups(graph, best)).best.term)
+        Uplc.Lam(context, without_names(graph, with_functions(graph, templates, with_groups(graph, best))).best.term)
     }
 }
 
 Written : { term : Uplc, fee : U64 }
 
-Plan : { goals : List(Graph.Goal), templates : List(Share.Template), best : Written }
+# `unnamed` has the values that are computed at each use.
+Plan : { goals : List(Graph.Goal), templates : List(Share.Template), unnamed : List(U64), best : Written }
 
-cheaper : Graph, Plan, List(Graph.Goal), List(Share.Template) -> Plan
-cheaper = |graph, plan, goals, templates| {
-    best = written(graph, goals, templates)
-    if best.fee < plan.best.fee { { goals, templates, best } } else { plan }
+cheaper : Graph, Plan, Plan -> Plan
+cheaper = |graph, plan, changed| {
+    best = written(graph, changed)
+    if best.fee < plan.best.fee { { ..changed, best } } else { plan }
 }
 
 # Adds or removes each function if this lowers the fee.
 with_functions : Graph, List(Share.Template), Plan -> Plan
 with_functions = |graph, templates, plan| templates.fold(plan, |p, t| {
     others = p.templates.drop_if(|u| u.id == t.id)
-    cheaper(graph, p, p.goals, if others.len() < p.templates.len() { others } else { others.append(t) })
+    cheaper(graph, p, { ..p, templates: if others.len() < p.templates.len() { others } else { others.append(t) } })
 })
 
 with_groups : Graph, Plan -> Plan
 with_groups = |graph, plan| Group.candidates(plan.goals).fold(plan, |p, some| {
     joined = Group.join(p.goals, some)
-    if joined == p.goals { p } else { cheaper(graph, p, joined, p.templates) }
+    if joined == p.goals { p } else { cheaper(graph, p, { ..p, goals: joined }) }
 })
 
-written : Graph, List(Graph.Goal), List(Share.Template) -> Written
-written = |graph, goals, templates| {
+# Computes a value again at each use if this lowers the fee.
+without_names : Graph, Plan -> Plan
+without_names = |graph, plan| {
+    uses = Graph.want_goals(graph, [], Graph.nothing(graph), plan.goals)
+    reused = uses.map_with_index(|n, i| (n, i)).keep_if(|(n, i)| n > 1 and worth_naming(graph, i))
+    reused.fold(plan, |p, (_, i)| cheaper(graph, p, { ..p, unnamed: p.unnamed.append(i) }))
+}
+
+written : Graph, Plan -> Written
+written = |graph, { goals, templates, unnamed, .. }| {
     names = learn(graph, Graph.nothing(graph), Context, context)
-    start = { graph, names, functions: [], templates, blocks: [], binds: [], next: context + 1, finish: unit }
+    start = { graph, names, unnamed, functions: [], templates, blocks: [], binds: [], next: context + 1, finish: unit }
     (term, next) = emit(start, goals)
     hoist(tidy(term, next))
 }
@@ -79,6 +92,7 @@ State : {
     graph : Graph,
     # The variable that holds each expression, or 0.
     names : List(U64),
+    unnamed : List(U64),
     # Templates that are functions already, and those that become one where they first save something.
     functions : List({ template : Share.Template, name : U64 }),
     templates : List(Share.Template),
@@ -194,7 +208,7 @@ share = |state, futures| {
     certain = certainly(state, futures)
     later = demand_of(state, futures.join())
     # Parts have smaller numbers, so they come first.
-    state.names.map_with_index(|_, i| i).keep_if(|i| is_wanted(certain, i) and worth_naming(state.graph, i)).fold(state, |s, i| {
+    state.names.map_with_index(|_, i| i).keep_if(|i| is_wanted(certain, i) and gets_name(state, i)).fold(state, |s, i| {
         (after, _) = need(s, i, later)
         after
     })
@@ -213,6 +227,9 @@ certainly = |state, branches| {
     }))
     none.map_with_index(|_, i| if !each.is_empty() and each.all(|d| is_wanted(d, i)) { 1 } else { 0 })
 }
+
+gets_name : State, U64 -> Bool
+gets_name = |state, i| worth_naming(state.graph, i) and !state.unnamed.contains(i)
 
 worth_naming : Graph, U64 -> Bool
 worth_naming = |graph, i| match Graph.node(graph, i) {
@@ -354,7 +371,7 @@ define = |state, template| {
 
 name_if_reused : State, U64, Uplc, Graph.Demand -> (State, Uplc)
 name_if_reused = |state, i, term, later| {
-    if worth_naming(state.graph, i) and is_wanted(later, i) {
+    if gets_name(state, i) and is_wanted(later, i) {
         bound = {
             ..state,
             names: state.names.set(i, state.next) ?? state.names,

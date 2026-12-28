@@ -64,12 +64,12 @@ at 1700 to 1800: worker draw(400) on job
 
 ```console
 $ vow play salary.vow salary.journey
-Job 431 bytes
+Job 429 bytes
 line 2: fee 179_273, 543 bytes, cpu 0, mem 0
-line 3: fee 204_434, 872 bytes, cpu 21_369_474, mem 46_431
-line 4: fee 202_669, 872 bytes, cpu 9_618_248, mem 30_528  rejected by Job script
-line 5: fee 204_434, 872 bytes, cpu 21_369_474, mem 46_431
-total fee 588_141
+line 3: fee 204_380, 872 bytes, cpu 21_326_218, mem 46_063
+line 4: fee 202_619, 872 bytes, cpu 9_570_248, mem 30_228  rejected by Job script
+line 5: fee 204_380, 872 bytes, cpu 21_326_218, mem 46_063
+total fee 588_033
 ```
 
 ## Time as a burden
@@ -197,11 +197,11 @@ at 1001 to 1100: bob buy() on fiddle
 
 ```console
 $ vow play decay.vow decay.journey
-Lot 208 bytes
+Lot 206 bytes
 line 2: fee 174_565, 436 bytes, cpu 0, mem 0
-line 3: fee 187_557, 636 bytes, cpu 2_761_466, mem 15_125  rejected by Lot script
-line 4: fee 188_990, 644 bytes, cpu 9_169_776, mem 25_851
-total fee 363_555
+line 3: fee 187_507, 636 bytes, cpu 2_713_466, mem 14_825  rejected by Lot script
+line 4: fee 188_957, 644 bytes, cpu 9_174_520, mem 25_783
+total fee 363_522
 ```
 
 ## Storing the time
@@ -279,12 +279,12 @@ rejected at 86_402_000 to 86_403_000: eve expire() on rental
 
 ```console
 $ vow play violin.vow violin.journey
-Shelf 430 bytes, Rented 430 bytes
+Shelf 429 bytes, Rented 429 bytes
 line 2: fee 175_709, 462 bytes, cpu 0, mem 0
-line 3: fee 205_078, 885 bytes, cpu 21_678_931, mem 47_547
-line 4: fee 195_636, 715 bytes, cpu 8_062_946, mem 30_564  rejected by Rented script
+line 3: fee 205_056, 885 bytes, cpu 21_693_608, mem 47_411
+line 4: fee 195_601, 715 bytes, cpu 8_014_946, mem 30_264  rejected by Rented script
   NEVER USED: Shelf expire
-total fee 380_787
+total fee 380_765
 ```
 
 The `before start` condition prevents backdating. It still lets Mallory book the violin for the
@@ -303,12 +303,12 @@ always take the violin right away, an hour leaves enough time to submit the tran
 
 ```console
 $ head -3 violin.journey > attempt.journey; vow play bounded.vow attempt.journey
-Shelf 457 bytes, Rented 457 bytes
+Shelf 455 bytes, Rented 455 bytes
 line 2: fee 175_709, 462 bytes, cpu 0, mem 0
-line 3: fee 204_077, 891 bytes, cpu 8_903_868, mem 34_563  UNEXPECTED: rejected by Shelf script
+line 3: fee 204_005, 891 bytes, cpu 8_805_911, mem 33_963  UNEXPECTED: rejected by Shelf script
   NEVER USED: Shelf rent
   NEVER USED: Shelf expire
-total fee 379_786
+total fee 379_714
 ```
 
 This time you *want* the `UNEXPECTED` rejection. The same journey still expects the old rental to

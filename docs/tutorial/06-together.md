@@ -87,11 +87,11 @@ bob sellA(1_000) on pool
 
 ```console
 $ vow play fair.vow fair.journey
-Pool 722 bytes
-line 5: fee 205_374, 810 bytes, cpu 15_169_210, mem 42_089
-line 6: fee 224_556, 1_238 bytes, cpu 19_802_965, mem 42_362
-line 7: fee 202_951, 747 bytes, cpu 19_801_008, mem 42_362
-total fee 632_881
+Pool 712 bytes
+line 5: fee 205_199, 810 bytes, cpu 15_125_954, mem 41_721
+line 6: fee 224_437, 1_238 bytes, cpu 21_234_646, mem 41_114
+line 7: fee 202_833, 747 bytes, cpu 21_234_646, mem 41_114
+total fee 632_469
 ```
 
 Compare lines 6 and 7. The CPU and memory are almost identical. The batch costs about 20,000 lovelace
@@ -281,14 +281,14 @@ The proof covers every allowed fee. Set the actual 0.3% in the journey as 3/1000
 
 ```console
 $ vow play fee.vow fee.journey
-Pool 995 bytes
-line 6: fee 209_540, 810 bytes, cpu 15_437_749, mem 42_993
-line 7: fee 229_146, 1_240 bytes, cpu 21_363_797, mem 47_478
-line 8: fee 207_542, 749 bytes, cpu 21_363_797, mem 47_478
+Pool 986 bytes
+line 6: fee 209_402, 810 bytes, cpu 15_442_493, mem 42_925
+line 7: fee 228_949, 1_240 bytes, cpu 21_221_754, mem 46_578
+line 8: fee 207_345, 749 bytes, cpu 21_219_797, mem 46_578
   NEVER USED: Pool add
   NEVER USED: Pool remove
   NEVER USED: Pool last remove
-total fee 646_228
+total fee 645_696
 ```
 
 The [repository journey](../../protocols/exchange.journey) also exercises `add` and `remove`.
