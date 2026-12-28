@@ -108,7 +108,7 @@ Rule :: [].{
     throughout = |d, facts| facts.map_try(|f| {
         polys = Model.Fact.bounds(f)
         if polys.any(|p| Poly.degree(p, "now") > 1) {
-            return Err({ at: d.at, message: "`${d.action}` multiplies the time by itself. A script only knows an interval, and can't tell what happens inside it." })
+            return Err({ at: d.at, message: "`${d.action}` multiplies the time by itself. A script only checks the ends of the interval, and here the worst moment could be between them. Take the moment as a parameter, and say `before` or `after` it." })
         }
         factors = polys.map(|p| Poly.linear_in(p, "now").factor)
         at_end = |side| Model.Fact.map(f, |p| Poly.replace(p, [{ name: "now", value: Poly.named(side) }]))

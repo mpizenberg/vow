@@ -164,6 +164,10 @@ it is the longest possible where a long time is a burden, and the shortest where
 that changes with time is the worst one in the transaction's validity. The time since a moment to come is
 negative, and an amount that this makes negative is refused.
 
+The script checks the worse end of the interval, or both when that depends on other numbers. This is enough
+for a condition that changes evenly with time, once divisions are multiplied out. Time multiplied by itself
+is refused: take the moment as a parameter.
+
 ## Promise
 
 Safety promises cover every allowed mix of simultaneous actions. A `can` promise checks one use of

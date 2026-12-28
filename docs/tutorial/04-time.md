@@ -120,13 +120,18 @@ that highest price is negative, the transaction fails. An interval can still str
 crossing. If you want a hard deadline or a floor, write it explicitly, as in
 [the Dutch auction](../../protocols/dutch.vow).
 
-An early version of the compiler decided from the formula which end of the interval to check, and an
-attacker always bought at the lowest price. Now the rule is simple. A condition on time must hold *at every
-moment* of the interval. If the compiler can see which end is worse, the script checks that end. If the
-direction depends on other numbers, it checks both.
+How does the compiler find the highest price? It never searches for a maximum. It only accepts conditions
+that change evenly with time, like a straight line. The extremes of a straight line over an interval are
+always at its two ends, so checking the ends is enough:
 
-This works because something that changes evenly has its worst moment at one of the two ends. If time is
-multiplied by itself, the worst moment could be in the middle, and the compiler says so:
+- If the compiler can tell which end is worse, the script checks only that one. `drop` isn't
+  negative in a lot that passes its test, so this price can only fall, and it is highest at the start.
+- If it can't tell, the script checks both. With `high + rise * time since start - drop * time since start`,
+  the worse end depends on which of `rise` and `drop` is larger.
+
+When the time is multiplied by itself, the price follows a curve. A curve can have its highest point
+between the two ends, where neither check would see it. The compiler doesn't look for that point, and
+refuses every such formula, even one that only falls:
 
 ```diff
 # wrong.vow, from lot.vow
@@ -137,8 +142,20 @@ multiplied by itself, the worst moment could be in the middle, and the compiler 
 
 ```console
 $ vow check wrong.vow
-wrong.vow:6:1: `buy` multiplies the time by itself. A script only knows an interval, and can't tell what happens inside it.
+wrong.vow:6:1: `buy` multiplies the time by itself. A script only checks the ends of the interval, and here the worst moment could be between them. Take the moment as a parameter, and say `before` or `after` it.
 ```
+
+The error proposes a way out: let the buyer name one moment. The price is then an ordinary number, and any
+formula works:
+
+```
+buy(moment: Time) by anyone, after moment
+  require moment >= start
+  caller -> seller : high - drop * (moment - start) * (moment - start) ada
+```
+
+The buyer would like a late moment, and `after moment` only allows one that has passed. The `require` matters too:
+squaring makes a moment long before `start` as cheap as one long after it.
 
 ## Storing the time
 
