@@ -37,6 +37,9 @@ roc build src/main.roc --specialize=no --output=vow
 ./vow build protocols/vault.vow protocols/vault.journey
 ```
 
+The [releases](https://github.com/mpizenberg/vow/releases) have the compiler for Linux on x86_64, as one file
+that needs nothing else.
+
 ## Reading the comparison
 
 - Fees are those of whole journeys, at mainnet prices, with scripts used by reference.
