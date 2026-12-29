@@ -313,7 +313,7 @@ Whoever is last can't return their last share. One way out is an action of their
 
 ```vow
 # fee.vow, continued
-last(s) by anyone, alone
+last(s) by anyone
   require s == share.supply
   anywhere -> pool : s share
   pool -> anywhere : rest

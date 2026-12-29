@@ -178,7 +178,8 @@ You don't have to mark everything `alone`. The compiler knows which actions add 
 
 - Actions that only move amounts, in proportion to what each chooses, can be used by any number of people,
   if they ask for the same approvals, times and conditions. `vow rules` joins their names with `+`.
-- An action that sets a field, pays someone, or creates or ends a state is used once, with no other.
+- An action that sets a field, pays someone, or creates or ends a state is used once, with no other. The compiler
+  refuses `alone` there, because it would change nothing.
 - If the effect of an action is not proportional to its amounts, the compiler asks you to mark it:
 
 ```diff

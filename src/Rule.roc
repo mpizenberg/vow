@@ -159,6 +159,23 @@ Rule :: [].{
     together : Model.Deal, Model.Deal -> Bool
     together = |a, b| a.state == b.state and combine(a) and combine(b) and a.facts == b.facts and a.reads == b.reads
 
+    ## An action says `alone` where other uses would be added to it and must not be, and only there.
+    ## Contributions have a total only if each is proportional to the amounts its own action chooses.
+    alone_where_needed : Model.Deal -> Try({}, Syntax.Error)
+    alone_where_needed = |d| {
+        curved = |r| {
+            power = |p| p.terms.fold(0.U64, |n, t| n.max(t.vars.count_if(|v| d.params.contains(v))))
+            power(r.num) > 1 or power(r.den) > 0
+        }
+        if d.alone and !adds_up(d) {
+            Err({ at: d.at, message: "`${d.action}` is used once and with no other action anyway, so `alone` changes nothing. Remove it." })
+        } else if combine(d) and d.moves.any(|m| curved(m.amount)) {
+            Err({ at: d.at, message: "The effect of `${d.action}` is not proportional to its amounts, so several uses would not add up. Mark it `alone`." })
+        } else {
+            Ok({})
+        }
+    }
+
     ## Names the net change of an asset in a state.
     net : Str -> Str
     net = |key| "net:${key}"
@@ -337,14 +354,18 @@ numbers = |c| c.slots.join_map(|s| match s {
 })
 
 combine : Model.Deal -> Bool
-combine = |d| {
+combine = |d| adds_up(d) and !d.alone
+
+# Whether an action only moves amounts that its people choose, so that several uses have a total.
+adds_up : Model.Deal -> Bool
+adds_up = |d| {
     stays = match d.next {
         Stay => Bool.True
         _ => Bool.False
     }
     # What an action moves however often it is used can't be added up.
     counted = d.moves.all(|m| m.amount.num.terms.all(|t| t.vars.any(|v| d.params.contains(v))))
-    stays and counted and !d.alone and d.payments.is_empty() and !d.facts.any(Model.is_paid) and d.choices.is_empty() and d.creates.is_empty() and d.side.is_err()
+    stays and counted and d.payments.is_empty() and !d.facts.any(Model.is_paid) and d.choices.is_empty() and d.creates.is_empty() and d.side.is_err()
 }
 
 # ---- summing ----
@@ -424,7 +445,6 @@ rule = |kind, deals, anywhere| {
     }
     var $sum = { unknown: [], facts: first.facts.concat(flows).concat(few), nets: [], made, beside: made_beside(first.payments), ends }
     for d in deals {
-        additive(d)?
         positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(least))))
         $sum = add_moves({ ..$sum, unknown: d.params.concat($sum.unknown), facts: $sum.facts.concat(positive) }, d.action, d.moves)
     }
@@ -491,21 +511,6 @@ rule = |kind, deals, anywhere| {
     used = solved.facts.join_map(numbers_of).concat(datum_numbers(solved).map(|x| x.value).concat(solved.nets.map(|n| n.amount)).join_map(Poly.vars))
     checked = Rule.unsure(r).keep_if(|v| used.contains(v)).map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
     Ok({ ..r, facts: tidy(solved.facts.concat(checked), Rule.unsure(r), not_zero) })
-}
-
-# Contributions add up only if each is proportional to the amounts its own action chooses.
-additive : Model.Deal -> Try({}, Syntax.Error)
-additive = |d| {
-    amounts = d.moves.map(|m| m.amount)
-    curved = |r| {
-        power = |p| p.terms.fold(0.U64, |n, t| n.max(t.vars.count_if(|v| d.params.contains(v))))
-        power(r.num) > 1 or power(r.den) > 0
-    }
-    if combine(d) and amounts.any(curved) {
-        Err({ at: d.at, message: "The effect of `${d.action}` is not proportional to its amounts, so several uses would not add up. Mark it `alone`." })
-    } else {
-        Ok({})
-    }
 }
 
 # ---- eliminating ----

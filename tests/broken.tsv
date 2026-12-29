@@ -2,6 +2,7 @@ exchange	n / price * (1 - fee) a	n / price * (1 + fee) a	solvent: NOT PROVED
 exchange	pool.a * pool.b / (lp.supply * lp.supply)	pool.a / lp.supply	solvent: NOT PROVED
 exchange	pool.b / lp.supply b, rounding for pool	pool.b / lp.supply b, rounding for anywhere	solvent: NOT PROVED
 option	lapse by writer, after until	lapse by writer	exclusive: NOT PROVED
+option	lapse by writer, after until	lapse by writer, after until, alone	`lapse` is used once and with no other action anyway, so `alone` changes nothing. Remove it.
 option	  where written.give == call.supply		covered: NOT PROVED
 option	exercise(n) by anyone	exercise(n) by writer	covered: NOT PROVED
 vault	pool.asset / share.supply asset, rounding for pool	pool.asset / share.supply asset, rounding for anywhere	fair: NOT PROVED

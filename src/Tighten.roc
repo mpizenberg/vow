@@ -18,6 +18,7 @@ Tighten :: [].{
 
     checked : Model.Protocol -> Try(Tighten.Checked, Syntax.Error)
     checked = |declared| {
+        _ = declared.deals.map_try(Rule.alone_where_needed)?
         full = { ..declared, kinds: declared.kinds.map(|k| { ..k, invariants: invariants(declared, k) }) }
         spends = full.kinds.map_try(|k| spending(full, k))?.join()
         creates = full.kinds.map_try(|k| creating(full, k))?.join()
