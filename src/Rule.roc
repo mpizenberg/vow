@@ -47,7 +47,7 @@ Rule :: [].{
                 Err(_) => found.append([d])
             }
         })
-        rules = groups.map_try(|g| rule(kind, g, protocol.deals.join_map(|d| d.params)))?
+        rules = groups.map_try(|g| rule(kind, protocol.deals, g))?
         # When the last claim returns, the state ends and its remainder leaves with it.
         Ok(rules.join_map(|r| match closing(kind, r) {
             Ok(last) => [r, last]
@@ -175,6 +175,11 @@ Rule :: [].{
             Ok({})
         }
     }
+
+    ## `p` where only some of all the actions take part. The sum of a parameter over all uses is then the
+    ## net check's own parameter, and zero for the other actions.
+    among : List(Model.Deal), List(Model.Deal), Poly -> Poly
+    among = |all, some, p| Poly.replace(p, all.join_map(|d| d.params.map(|x| { name: "total ${x}", value: if some.any(|s| s.action == d.action) { Poly.named(x) } else { Poly.zero } })))
 
     ## Names the net change of an asset in a state.
     net : Str -> Str
@@ -419,9 +424,9 @@ add_moves = |sum, action, moves| {
     $sum
 }
 
-# `anywhere` names the parameters of all actions, whose totals are zero where the action takes no part.
-rule : Model.Kind, List(Model.Deal), List(Str) -> Try(Rule.Rule, Syntax.Error)
-rule = |kind, deals, anywhere| {
+# `all` are the actions of the protocol, of which `deals` take part.
+rule : Model.Kind, List(Model.Deal), List(Model.Deal) -> Try(Rule.Rule, Syntax.Error)
+rule = |kind, all, deals| {
     first = match deals {
         [d, ..] => d
         [] => return Err({ at: { line: 0, col: 0 }, message: "no action" })
@@ -465,10 +470,7 @@ rule = |kind, deals, anywhere| {
     paid = $payments.map_with_index(|q, i| { ..q, lines: q.lines.map(|l| { ..l, amount: Poly.named(Rule.paid(i, l.asset)) }) })
     due = List.map2($payments, paid, |q, r| List.map2(q.lines, r.lines, |owed, got| Model.Fact.AtLeastZero(Poly.minus(got.amount, owed.amount)))).join()
     $sum = { ..$sum, facts: $sum.facts.concat(due) }
-    # In a transaction, the sum of a parameter over all uses of an action is the net check's own
-    # parameter.
-    summed = deals.join_map(|d| d.params)
-    in_total = |p| Poly.replace(p, anywhere.map(|x| { name: "total ${x}", value: if summed.contains(x) { Poly.named(x) } else { Poly.zero } }))
+    in_total = |p| Rule.among(all, deals, p)
     changed = made_numbers($sum).map(|x| "final ${x.name}")
     unchanged = |p| Poly.replace(p, Poly.vars(p).keep_if(|v| v.starts_with("final ") and !changed.contains(v)).map(|v| { name: v, value: Poly.named(v.drop_prefix("final ")) }))
     held = match made {
@@ -484,7 +486,7 @@ rule = |kind, deals, anywhere| {
     facts = Rule.throughout(first, $sum.facts.map(|f| Model.Fact.map(f, |p| in_total(finals(p)))))?
     nets = $sum.nets.map(|n| { ..n, amount: in_total(n.amount) }).drop_if(|n| Poly.is_zero(n.amount))
     not_zero = deals.join_map(Rule.divisors)
-    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made, beside: $sum.beside, ends }, not_zero)
+    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made.map_ok(|c| in_creation(c, in_total)), beside: $sum.beside.map_ok(|c| in_creation(c, in_total)), ends }, not_zero)
     # An asset that the source doesn't list as held is only read where it moves, or where the state
     # comes to hold it.
     unlisted = nets.map(|n| n.asset).concat(made.map_ok(|c| c.assets.map(|a| a.asset).drop_if(|a| nets.any(|n| n.asset.key == a.key))) ?? []).drop_if(|a| Ok(a.key) == kind.claim or kind.holds.any(|h| h.asset.key == a.key))

@@ -413,19 +413,24 @@ can = |source, checked, who, name, args, conditions, at| {
         return Ok(Broken("${name} needs a choice from a list that could be empty", [], Err(NoRule)))
     }
     # The exact amounts a wallet computes for one use.
-    used = amounts(deal)
+    used = amounts(deal, |p| Rule.among(protocol.deals, [deal], p))
     amounts_given = deal.params.map(|p| Poly.minus(Poly.named(p), Poly.of(1)))
     supply = kind.claim.map_ok(|c| Poly.named("${c}.supply")) ?? Poly.zero
     returned = used.nets.find_first(|n| Ok(n.key) == kind.claim).map_ok(|n| n.amount) ?? Poly.zero
     # Nobody can return more claims than exist.
     left = Poly.minus(supply, returned)
-    window = Tighten.hypotheses(Rule.throughout(deal, deal.window)?)
+    window = Tighten.hypotheses(Rule.throughout(deal, deal.window)?).map(|p| Rule.among(protocol.deals, [deal], p))
     (opens, shuts) = (window.keep_if(|p| Poly.mentions(p, "now.from")), window.keep_if(|p| Poly.mentions(p, "now.until")))
     length = Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1))
     # What is left of the window when nothing depends on the interval any more.
     room = opens.join_map(|a| shuts.map(|b| Model.Fact.AtLeastZero(Poly.plus(Poly.plus(a, b), length))))
     allows = |r, claims| {
-        concrete = |p| Poly.replace(p, used.nets.map(|n| { name: Rule.net(n.key), value: n.amount }).concat(used.paid))
+        # Nobody else takes part.
+        others = r.actions.drop_if(|a| a == name)
+        chosen = r.hints.keep_if(|h| others.any(|a| h.starts_with("${a}.") or h.starts_with("${a}#")))
+        untouched = r.changes.map(|c| c.asset.key).drop_if(|key| used.nets.any(|n| n.key == key)).map(Rule.net)
+        absent = chosen.concat(untouched).map(|x| { name: x, value: Poly.zero })
+        concrete = |p| Poly.replace(p, used.nets.map(|n| { name: Rule.net(n.key), value: n.amount }).concat(used.paid).concat(absent))
         after = Rule.finals(kind, r).map(|x| {
             whole = used.nets.find_first(|n| kind.holds.any(|h| h.asset.key == n.key and Rule.quantity(kind, h.asset) == x.name))
             change = whole.map_ok(|n| n.amount) ?? (if Ok(x.name) == kind.claim.map_ok(|c| "${c}.supply") { Poly.negate(returned) } else { Poly.zero })
@@ -487,8 +492,9 @@ Used : {
     rounding : List(List(Poly)),
 }
 
-amounts : Model.Deal -> Used
-amounts = |deal| {
+# `once` says what a polynomial is when nobody else takes part.
+amounts : Model.Deal, (Poly -> Poly) -> Used
+amounts = |deal, once| {
     # A wallet gives the least that is fair, or takes the most: one unit less, or more, is not fair at
     # one end of the interval.
     quotient = |name, exact, round, incoming| if round == Exact {
@@ -504,7 +510,7 @@ amounts = |deal| {
     var $rounding = [[]]
     var $i = 0.U64
     for m in deal.moves {
-        got = quotient(Rule.moved(deal.action, $i), m.amount, m.round, m.into)
+        got = quotient(Rule.moved(deal.action, $i), Ratio.map(m.amount, once), m.round, m.into)
         signed = if m.into { got.amount } else { Poly.negate(got.amount) }
         $nets = match $nets.find_first_index(|n| n.key == m.asset.key) {
             Ok(k) => $nets.update(k, |n| { ..n, amount: Poly.plus(n.amount, signed) }) ?? $nets
@@ -517,7 +523,7 @@ amounts = |deal| {
     var $receivers = []
     var $j = 0.U64
     for p in deal.payments {
-        got = quotient(Rule.owed($j), p.amount, p.round, Bool.True)
+        got = quotient(Rule.owed($j), Ratio.map(p.amount, once), p.round, Bool.True)
         # A new state gets all it holds in one output, and a person one for each asset.
         receiver = (p.to, if p.made.is_ok() { "" } else { p.asset.key })
         if !$receivers.contains(receiver) {
