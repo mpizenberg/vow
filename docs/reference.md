@@ -147,7 +147,7 @@ script that needs one.
 - Each person gets one output for each asset they are paid, even if two of them are the same person.
 - Payments, and what a person gets of a `rest`, are "at least": anyone can pay more, never less.
 - What an amount is divided by is at least 1, before and after every transaction. An action that would
-  break this is refused.
+  break this is refused. So one that divides by the claims that are left can't be used when the last ones return.
 - An action whose conditions can never all hold is refused, as far as the prover can tell.
 - What moves between a state and the only person who approves isn't checked, as with `anywhere`.
 - A `Party` that an action stores in a state must get something in the same transaction, if only their

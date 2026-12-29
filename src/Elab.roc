@@ -71,7 +71,8 @@ Elab :: [].{
         nameless = { source, names: params.names, shared: params.names, ids: [], kind: Err(NoState), transition: Bool.False, approver: "anywhere" }
         base = { ..nameless, ids: source.claims.map_try(|c| called(nameless, c))?.join() }
         kinds = source.states.map_try(|s| kind(base, params.used, s))?
-        deals = source.actions.map_try(|a| deal(base, kinds, a))?.map(|d| { ..d, facts: Unique.of(d.facts.concat(not_zero(d, kinds, params.facts))) })
+        undivided = source.actions.map_try(|a| deal(base, kinds, a))?
+        deals = undivided.map(|d| divided(d, undivided, kinds, params.facts))
         for d in deals {
             polys = d.facts.join_map(polys_of).concat(d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| [r.num, r.den]))
             known = deals.keep_if(|x| x.state == d.state).join_map(|x| x.params)
@@ -958,6 +959,7 @@ deal = |base, kinds, a| {
         given: facts.map(|f| { name: f.name, type: f.type, holder: f.holder }),
         facts: genuine(own).concat(genuine(beside)).concat(approvals.map(|p| Model.Fact.Approved(p))).concat(before).concat(after).concat(given.join_map(|g| g.facts)).concat(facts.join_map(|f| f.facts)),
         window: before.concat(after),
+        needs_claims: Bool.False,
         names: data_in(param_name(""), given.map(|g| (g.name, g.val))).concat(data_in("", facts.map(|f| (f.name, f.val)).concat(chosen.map(|c| (c.name, c.val))))),
         moves: [],
         payments: [],
@@ -1102,16 +1104,44 @@ polys_of = |f| match f {
 
 # What an action divides by is at least one. States are made so that they never break this. What
 # depends on anything else, such as the time or a statement from outside, is checked by the action.
-not_zero : Model.Deal, List(Model.Kind), List(Model.Fact) -> List(Model.Fact)
-not_zero = |d, kinds, known| {
-    absent = |p| Poly.replace(p, Poly.vars(p).keep_if(|v| d.params.contains(v) or v.starts_with("total ")).map(|name| { name, value: Poly.zero }))
-    kept = |p| {
-        least = absent(p)
-        # What starts at zero or less can still be so when little is added.
-        grows = Poly.all_positive(Poly.minus(p, least)) and !Poly.all_positive(Poly.negate(least))
-        grows and kinds.any(|k| Poly.vars(least).all(|v| k.reads.any(|r| r.name == v)))
+divided : Model.Deal, List(Model.Deal), List(Model.Kind), List(Model.Fact) -> Model.Deal
+divided = |d, deals, kinds, known| {
+    # The factors of a divisor when nobody acts, if it isn't zero or less then and acting only makes it larger.
+    at_rest = |p| {
+        least = Poly.replace(p, Poly.vars(p).keep_if(|v| d.params.contains(v) or v.starts_with("total ")).map(|name| { name, value: Poly.zero }))
+        if Poly.all_positive(Poly.minus(p, least)) and !Poly.all_positive(Poly.negate(least)) { Ok(Poly.factors(least)) } else { Err(Unclear) }
     }
-    Rule.divisors(d).drop_if(kept).map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).drop_if(|f| known.contains(f))
+    of_state = |parts| kinds.any(|k| parts.join_map(Poly.vars).all(|v| k.reads.any(|r| r.name == v)))
+    returns = claims_left(d, deals, kinds)
+    needs_claims = |p| returns.any(|x| match at_rest(Poly.substitute(p, x.name, x.value)) {
+        Ok(parts) => parts.contains(Poly.named(x.left)) and of_state(parts.drop_if(|f| f == Poly.named(x.left)))
+        Err(_) => Bool.False
+    })
+    unsure = Rule.divisors(d).drop_if(|p| match at_rest(p) {
+        Ok(parts) => of_state(parts)
+        Err(_) => Bool.False
+    })
+    checks = unsure.drop_if(needs_claims).map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).drop_if(|f| known.contains(f))
+    { ..d, facts: Unique.of(d.facts.concat(checks)), needs_claims: unsure.any(needs_claims) }
+}
+
+# How many claims return through each action, in terms of `left`, those that are out after the transaction. If some
+# amounts are rounded, nobody can tell.
+claims_left : Model.Deal, List(Model.Deal), List(Model.Kind) -> List({ name : Str, value : Poly, left : Str })
+claims_left = |d, deals, kinds| match kinds.find_first(|k| Ok(k.name) == d.state).map_ok(|k| k.claim) {
+    Ok(Ok(claim)) => {
+        moves = deals.keep_if(|x| x.state == d.state).join_map(|x| x.moves.keep_if(|m| m.asset.key == claim).map(|m| {
+            total = Poly.replace(m.amount.num, x.params.map(|n| { name: n, value: Poly.named("total ${n}") }))
+            { round: m.round, returned: if m.into { total } else { Poly.negate(total) } }
+        }))
+        returned = moves.fold(Poly.zero, |sum, m| Poly.plus(sum, m.returned))
+        left = "final ${claim}.supply"
+        gone = Poly.minus(Poly.named("${claim}.supply"), Poly.named(left))
+        if !moves.all(|m| m.round == Exact) { [] } else {
+            Poly.vars(returned).keep_if(|name| Poly.linear_in(returned, name).factor == Poly.of(1)).map(|name| { name, left, value: Poly.minus(gone, Poly.linear_in(returned, name).rest) })
+        }
+    }
+    _ => []
 }
 
 # A claim is only known by the state that it is a claim on.

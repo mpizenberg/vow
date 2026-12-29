@@ -188,6 +188,8 @@ Model :: [].{
         facts : List(Model.Fact),
         # Those among them that say when the action is possible.
         window : List(Model.Fact),
+        # Whether it divides by something that is zero once no claims are left.
+        needs_claims : Bool,
         # The data that only this action names.
         names : List(Model.Read),
         moves : List(Model.Move),

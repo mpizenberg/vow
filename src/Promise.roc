@@ -557,3 +557,16 @@ expect {
         and proved(can_buy("up >= down", "high + (up - down) * time since start"))
             and !proved(can_buy("down >= up", "high + (up - down) * time since start"))
 }
+
+# What divides by the claims that are left needs some to be, even if nobody else can use the state then.
+expect {
+    source = "protocol P(a: Asset)\n\nstate Pool holds a\nclaim lp of Pool\n\nopen(x, n) by anyone\n  anywhere -> new pool : x a\n  pool -> anywhere : n lp\n\ntake(n) by anyone\n  anywhere -> pool : n lp\n  pool -> anywhere : n / (lp.supply - total take.n) a, rounding for pool\n\npromise some: keeps lp.supply >= 1\n"
+    judged = || {
+        syntax = Parser.parse(source)?
+        Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?).map_ok(|all| all.map(|p| p.verdict))
+    }
+    match judged() {
+        Ok([Proved]) => Bool.True
+        _ => Bool.False
+    }
+}

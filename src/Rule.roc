@@ -47,12 +47,17 @@ Rule :: [].{
                 Err(_) => found.append([d])
             }
         })
-        rules = groups.map_try(|g| rule(kind, protocol.deals, g))?
-        # When the last claim returns, the state ends and its remainder leaves with it.
-        Ok(rules.join_map(|r| match closing(kind, r) {
-            Ok(last) => [r, last]
-            Err(_) => [r]
-        }))
+        rules = groups.map_try(|g| {
+            r = rule(kind, protocol.deals, g)?
+            # When the last claim returns, the state ends and its remainder leaves with it.
+            leaving = g.drop_if(|d| d.needs_claims)
+            last = if leaving.is_empty() { Err(CannotClose) } else { closing(kind, rule(kind, protocol.deals, leaving)?) }
+            Ok(match last {
+                Ok(l) => [r, l]
+                Err(_) => [r]
+            })
+        })?
+        Ok(rules.join())
     }
 
     ## Whether a rule ends a state because its last claims return.
@@ -447,11 +452,15 @@ rule = |kind, all, deals| {
     }
     moves = deals.join_map(|d| d.moves)
     flows = forward(moves.keep_if(|m| m.into), Bool.True).concat(forward(moves.drop_if(|m| m.into), Bool.False)).concat(forward(first.payments, Bool.True))
+    some_left = if deals.any(|d| d.needs_claims) {
+        claim = kind.claim.map_ok(|c| "final ${c}.supply") ?? ""
+        [Model.Fact.AtLeastZero(Poly.minus(Poly.named(claim), Poly.of(1)))]
+    } else { [] }
     few = match made {
         Ok(c) if !c.holds.is_empty() => [Model.minority(Rule.issued(c))]
         _ => []
     }
-    var $sum = { unknown: [], facts: first.facts.concat(flows).concat(few), nets: [], made, beside: made_beside(first.payments), ends }
+    var $sum = { unknown: [], facts: first.facts.concat(flows).concat(few).concat(some_left), nets: [], made, beside: made_beside(first.payments), ends }
     for d in deals {
         positive = d.params.map(|p| Model.Fact.AtLeastZero(Poly.minus(Poly.named(p), Poly.of(least))))
         $sum = add_moves({ ..$sum, unknown: d.params.concat($sum.unknown), facts: $sum.facts.concat(positive) }, d.action, d.moves)
@@ -774,7 +783,7 @@ opening = |kind, d| {
 # A condition on time holds throughout an interval when it does at the ends that matter.
 expect {
     now = Poly.named("now")
-    deal = { action: "a", at: { line: 1, col: 1 }, alone: Bool.False, state: Err(Creates), inputs: [], params: [], choices: [], given: [], facts: [], window: [], names: [], moves: [], payments: [], next: Stay, creates: [], side: Err(NoSide), reads: [] }
+    deal = { action: "a", at: { line: 1, col: 1 }, alone: Bool.False, state: Err(Creates), inputs: [], params: [], choices: [], given: [], facts: [], window: [], needs_claims: Bool.False, names: [], moves: [], payments: [], next: Stay, creates: [], side: Err(NoSide), reads: [] }
     ends = |p| Rule.throughout(deal, [Model.Fact.AtLeastZero(p)]).map_ok(|fs| fs.join_map(numbers_of).keep_if(|v| v.starts_with("now"))) ?? []
     unclear = Poly.minus(Poly.named("a"), Poly.named("b"))
     ends(now) == ["now.from"]
