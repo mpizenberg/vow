@@ -59,8 +59,10 @@ line 7: fee 216_055, 1_096 bytes, cpu 9_667_529, mem 34_182
 total fee 843_618
 ```
 
-The last transaction returns all shares. The pool ends there, and the ada that its UTxO needed goes back
-too. You didn't have to write that.
+The last transaction returns all shares, and the pool ends there. You didn't have to write that. Alice also
+put in the ada that the pool's UTxO needed. Nobody could touch it until now, and the script doesn't check where
+it goes: whoever builds the last transaction decides. If the pool is in ada, it counts in `pool.asset`, and Alice
+got shares for it.
 
 ## The check is the promise
 
@@ -189,14 +191,19 @@ The facts about the supply are now clear. `-1 + final Share.supply >= 0` says th
 of them return, the pool ends, and another rule applies, `last deposit + redeem`, which `head` cut off here.
 
 The first fact is about safety. `4611686018427387903 - Share.supply >= 0` means that the pool holds more
-than half of its shares. At most half can ever leave, so nobody else can hold as many, and nobody can fake a
-pool.
+than half of its shares. At most half can be out at once, so nobody else can hold as many, and nobody can fake
+a pool.
 
 > **Decision: shares are never minted after the start.** This saves one script execution and about 70 bytes
 > in every action, and no other token is needed. It has costs that you should know. An explorer shows a
 > supply of 2^63 - 1, whatever is really in circulation. And the token name comes from the reference of an input
 > spent to create the pool, so it can't be called `vGOLD`. For a token that people see in their wallets, that
 > is a real loss.
+>
+> There is also a limit: at most 2^62 - 1 shares can be out at once, about 4.6 × 10^18. Here a share never costs
+> less than one unit of Gold, so only a pool with more units than that could reach it. All the ada there can ever
+> be is 100 times less, in lovelace. A pool that can lose money comes closer, because its shares get cheaper and
+> a deposit buys more of them. At the limit, deposits are refused until someone withdraws. It never blocks a withdrawal.
 
 > **Inside the compiler.** An earlier version let all shares go out. An adversary opened a pool of a
 > worthless asset, took all its shares, and put them back at the vault's address next to a datum of their
