@@ -102,7 +102,7 @@ more because its transaction is larger. It saves two separate transaction fees.
 > redeemer states the totals. The script doesn't trust them: it checks that they are not negative, and that
 > they agree with what moved.
 
-## When actions can't be combined
+## When a mix is a theft
 
 People also want to add and remove liquidity. Someone who has a hundredth of the claims should get a
 hundredth of both assets:
@@ -143,8 +143,9 @@ promise solvent: never lowers pool.a * pool.b / (lp.supply * lp.supply)
 promise exit: anyone can remove(n)
 ```
 
-`alone` means that nobody else uses the state in this transaction. Is it needed? Take it away from `remove`
-and ask:
+`alone` is new. It means that nobody else uses the pool in the same transaction, so liquidity never moves next
+to a trade. That is a real restriction in a chapter about doing things together, so is it needed? Take it away
+from `remove` and ask:
 
 ```console
 $ vow check exchange.vow
@@ -163,10 +164,41 @@ $ vow check wrong.vow | grep solvent
 solvent: NOT PROVED for sell_a + sell_b + remove, for example with sell_a.n = 0, sell_b.n = 1, `sell_a` moving 0, `sell_b` moving 15, lp.supply going from 1828782020630234 to 472189487316297, pool.b going from 1 to 2, pool.a going from 30 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
-Each action is harmless by itself, and the mix is a theft. `remove` pays out at the reserves *before* the
-transaction, while a large trade changes them. This is what makes composition hard: testing every action
-tells you nothing about pairs. So a promise in Vow is proved for every mix that the script accepts, never
+Here is how someone would use it. Alice and Mallory each own half of a pool with 100 Gold and 400 Usd. Mallory
+wants more than her half.
+
+1. In one transaction, she sells 99 Gold and removes her half. The trade gives her 198 Usd. `remove` still pays
+   half of what the pool held *before* the transaction, 50 Gold and 200 Usd, as if the trade had not just taken
+   198 Usd out. The pool is left with 149 Gold and 2 Usd.
+2. Gold is now almost free. She sells 100 Usd to the pool and gets 146 Gold.
+
+She ends with 97 Gold and 298 Usd more than when she started, for a half that was worth 50 Gold and 200 Usd. The
+difference is Alice's, who is left with 3 Gold and 102 Usd.
+
+Each action is harmless by itself, and the mix is a theft. This is what makes composition hard: testing every
+action tells you nothing about pairs. So a promise in Vow is proved for every mix that the script accepts, never
 for one action.
+
+There are two ways out:
+
+- **Keep them apart**, with `alone`. This is what `exchange.vow` does. The cost is a wait: whoever moves liquidity
+  needs a transaction without trades.
+- **Make the price know about the liquidity.** Resize the pool first, then price the trades on what stays:
+
+  ```vow
+  let size = (lp.supply + total add.n - total remove.n) / lp.supply
+  let price = (pool.b * size + total sell_b.n) / (pool.a * size + total sell_a.n)
+  ```
+
+  When Mallory removes half, `size` is 1/2, and her 99 Gold only get 132 Usd. The theft is gone, and everyone
+  could act together.
+
+The second is the better exchange, but Vow isn't ready for it. The minus sign hides from the compiler that the
+price never divides by zero, so it adds a check to each kind of trade, and then no longer lets `sell_a` and
+`sell_b` share a transaction. That would lose the single price for everyone, so this chapter keeps them apart.
+
+`add` is `alone` for a weaker reason. Next to a trade it takes nothing from the others, but Vow doesn't find the
+proof, and it only promises what it can prove.
 
 You don't have to mark everything `alone`. The compiler knows which actions add up:
 
