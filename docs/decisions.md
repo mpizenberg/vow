@@ -645,6 +645,10 @@ read from what it really holds, and must differ from its other assets. A promise
 can change. That needs no form of its own, such as `only reprice changes sale.price`: whoever writes
 `sale.price.amount` means an amount of the same thing.
 
+Mixing trades with liquidity showed a seventh. A divisor was taken to be at least one if it only grows with what people do,
+even from zero or less. With a price of `total sell_b.n / total sell_a.n`, someone who sold nothing could empty
+the pool, since nothing bounds a quotient by zero. Such a divisor is now checked by its action.
+
 Journeys used to have everyone sign whose approval was missing. They could not notice a wrong `by`, and in three of ours
 someone acted without an approval that was needed. Now only those who act sign.
 

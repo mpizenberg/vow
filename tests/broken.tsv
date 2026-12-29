@@ -119,3 +119,4 @@ dutch	seller: Party	anywhere: Party	`anywhere` already means something else here
 option	claim call of Written	claim call of Written as "CALL"	Another state can become a `Written` any number of times, so `call` can't have one name.
 vault	as share_name	as share.name	The name of `share` should be a text
 vault	promise fair	let share = 3\npromise fair	`share` is declared twice.
+vault	s * pool.asset / share.supply asset	s * pool.asset / (total redeem.s - share.supply) asset	`redeem` is never possible

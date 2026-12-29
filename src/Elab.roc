@@ -1107,7 +1107,8 @@ not_zero = |d, kinds, known| {
     absent = |p| Poly.replace(p, Poly.vars(p).keep_if(|v| d.params.contains(v) or v.starts_with("total ")).map(|name| { name, value: Poly.zero }))
     kept = |p| {
         least = absent(p)
-        grows = Poly.all_positive(Poly.minus(p, least))
+        # What starts at zero or less can still be so when little is added.
+        grows = Poly.all_positive(Poly.minus(p, least)) and !Poly.all_positive(Poly.negate(least))
         grows and kinds.any(|k| Poly.vars(least).all(|v| k.reads.any(|r| r.name == v)))
     }
     Rule.divisors(d).drop_if(kept).map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).drop_if(|f| known.contains(f))
