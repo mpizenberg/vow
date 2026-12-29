@@ -503,6 +503,13 @@ at the start and at the end, and only those that helped in between. A switch say
 takes and has each way once. When every case had its own copy, groups within groups took 87 seconds. Proving doesn't
 wait for it, and neither does a counterexample: any script that checks the same can show that it is accepted.
 
+Its results are kept in the cache folder of the system, one file for each script, named after a hash of the
+formula and of the code of the search. The formula has no names, comments or promises, so most edits need no new
+search. In 59 commits of this repository, three quarters of the search would have been in the cache, and a quarter
+if the name were a hash of the compiler and the source. A file is not trusted: the comparison with the formula refuses
+a wrong script, and a new search replaces it. An old file can't give a dearer script either, because the search has
+another hash as soon as its code changes. `verify` starts without a cache.
+
 *Rejected: a random search that can undo its choices.* With thousands of tries for each script, and up to 15 minutes for each
 protocol, it lowered what the scripts cost by 1.2%, which is 0.1% of the fees. Ten times more tries hardly found more.
 Other forms for conditions gave almost nothing. Half of the gain came from cheap values that cost less to compute again than

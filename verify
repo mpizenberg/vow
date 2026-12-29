@@ -32,13 +32,9 @@ job() {
     play)
         "$out/vow" play "$@" > "$dir/play" 2>&1 || problem "$name: $(cat "$dir/play")"
         grep -q 'UNEXPECTED\|NEVER USED' "$dir/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$dir/play")"
-        ;;
-    runs)
         "$out/vow" runs "$@" > "$dir/runs" || problem "$name: the attacks can't be run"
         cut -f 1 "$dir/runs" > "$dir/verdicts"
         cut -f 2 "$dir/runs" | $measure | sed 's/^fail.*/fail/' | cmp -s - "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
-        ;;
-    versus)
         "$out/vow" versus "$@" bench/plutus.json > "$dir/versus" 2>&1 || problem "$name: $(cat "$dir/versus")"
         grep -q 'WRONG\|MORE\| [1-9][0-9]* disagreements$' "$dir/versus" && problem "$name: $(cat "$dir/versus")"
         tried=$(sed -n 's/.*: \([0-9]*\) attacks.*/\1/p' "$dir/versus" | awk '{ n += $1 } END { print n }')
@@ -113,16 +109,20 @@ done | tee -a "$out/problems"
 } | tee -a "$out/problems"
 
 echo "Trying random inputs, playing, attacking, breaking protocols and following the tutorial"
+# Scripts are remembered from one command to the next, but not from an earlier run.
+export XDG_CACHE_HOME="$out/cache"
 names=$(basename -s .vow protocols/*.vow)
 {
     echo "tutorial all"
     "$out/fuzz" --list-targets | sed 's/^/fuzz /'
-    printf 'runs %s\n' $names
-    printf 'versus %s\n' $names
     printf 'play %s\n' $names
     awk '{ print "broken", NR }' tests/broken.tsv
 } | jobs
-cat "$out"/versus-*/row > "$out/table"
+[ -d "$out/cache/vow" ] || problem "the compiler remembers no script" | tee -a "$out/problems"
+for file in "$out"/cache/vow/*; do echo damaged > "$file"; done
+"$out/vow" play protocols/vault.vow protocols/vault.journey | cmp -s - "$out/play-vault/play" \
+    || problem "a damaged cache changes what the compiler gives" | tee -a "$out/problems"
+cat "$out"/play-*/row > "$out/table"
 
 echo
 awk '

@@ -5,11 +5,11 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import Attack
+import Cache
 import Cek
 import Const
 import Data
 import Elab
-import Gen
 import Hex
 import Int
 import Ledger
@@ -51,7 +51,7 @@ main! = |args| {
         ["build", file, story] => {
             source = read!(file)?
             journey_text = read!(story)?
-            build(source, journey_text).map_err(|e| (file.display(), e))
+            build!(source, journey_text).map_err(|e| (file.display(), e))
         }
         # What the scripts let an attacker change, to be reviewed by a person.
         ["accepted", file, story] => played!(file, story, [], |ours, _| {
@@ -110,12 +110,12 @@ played! = |file, story, blueprints, show| {
     journey_text = read!(story)?
     in_source = |r| r.map_err(|e| (file.display(), e))
     in_story = |r| r.map_err(|e| (story.display(), e))
-    go = || {
+    go! = || {
         syntax = in_source(Parser.parse(source))?
         protocol = in_source(Elab.protocol(syntax))?
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
-        compiled = in_source(Lower.scripts(in_source(Tighten.checked(protocol))?, params, Gen.script))?
+        compiled = in_source(Cache.scripts!(in_source(Tighten.checked(protocol))?, params))?
         version = |scripts| Ok({ scripts, done: in_story(Play.play(syntax, protocol, params, scripts, journey))? })
         ours = version(compiled)?
         var $others = []
@@ -124,7 +124,7 @@ played! = |file, story, blueprints, show| {
         }
         Ok(show(ours, $others))
     }
-    Ok(go())
+    Ok(go!())
 }
 
 check : Str -> Try(Str, Syntax.Error)
@@ -192,12 +192,12 @@ breaking = |syntax, checked, rule, numbers| match Play.example(syntax, checked, 
     _ => Err(NoExample)
 }
 
-build : Str, Str -> Try(Str, Syntax.Error)
-build = |source, journey_text| {
+build! : Str, Str => Try(Str, Syntax.Error)
+build! = |source, journey_text| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
     params = Play.params(syntax, Parser.journey(journey_text)?)?
-    manifest(syntax, checked, Lower.scripts(checked, params, Gen.script)?)
+    manifest(syntax, checked, Cache.scripts!(checked, params)?)
 }
 
 rules : Str -> Try(Str, Syntax.Error)

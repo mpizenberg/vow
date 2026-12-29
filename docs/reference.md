@@ -266,3 +266,7 @@ which nobody else can do for them.
 | `vow counterexample F P` | gives a transaction that breaks promise `P`, with scripts that check the same as those of `vow build` but cost more |
 | `vow build F J` | gives the scripts, what their redeemers hold, the tests, and the status of every promise |
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |
+
+The first time that a script is compiled, the compiler looks for the cheapest one, which can take 10 seconds. It
+keeps the result in `vow` in the cache folder of the system (`$XDG_CACHE_HOME`, `~/Library/Caches` on macOS, or
+`~/.cache`). You can delete this folder at any time.

@@ -160,7 +160,9 @@ than everything else.
 
 > **Decision: search instead of rules.** Clever rewriting (equality saturation) finds cheaper formulas, but
 > our losses to hand-written Aiken came from repeated code, not from poor arithmetic. The price is time: the
-> largest contract compiles in about 10 seconds. `vow check` doesn't do this step, so proving stays fast.
+> largest contract compiles in about 10 seconds. `vow check` doesn't do this step, so proving stays fast. And
+> the compiler remembers the script of each formula, so you wait again only after you change what a script
+> checks. A new name, comment, promise or journey amount costs nothing.
 
 ## 7. Checking the compiler
 

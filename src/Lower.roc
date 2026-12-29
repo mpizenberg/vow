@@ -40,10 +40,27 @@ Lower :: [].{
 
     Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case), test : Try(List(U8), [NoTest]) }
 
-    ## Compiles every kind of state. Those that belong to another one share its script. Parameters
-    ## are given as the slots they would take in a datum.
+    # What to compile, and what makes scripts of the results, in the same order.
+    Next : [Finished, Compile(List(Expr.Formula), (List(List(U8)) -> Try(List(Lower.Script), Syntax.Error)))]
+
+    ## Compiles every kind of state.
     scripts : Tighten.Checked, List(Data), (Expr.Formula -> Uplc) -> Try(List(Lower.Script), Syntax.Error)
-    scripts = |unknown, params, compile| {
+    scripts = |checked, params, compile| {
+        var $done = []
+        while Bool.True {
+            match Lower.next(checked, params, $done)? {
+                Finished => return Ok($done)
+                Compile(formulas, finish) => {
+                    $done = $done.concat(finish(formulas.map(|f| Uplc.to_script(compile(f))))?)
+                }
+            }
+        }
+    }
+
+    ## The next script to compile. It can contain the hashes of those that are done. States that belong
+    ## to another one share its script. Parameters are given as the slots they would take in a datum.
+    next : Tighten.Checked, List(Data), List(Lower.Script) -> Try(Lower.Next, Syntax.Error)
+    next = |unknown, params, done| {
         checked = with_numbers(unknown, params)
         protocol = checked.protocol
         for k in protocol.kinds.keep_if(|x| x.seed.is_ok()) {
@@ -56,23 +73,16 @@ Lower :: [].{
                 return Err({ at: { line: 1, col: 1 }, message: "The name of `${k.claim ?? ""}` should have 1 to 31 bytes." })
             }
         }
-        var $done = []
-        var $left = protocol.kinds.keep_if(|k| k.script == k.name).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.script == k.name and x.name != k.name)))
-        while !$left.is_empty() {
-            match $left.find_first_index(|group| needs(protocol, group).all(|n| $done.any(|s| s.kind.name == n))) {
-                Ok(i) => {
-                    built = script(checked, params, compile, $done, $left.get(i) ?? [])?
-                    $done = $done.concat(built)
-                    $left = $left.drop_at(i)
-                }
-                Err(_) => {
-                    names = $left.join_map(|group| group.map(|k| k.name))
-                    at = protocol.deals.find_first(|d| names.contains(d.state ?? "")).map_ok(|d| d.at) ?? { line: 1, col: 1 }
-                    return Err({ at, message: "${names->Str.join_with(" and ")} create each other, but a script can't contain the hash of one that contains its own." })
-                }
+        left = protocol.kinds.keep_if(|k| k.script == k.name and !done.any(|s| s.kind.name == k.name)).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.script == k.name and x.name != k.name)))
+        match left.find_first(|group| needs(protocol, group).all(|n| done.any(|s| s.kind.name == n))) {
+            Ok(group) => script(checked, params, done, group)
+            Err(_) if left.is_empty() => Ok(Finished)
+            Err(_) => {
+                names = left.join_map(|group| group.map(|k| k.name))
+                at = protocol.deals.find_first(|d| names.contains(d.state ?? "")).map_ok(|d| d.at) ?? { line: 1, col: 1 }
+                Err({ at, message: "${names->Str.join_with(" and ")} create each other, but a script can't contain the hash of one that contains its own." })
             }
         }
-        Ok($done)
     }
 
     ## The redeemer that takes case `index` of `cases` with the given hints.
@@ -257,8 +267,8 @@ needs = |protocol, group| {
 }
 
 # A script for a kind of state and those that belong to it.
-script : Tighten.Checked, List(Data), (Expr.Formula -> Uplc), List(Lower.Script), List(Model.Kind) -> Try(List(Lower.Script), Syntax.Error)
-script = |checked, params, compile, done, group| {
+script : Tighten.Checked, List(Data), List(Lower.Script), List(Model.Kind) -> Try(Lower.Next, Syntax.Error)
+script = |checked, params, done, group| {
     whole = group.first() ? |_| { at: { line: 1, col: 1 }, message: "no state" }
     rules = group.join_map(|k| checked.spends.keep_if(|r| r.kind == k.name).map(|r| (k, r)))
     mints = if whole.claim.is_ok() { checked.creates.keep_if(|r| r.kind == whole.name) } else { [] }
@@ -284,19 +294,31 @@ script = |checked, params, compile, done, group| {
     } else {
         spend
     })
-    code = Uplc.to_script(compile(formula))
-    if !Validate.same(formula, code) {
-        return Err({ at: { line: 1, col: 1 }, message: "The script for `${whole.name}` doesn't do what the source says. This is a bug in the compiler." })
-    }
     cases = |parts| parts.map(|p| { rule: p.rule, hints: p.hints })
-    group.map_try(|kind| Ok({ kind, code, hash: Uplc.script_hash(code), spends: cases(spend_parts), mints: if kind.name == whole.name { cases(mint_parts) } else { [] }, test: test(checked.protocol, params, compile, kind)? }))
+    tests = group.join_map(|kind| test(checked.protocol, params, kind).map_ok(|f| [{ kind: kind.name, formula: f }]) ?? [])
+    formulas = [formula].concat(tests.map(|t| t.formula))
+    Ok(Compile(formulas, |codes| {
+        if codes.len() != formulas.len() or !List.map2(formulas, codes, Validate.same).all(|same| same) {
+            return Err({ at: { line: 1, col: 1 }, message: "The script for `${whole.name}` doesn't do what the source says. This is a bug in the compiler." })
+        }
+        code = codes.first() ?? []
+        tested = List.map2(tests, codes.drop_first(1), |t, c| (t.kind, c))
+        Ok(group.map(|kind| {
+            kind,
+            code,
+            hash: Uplc.script_hash(code),
+            spends: cases(spend_parts),
+            mints: if kind.name == whole.name { cases(mint_parts) } else { [] },
+            test: tested.find_first(|(name, _)| name == kind.name).map_ok(|(_, c)| c).map_err(|_| NoTest),
+        }))
+    }))
 }
 
 # A program that a wallet runs on the output of a state that no script made. It accepts when proofs
 # hold for it.
-test : Model.Protocol, List(Data), (Expr.Formula -> Uplc), Model.Kind -> Try(Try(List(U8), [NoTest]), Syntax.Error)
-test = |protocol, params, compile, kind| match Tighten.test(protocol, kind) {
-    Err(NoTest) => Ok(Err(NoTest))
+test : Model.Protocol, List(Data), Model.Kind -> Try(Expr.Formula, [NoTest])
+test = |protocol, params, kind| match Tighten.test(protocol, kind) {
+    Err(NoTest) => Err(NoTest)
     Ok(facts) => {
         rule = { ..bare_rule(kind.name), reads: kind.reads.concat(protocol.param_reads) }
         q = quantities(kind, rule)
@@ -315,11 +337,7 @@ test = |protocol, params, compile, kind| match Tighten.test(protocol, kind) {
             Real(e, Address) => real_address(e)
             _ => fact(q, f, 0, [])
         })))
-        settled = Expr.settled(Expr.map(formula, expand(params, [], [kind], kind, rule, Alone)))
-        code = Uplc.to_script(compile(settled))
-        if Validate.same(settled, code) { Ok(Ok(code)) } else {
-            Err({ at: { line: 1, col: 1 }, message: "The test of `${kind.name}` doesn't do what the source says. This is a bug in the compiler." })
-        }
+        Ok(Expr.settled(Expr.map(formula, expand(params, [], [kind], kind, rule, Alone))))
     }
 }
 
