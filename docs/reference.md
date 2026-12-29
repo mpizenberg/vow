@@ -42,7 +42,8 @@ Everything in a transaction happens at once, so there is no order and no "then".
 Any number of people can act on the same state in one transaction. What they do adds up, and the
 script checks the sum, so a division is rounded once for all of them. This is for actions that ask for the
 same approvals, times, conditions and facts. An action that sets fields, pays someone, or creates or ends a
-state can't be added up, so it is used once and with no other. `vow rules` shows which actions go together.
+state can't be added up, so it is used once and with no other. `vow rules` shows which actions go together. An action
+that uses the `total` of one that it can't meet is refused, because this total would always be zero.
 
 ## State
 

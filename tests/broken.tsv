@@ -121,3 +121,5 @@ vault	as share_name	as share.name	The name of `share` should be a text
 vault	promise fair	let share = 3\npromise fair	`share` is declared twice.
 vault	s * pool.asset / share.supply asset	s * pool.asset / (total redeem.s - share.supply) asset	`redeem` is never possible
 exchange	remove(n) by anyone, alone	remove(n) by anyone	exit: proved
+exchange	(pool.b + total sell_b.n) / (pool.a + total sell_a.n)	total sell_b.n / total sell_a.n	`sell_a` uses `total sell_b.n`, which is always zero, because `sell_a` and `sell_b` can't share a transaction
+exchange	sell_b(n) by anyone	sell_b(n) by anyone, before 100	can't share a transaction: only `sell_b` needs 100 - now >= 0.

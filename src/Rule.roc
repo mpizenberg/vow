@@ -186,6 +186,30 @@ Rule :: [].{
     among : List(Model.Deal), List(Model.Deal), Poly -> Poly
     among = |all, some, p| Poly.replace(p, all.join_map(|d| d.params.map(|x| { name: "total ${x}", value: if some.any(|s| s.action == d.action) { Poly.named(x) } else { Poly.zero } })))
 
+    ## An action that counts what others do has to share its transaction with them, or the total is always zero.
+    ## With `alone`, the source says so itself.
+    totals_met : Model.Protocol, Model.Deal -> Try({}, Syntax.Error)
+    totals_met = |protocol, d| {
+        amounts = d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| [r.num, r.den])
+        fields = match d.next {
+            Become(c) => numbers(c).map(|x| x.value)
+            _ => []
+        }
+        used = d.facts.join_map(numbers_of).concat(amounts.concat(fields).join_map(Poly.vars))
+        apart = |x| x.state == d.state and x.action != d.action and !x.alone and !Rule.together(d, x)
+        match protocol.deals.keep_if(|x| !d.alone and apart(x)).join_map(|x| x.params.map(|n| (x, "total ${n}"))).find_first(|(_, n)| used.contains(n)) {
+            Err(_) => Ok({})
+            Ok((x, total)) => {
+                only = |a, b| a.facts.drop_if(|f| b.facts.contains(f)).map(|f| "only `${a.action}` needs ${Model.Fact.to_str(f, protocol.names)}")
+                why = match [d, x].find_first(|a| !adds_up(a)) {
+                    Ok(a) => "`${a.action}` is used once and with no other action"
+                    Err(_) => only(d, x).concat(only(x, d)).first() ?? "they read different things"
+                }
+                Err({ at: d.at, message: "`${d.action}` uses `${total}`, which is always zero, because `${d.action}` and `${x.action}` can't share a transaction: ${why}." })
+            }
+        }
+    }
+
     ## Names the net change of an asset in a state.
     net : Str -> Str
     net = |key| "net:${key}"
