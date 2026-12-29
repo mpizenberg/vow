@@ -21,7 +21,7 @@ Proof := [
     ## Whether `proof` shows that `goal` is at least zero when all hypotheses are.
     check : List(Poly), Poly, Proof -> Bool
     check = |hypotheses, goal, proof| match proof {
-        Evident => Poly.all_positive(shifted(ones(hypotheses), goal))
+        Evident => is_evident(ones(hypotheses), goal)
         Absurd(p) => Proof.check(hypotheses.append(opposite(goal)), Poly.of(-1), p)
         Replace(r) => match (hypotheses.get(r.hypothesis), hypotheses.get(r.opposite)) {
             (Ok(h), Ok(o)) if Poly.is_zero(Poly.plus(h, o)) => match value_of(h, r.name) {
@@ -130,14 +130,24 @@ shifted : List(Str), Poly -> Poly
 shifted = |large, p| Poly.vars(p).keep_if(|v| large.contains(v)).fold(p, |acc, v| Poly.substitute(acc, v, Poly.plus(Poly.named(v), Poly.of(1))))
 
 is_positive : List(Str), Poly -> Bool
-is_positive = |large, p| {
+is_positive = |large, p| if Poly.all_positive(p) {
+    p.terms.any(|t| t.vars.all(|v| large.contains(v)))
+} else {
     q = shifted(large, p)
     Poly.all_positive(q) and q.terms.any(|t| t.vars.is_empty())
 }
 
+# Whether `Evident` proves it. Only a larger term with a positive factor makes up for a negative one, and looking for it
+# is much quicker than multiplying everything out.
+is_evident : List(Str), Poly -> Bool
+is_evident = |large, p| {
+    outweighed = |n| p.terms.any(|t| !t.factor.is_negative() and within(n.vars, t.vars) and t.vars.all(|v| large.contains(v) or n.vars.contains(v)))
+    negative(p).is_empty() or (negative(p).all(outweighed) and Poly.all_positive(shifted(large, p)))
+}
+
 search : List(Poly), List(Str), Poly, U64 -> Try(Proof, [NotFound])
 search = |hypotheses, large, goal, depth| {
-    if Poly.all_positive(shifted(large, goal)) {
+    if is_evident(large, goal) {
         return Ok(Proof.Evident)
     }
     if depth == 0 or hopeless(goal) {
