@@ -52,24 +52,18 @@ $ vow check fair.vow
 solvent: proved
 ```
 
-## Find the price yourself
+## One price for everyone
 
-Let the reserves start at `a` and `b`. Traders bring `x = total sell_a.n` units of A and
-`y = total sell_b.n` units of B. The totals belong to this pool in this transaction. At a single
-price `p` in B per A, the A sellers take `x × p` B and the B sellers take `y / p` A.
+The price is all the B on the table divided by all the A: what the pool holds, plus what people bring. Say that
+the pool holds 100 Gold and 400 Usd, and Bob sells 100 Gold.
 
-Try `a = 100`, `b = 400`, `x = 20`, `y = 80`. The two sides can trade directly at 4. Both
-reserves stay put. Now let the B sellers stay home. The price falls to 400/120 and the A sellers
-can take at most 66 whole B. The pool ends with 120 × 334 = 40,080, a little above 40,000.
+- **Bob is alone.** The price is 400 / 200 = 2, and he gets 200 Usd. At the old price of 4 he would have taken all
+  400. A large trade lowers its own price, and this is what protects the pool.
+- **Carol sells 100 Usd in the same transaction.** The price is 500 / 200 = 2.5. Bob gets 250 Usd and Carol gets
+  40 Gold. Alone, she would have got only 20.
 
-Why does this work for *any* mix? Ignore rounding for one line. The price we chose satisfies
-`p × (a + x) = b + y`, so
-
-    final A = a + x - y / p = b / p
-    final B = b + y - x × p = a × p
-
-Multiply them. The price cancels, leaving `a × b`. Rounding in favor of the pool can only increase
-the reserves above those ideal amounts.
+Both do better together, because they trade with each other first. The pool only provides the difference: it gains
+60 Gold and gives 150 Usd.
 
 **Who checks each trader's cut?** The pool script checks totals. A builder could give Bob's share
 of the proceeds to Carol without changing either reserve. Bob's wallet must check his inputs,
