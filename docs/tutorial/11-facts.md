@@ -226,7 +226,7 @@ holding still has its ada. `close` gets it back. Chapter 12 checks what happens 
 exit.
 
 > **Decision: no registry.** CIP-113 keeps a sorted list on chain, from each policy to its rules. Vow needs
-> none, and nobody has to maintain one. In exchange, all tokens of a Vow protocol have the same policy,
+> none, and nobody has to maintain one. In exchange, all tokens of this protocol have the same policy,
 > their names are hashes, and wallets that look in the CIP-113 registry won't find them. This is the
 > clearest case in the language where being elegant means being incompatible.
 

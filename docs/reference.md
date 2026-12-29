@@ -7,7 +7,7 @@ scripts. This page is the whole language: six concepts and the few words that re
 protocol Vault(asset: Asset)
 
 state Pool holds asset
-claim Share of Pool
+claim Share of Pool as "vGOLD"
 
 open(n) by anyone
   anywhere -> new pool : n asset
@@ -65,7 +65,7 @@ belongs to its state and stays out of `holds`.
 
 ## Claim
 
-`claim Share of Pool`
+`claim Share of Pool as "vGOLD"`
 
 A token that the state issues and takes back, in any quantity. The policy mints 2^63 − 1 units once.
 Issuing a claim moves a unit out of the state and returning it moves one back. `Share.supply` counts
@@ -73,6 +73,12 @@ units outside the state. Whoever returns a claim
 owned it, so `by anyone` is often enough. At most 2^62 − 1 can be out, so that nobody ever has enough to
 fake a state. When the last claims return and nothing that the state
 `holds` is left, the state ends, and the ada deposited for it goes with them.
+
+`as` gives the token a name of 1 to 31 bytes: a text, or a parameter of type `Bytes`. Then the script creates only one
+state, ever. The output that has to be spent for it is written in the script, so only its owner can, and once the
+state ends, there is no other. Journeys give this output to whoever creates the state first. Without `as`, a
+script can create any number of states, each with a hash for the name of its claim, which nothing else has. A state
+that another one `becomes` can't have a name.
 
 A state without a claim proves nothing about who made it: anyone can lock assets in it, as with an
 order or an escrow, and no script runs when they do. So the compiler also makes a **test**, which a wallet
@@ -213,7 +219,7 @@ of an asset), `Price` (a ratio paid in an asset), `Party`, `Owner`, `Key`, `Stea
 A `Stealth` is two points of BLS12-381, `g` and `u = g^x`, where `x` is the secret. Whoever pays someone
 picks a random `d` and stores `(g^d, u^d)`, which only they can spend and nobody else can link to them.
 
-`asset.policy`, `asset.name`, `owner.hash` and `key.hash` are `Bytes`. These can be compared with `==`, and with
+`asset.policy`, `asset.name`, `owner.hash`, `key.hash` and a text such as `"vGOLD"` are `Bytes`. These can be compared with `==`, and with
 `<` in the order of the ledger, a prefix before what it starts. Assets can be compared with `==`.
 
 `ada` is an asset. `n * price` is a `Money`. Numbers have no size limit, but nothing below zero can be

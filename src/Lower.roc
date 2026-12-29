@@ -19,7 +19,7 @@ Lower :: [].{
     # A way through a script, with what its redeemer must supply, by name:
     # `own` is the position of the state's input, `side` of the one that ends beside it, `next` of the
     # output that continues the state, `sign:k` of an approval, `pay:k` of a payment's output, `ref:q`
-    # of what publishes the fact `q`, `seed` of the input that names a new state, `new` of its output.
+    # of what publishes the fact `q`, `seed` of the input that makes a new state unique, `new` of its output.
     # Names that start with `arg:` are parts of typed parameters. A state that ends beside its whole
     # finds it at `whole`, and its redeemer at `turn`.
     Case : { rule : Rule.Rule, hints : List(Str) }
@@ -47,6 +47,16 @@ Lower :: [].{
     scripts = |unknown, params| {
         checked = with_numbers(unknown, params)
         protocol = checked.protocol
+        for k in protocol.kinds.keep_if(|x| x.seed.is_ok()) {
+            # A seal has one more byte, and the ledger allows 32.
+            length = match Expr.compute(k.id, |name| Ok(Const.CData(parameter(params, name)))) {
+                Ok(CBytes(b)) => b.len()
+                _ => 0
+            }
+            if length == 0 or length > 31 {
+                return Err({ at: { line: 1, col: 1 }, message: "The name of `${k.claim ?? ""}` should have 1 to 31 bytes." })
+            }
+        }
         var $done = []
         var $left = protocol.kinds.keep_if(|k| k.script == k.name).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.script == k.name and x.name != k.name)))
         while !$left.is_empty() {
@@ -267,7 +277,7 @@ script = |checked, params, done, group| {
     guided = if joint.is_empty() { [] } else { [part(following(single.len()), guided_rule(whole.name))] }
     spend_parts = lowered(single).concat(guided).concat(lowered(joint))
     creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(params, done, group, whole, r, New)), r))
-    mint_parts = creating_parts.concat(if whole.seal.is_ok() and !mints.is_empty() { [part(sealing, sealing_rule(whole.name))] } else { [] })
+    mint_parts = creating_parts.concat(if whole.seal.is_ok() and !mints.is_empty() { [part(Expr.map(sealing(whole), expand(params, done, group, whole, sealing_rule(whole.name), New)), sealing_rule(whole.name))] } else { [] })
     spend = choose(spend_parts, Expr.Item(Expr.fields(Expr.Context), 1))
     formula = Expr.settled(if whole.claim.is_ok() {
         # A purpose is numbered 0 for minting and 1 for spending.
@@ -769,7 +779,7 @@ spending = |kind, rule| {
         out = pay_output(rule, rule.payments.len())
         # Claims and seals end with the state.
         without = |v, policy, name| Expr.Call(Prim.insert_coin, [policy, name, Expr.int(0), v])
-        unclaimed = if kind.claim.is_ok() { without(final_value, Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id")) } else { final_value }
+        unclaimed = if kind.claim.is_ok() { without(final_value, Expr.Free("hash:${kind.name}"), kind.id) } else { final_value }
         left = kind.seal.map_ok(|s| without(unclaimed, s.policy, s.name)) ?? unclaimed
         Expr.Formula.All([
             Expr.same_data(Expr.field(out, 0), address),
@@ -777,7 +787,7 @@ spending = |kind, rule| {
             Expr.Formula.Check(Expr.Call(Prim.value_contains, [Expr.as_value(Expr.field(out, 1)), left])),
         ])
     }
-    claims_in = |value| Expr.Call(Prim.lookup_coin, [Expr.Free("hash:${kind.name}"), Expr.Free("${own}.id"), value])
+    claims_in = |value| Expr.Call(Prim.lookup_coin, [Expr.Free("hash:${kind.name}"), kind.id, value])
     minted_claims = claims_in(Expr.as_value(tx(4)))
     # Claims that were never issued would let their owner forge a state, so they end with it.
     forgotten = match kind.claim {
@@ -884,10 +894,15 @@ creating = |kind, rule| {
         Ok(seal) => [Expr.same_int(lookup(seal, Expr.Free("${own}.value")), Expr.int(Model.whole_supply))]
         Err(_) => []
     }
+    name = Expr.Fst(Expr.Free("item"))
+    (id, unique) = match kind.seed {
+        Ok(only) => (kind.id, Expr.same_data(seed, only))
+        Err(_) => (identity(seed), Expr.same_data(Expr.Item(slots, 0), name))
+    }
     genuine = [
-        Expr.same_bytes(Expr.as_bytes(Expr.Fst(Expr.Free("item"))), identity(seed)),
+        Expr.same_bytes(Expr.as_bytes(name), id),
         Expr.same_int(Expr.as_int(Expr.Snd(Expr.Free("item"))), Expr.int(Model.whole_supply)),
-        Expr.same_data(Expr.Item(slots, 0), Expr.Fst(Expr.Free("item"))),
+        unique,
         Expr.same_data(Expr.field(Expr.Item(made, 0), 0), Expr.Free("script:${kind.name}")),
         staked(rule, made, stake),
         Expr.has_tag(Expr.Item(made, 3), 1),
@@ -897,12 +912,16 @@ creating = |kind, rule| {
 
 # Seals are minted with claims, whose own check finds all of them in the new state. The names of
 # seals start with a zero, so a token whose name is empty can't vouch for itself, nor for others.
-sealing : Expr.Formula
-sealing = {
+sealing : Model.Kind -> Expr.Formula
+sealing = |kind| {
     name = Expr.as_bytes(Expr.Fst(Expr.Free("item")))
-    claims = Expr.Call(Prim.lookup_coin, [Expr.as_bytes(Expr.field(script_info, 0)), Expr.Call(Prim.slice_bytes, [Expr.int(1), Expr.int(28), name]), Expr.as_value(tx(4))])
+    (id, named) = match kind.seed {
+        Ok(_) => (kind.id, Expr.same_bytes(name, Expr.Call(Prim.cons_bytes, [Expr.int(0), kind.id])))
+        Err(_) => (Expr.Call(Prim.slice_bytes, [Expr.int(1), Expr.int(28), name]), Expr.same_int(Expr.Call(Prim.index_bytes, [name, Expr.int(0)]), Expr.int(0)))
+    }
+    claims = Expr.Call(Prim.lookup_coin, [Expr.as_bytes(Expr.field(script_info, 0)), id, Expr.as_value(tx(4))])
     Expr.Formula.All([
-        Expr.same_int(Expr.Call(Prim.index_bytes, [name, Expr.int(0)]), Expr.int(0)),
+        named,
         Expr.same_int(claims, Expr.int(Model.whole_supply)),
         Expr.same_int(Expr.as_int(Expr.Snd(Expr.Free("item"))), Expr.int(Model.whole_supply)),
     ])

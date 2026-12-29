@@ -7,7 +7,7 @@ An exchange lets people trade one asset for another against a pool. This is the 
 protocol Exchange(a: Asset, b: Asset)
 
 state Pool holds a, b
-claim Lp of Pool
+claim Lp of Pool as "LP"
 
 let price = pool.b / pool.a
 
@@ -88,10 +88,10 @@ bob sellA(1_000) on pool
 ```console
 $ vow play fair.vow fair.journey
 Pool 712 bytes
-line 5: fee 205_199, 810 bytes, cpu 15_125_954, mem 41_721
-line 6: fee 224_437, 1_238 bytes, cpu 21_234_646, mem 41_114
-line 7: fee 202_833, 747 bytes, cpu 21_234_646, mem 41_114
-total fee 632_469
+line 5: fee 199_910, 697 bytes, cpu 14_241_215, mem 37_320
+line 6: fee 221_556, 1_179 bytes, cpu 18_945_721, mem 39_030
+line 7: fee 199_951, 688 bytes, cpu 18_943_764, mem 39_030
+total fee 621_417
 ```
 
 Compare lines 6 and 7. The CPU and memory are almost identical. The batch costs about 20,000 lovelace
@@ -118,7 +118,7 @@ hundredth of both assets:
 protocol Exchange(a: Asset, b: Asset)
 
 state Pool holds a, b
-claim Lp of Pool
+claim Lp of Pool as "LP"
 
 let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)
 
@@ -281,14 +281,14 @@ The proof covers every allowed fee. Set the actual 0.3% in the journey as 3/1000
 
 ```console
 $ vow play fee.vow fee.journey
-Pool 986 bytes
-line 6: fee 209_402, 810 bytes, cpu 15_442_493, mem 42_925
-line 7: fee 228_949, 1_240 bytes, cpu 21_221_754, mem 46_578
-line 8: fee 207_345, 749 bytes, cpu 21_219_797, mem 46_578
+Pool 982 bytes
+line 6: fee 204_052, 697 bytes, cpu 14_557_754, mem 38_524
+line 7: fee 226_109, 1_181 bytes, cpu 20_502_936, mem 44_282
+line 8: fee 204_504, 690 bytes, cpu 20_497_065, mem 44_282
   NEVER USED: Pool add
   NEVER USED: Pool remove
   NEVER USED: Pool last remove
-total fee 645_696
+total fee 634_665
 ```
 
 The [repository journey](../../protocols/exchange.journey) also exercises `add` and `remove`.

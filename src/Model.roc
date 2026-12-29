@@ -207,6 +207,11 @@ Model :: [].{
         # What it holds, and the numbers in its fields that count an asset.
         units : List(Model.Unit),
         claim : Try(Str, [NoClaim]),
+        # What tells its claims, or its seal, from those of others: the identity in its datum, or the name that the
+        # source gives them.
+        id : Expr,
+        # With such a name there can be only one state. The output with this reference has to be spent to create it.
+        seed : Try(Expr, [Any]),
         # The kind whose actions create and end this one. Both share a script.
         of : Try(Str, [Free]),
         # The kind that names the script, which several can share: the one this belongs to, or the

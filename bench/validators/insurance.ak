@@ -1,11 +1,12 @@
 use aiken/builtin.{
-  constr_data, head_list, i_data, insert_value, list_data, lookup_value,
-  tail_list, un_b_data, un_i_data, un_list_data, un_value_data, value_data,
+  b_data, cons_bytearray, constr_data, head_list, i_data, insert_value,
+  list_data, lookup_value, tail_list, un_b_data, un_i_data, un_list_data,
+  un_value_data, value_data,
 }
 use vow.{
   Context, Minting, Spending, Tx, approves, as_purpose, at, both, datum_of,
-  earliest, first, hash_of, is_owned, keeps_most, latest, none, owner_of,
-  seal_of, second, second_int, supply, third,
+  earliest, first, hash_of, is_owned, keeps_most, latest, none, owner_of, second,
+  second_int, supply, third,
 }
 
 /// `End` is for what belongs to a pool, and `Exchange` and `Close` for the pool alone.
@@ -56,8 +57,29 @@ const end: Int = term + grace
 
 // A pool and its policies share one script, so that they can hold the seals of one policy.
 //
-// Datum of a pool, a list: id, locked. Datum of a policy, a constructor: id of its pool, cover,
-// start. The owner is the staking part of the address of the policy.
+// Datum of a pool, a list: locked. Datum of a policy, a constructor: cover, start, and the pool's input
+// that made it, which tells it from others. The owner is the staking part of the address of the policy.
+/// The output that opening the pool spends.
+fn seed() -> Data {
+  constr_data(
+    0,
+    [
+      b_data(
+        #"2c8c297a5dddd51905dbf6e37414230a35377d70609bf40e181b21c4ce8fbbe4",
+      ),
+      i_data(0),
+    ],
+  )
+}
+
+fn shares_name() -> ByteArray {
+  "vCOIN"
+}
+
+fn seal() -> ByteArray {
+  cons_bytearray(0, shares_name())
+}
+
 fn insurance(ctx: Context) -> Bool {
   let Context { tx, redeemer, purpose } = ctx
   let  
@@ -75,24 +97,24 @@ fn insurance(ctx: Context) -> Bool {
   let ref = first(purpose)
   when as_purpose(purpose) is {
     Minting ->
-      vow.minting_with_seals(
+      vow.minting_once_with_seals(
         inputs,
         outputs,
         mint,
         ref,
         redeemer,
-        fn(own, id, out, slots) {
+        shares_name(),
+        seed(),
+        fn(out) {
           let value = value_of(out)
           let amount = assets(value)
-          let held = lookup_value(un_b_data(own), un_b_data(id), value)
+          let held = lookup_value(un_b_data(ref), shares_name(), value)
           ( second(first(out)) == none() )
-            |> both(second_int(slots) == 0)
+            |> both(un_i_data(head_list(un_list_data(datum_of(out)))) == 0)
             |> both(amount >= 1)
             |> both(keeps_most(held))
             |> both(amount + held == supply())
-            |> both(
-                lookup_value(un_b_data(own), seal_of(id), value) == supply(),
-              )
+            |> both(lookup_value(un_b_data(ref), seal(), value) == supply())
         },
       )
     Spending -> {
@@ -108,16 +130,15 @@ fn insurance(ctx: Context) -> Bool {
               End ->
                 vow.beside(tx, hash, own, second(redeemer), third(redeemer))
               Close -> {
-                let id = head_list(un_list_data(first(second(purpose))))
                 let minted = lookup_value(policy, _, un_value_data(mint))
                 // Members can't end with this action, so all the seals come from the pool.
-                ( minted(un_b_data(id)) + supply() == 0 )
-                  |> both(minted(seal_of(id)) + supply() == 0)
+                ( minted(shares_name()) + supply() == 0 )
+                  |> both(minted(seal()) + supply() == 0)
               }
               _ -> {
-                let id = un_list_data(first(second(purpose)))
-                let locked = second_int(id)
-                let id = head_list(id)
+                let locked = un_i_data(
+                  head_list(un_list_data(first(second(purpose)))),
+                )
                 // The input that ends beside the pool has its position before.
                 let next = at(
                   outputs,
@@ -130,9 +151,9 @@ fn insurance(ctx: Context) -> Bool {
                 let next_value = value_of(next)
                 let before = assets(value)
                 let after = assets(next_value)
-                let seal = seal_of(id)
+                let seal = seal()
                 let seals = lookup_value(policy, seal, _)
-                let shares = lookup_value(policy, un_b_data(id), _)
+                let shares = lookup_value(policy, shares_name(), _)
                 let becomes = fn(value, locked) {
                   next == constr_data(
                     0,
@@ -141,7 +162,7 @@ fn insurance(ctx: Context) -> Bool {
                       value_data(
                         insert_value(asset(), asset_name, after, value),
                       ),
-                      constr_data(2, [list_data([id, i_data(locked)])]),
+                      constr_data(2, [list_data([i_data(locked)])]),
                       none(),
                     ],
                   )
@@ -170,7 +191,7 @@ fn insurance(ctx: Context) -> Bool {
                                 becomes(
                                   insert_value(
                                     policy,
-                                    un_b_data(id),
+                                    shares_name(),
                                     next_shares,
                                     value,
                                   ),
@@ -181,9 +202,9 @@ fn insurance(ctx: Context) -> Bool {
                         Insure -> {
                           let made = at(outputs, third(redeemer))
                           let made_value = value_of(made)
-                          let start = third(datum_of(made))
+                          let start = second(datum_of(made))
                           let next_locked = un_i_data(
-                            head_list(tail_list(un_list_data(datum_of(next)))),
+                            head_list(un_list_data(datum_of(next))),
                           )
                           let cover = next_locked - locked
                           ( latest(validity) <= un_i_data(start) )
@@ -204,7 +225,7 @@ fn insurance(ctx: Context) -> Bool {
                             |> both(
                                 third(made) == constr_data(
                                   2,
-                                  [constr_data(0, [id, i_data(cover), start])],
+                                  [constr_data(0, [i_data(cover), start, ref])],
                                 ),
                               )
                             |> both(
@@ -216,8 +237,8 @@ fn insurance(ctx: Context) -> Bool {
                           // A policy ends, and the pool no longer owes its cover.
                           let owned = second(at(inputs, second(redeemer)))
                           let slots = datum_of(owned)
-                          let cover = un_i_data(second(slots))
-                          let start = un_i_data(third(slots))
+                          let cover = un_i_data(first(slots))
+                          let start = un_i_data(second(slots))
                           when as_redeemer(redeemer) is {
                             Settle { sign, event, .. } -> {
                               let event = second(at(reference_inputs, event))

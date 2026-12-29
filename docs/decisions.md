@@ -110,7 +110,8 @@ than bounded.
 If one output passed for what two inputs make, the assets of the other would be free to take. So something in each
 output has to say which input it comes from:
 
-- The successor of a state with a claim has its identity, which no other state has. When a state turns into one
+- The successor of a state with a claim has its identity, which no other state has, or is the only state of its
+  script, if the claim has a name. When a state turns into one
   with claims, the script checks that their name comes from the input that it spends.
 - A state without claims starts its datum with a tag, the index of the input that makes it. The script writes a new
   one each time, and never reads the old one.
@@ -150,6 +151,23 @@ worthless asset of their own, could put them back at the script's address beside
 So at most half of the supply is ever out, and every action checks that the state it uses holds the
 rest. The prover drops this check where another one implies it, but never because of what is only true
 of genuine states. A member proves itself by its seal in the same way.
+
+## A claim has a name when its state is the only one
+
+*Rejected: always a hash, or always a name.*
+
+The name of a claim has to tell which state it comes from. A hash of a spent output does, for any number of states
+of one script. A name such as `vGOLD` only does if there is one state, so the script then has the output that creates
+it as a constant. The state doesn't store its identity, and the name is shorter. This saves 5,000 when the
+vault opens, 4,000 in a deposit and 3,000 in a withdrawal, and 2% of the insurance's fees.
+
+A name for every claim would rule out states that contracts create or have to recognize. The script of a listing
+can't know the script of an option that doesn't exist yet, nor can a lender know the pools of next year. A contract
+can compute the hash of a script with another parameter, but the transaction has to contain that script, or
+each state needs a second, small one.
+
+CIP-68 would let wallets show a name for a hash. It takes a longer token name, about 750 in each action of the vault,
+and a second token with the description.
 
 ## A state that turns into one with claims
 
@@ -212,7 +230,8 @@ All programmable tokens are at one address, whose owner is the staking part, and
 finds these in a sorted list on chain, which anyone can extend and which proves membership or absence. In Vow the
 token is the claim of the state that holds its rules, and this state keeps most of its claims. So the token
 itself tells which reference input to trust, and there is nothing to maintain. In exchange all tokens have the same
-policy, and a hash for a name. In CIP-113 each has its own policy, and names that its issuer picks.
+policy, and a hash for a name, unless the protocol is for a single token. In CIP-113 each has its own policy, and
+names that its issuer picks.
 
 The state names who else approves each transfer. That can be a script, which runs because of a withdrawal of zero, as
 in CIP-113. Vow can't write that script, only states.

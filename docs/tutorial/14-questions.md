@@ -18,16 +18,20 @@ part of the language. There is one side door: an `Owner` can be a script in anot
 by running (chapter 10). *Ask yourself* who decides what gets in, and whether a clearly marked "unproved"
 check would be better than no contract.
 
-**The compiler writes everything.** Datum layouts, token names and redeemers are derived. It rules out whole
-classes of mistakes, and it means that a Vow contract can't follow a standard that fixes these things. A
-claim can't be a CIP-68 token, and a programmable token can't be in the CIP-113 registry. *Ask yourself*
+**The compiler writes everything.** Datum layouts and redeemers are derived, and so are token names unless you
+choose one. It rules out whole classes of mistakes, and it means that a Vow contract can't follow a standard
+that fixes these things. A claim can't be a CIP-68 token, and a programmable token can't be in the CIP-113 registry. *Ask yourself*
 whether Vow should be able to speak other people's formats, and at what cost in simplicity.
 
 ## Choices that users will notice
 
 **Claims are minted once, all of them** (chapter 5). It is cheaper and proves that a state is genuine. But
-explorers show a supply of 2^63 - 1, and names are hashes. For a claim that lives a day this is fine. For a
-share that people hold for years and trade, it may matter more than 70 bytes in each transaction.
+explorers show a supply of 2^63 - 1. For a claim that lives a day this is fine. For a share that people hold for
+years and trade, it may matter more than 70 bytes in each transaction.
+
+**A name or a shared script** (chapter 8). A claim with a name belongs to the only state that its script will ever
+create. Without one, its name is a hash, and other contracts can recognize states that don't exist yet. *Ask
+yourself* who will build on your protocol, because you can't change this once it is in use.
 
 **Payments go straight to people** (chapter 2). It saves a transaction for each payment. It leaves a risk
 with careless contracts in the same transaction. Vow says so in the output of `vow build`, but will anyone

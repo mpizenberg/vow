@@ -57,7 +57,8 @@ Syntax :: [].{
         at : Syntax.Pos,
     }
 
-    Claim : { name : Str, of : Str, at : Syntax.Pos }
+    # `called` is the name of its tokens, which otherwise is a hash.
+    Claim : { name : Str, of : Str, called : Try(Syntax.Exp, [Hashed]), at : Syntax.Pos }
 
     # A named expression, possibly with arguments.
     Let : { name : Str, params : List(Str), body : Syntax.Exp, at : Syntax.Pos }
@@ -151,11 +152,14 @@ Syntax :: [].{
         # `3/2 Gold`, or `5 Gold` with a denominator of one.
         Worth(Int, Int, Str),
         Called(Str, List(Syntax.Literal)),
+        Text(Str),
         Many(List(Syntax.Literal)),
     ]
 
     Exp := [
         Number(Int),
+        # Its bytes in UTF-8.
+        Text(Str),
         Name(Str, Syntax.Pos),
         Dot(Syntax.Exp, Str, Syntax.Pos),
         Binary(Str, Syntax.Exp, Syntax.Exp, Syntax.Pos),
@@ -171,7 +175,7 @@ Syntax :: [].{
     ].{
         pos : Syntax.Exp -> Syntax.Pos
         pos = |e| match e {
-            Number(_) => { line: 0, col: 0 }
+            Number(_) | Text(_) => { line: 0, col: 0 }
             Name(_, p) | Dot(_, _, p) | Binary(_, _, _, p) | Total(_, p) | Final(_, p) | Since(_, p) | Apply(_, _, p) | Quorum(_, _, p) | Listed(_, _, p) => p
             Not(x) => Syntax.Exp.pos(x)
         }
@@ -179,7 +183,7 @@ Syntax :: [].{
         ## The names an expression starts from.
         names : Syntax.Exp -> List(Str)
         names = |e| match e {
-            Number(_) => []
+            Number(_) | Text(_) => []
             Name(x, _) => [x]
             Dot(x, _, _) | Not(x) | Total(x, _) | Final(x, _) | Since(x, _) => Syntax.Exp.names(x)
             Binary(_, a, b, _) => Syntax.Exp.names(a).concat(Syntax.Exp.names(b))
@@ -190,6 +194,7 @@ Syntax :: [].{
         show : Syntax.Exp -> Str
         show = |e| match e {
             Number(n) => n.to_str()
+            Text(t) => "\"${t}\""
             Name(x, _) => x
             Dot(x, f, _) => "${Syntax.Exp.show(x)}.${f}"
             Binary(op, a, b, _) => {

@@ -1,7 +1,7 @@
 protocol Vault(asset: Asset)
 
 state Pool holds asset
-claim Share of Pool
+claim Share of Pool as "vGOLD"
 
 open(n) by anyone
   anywhere -> new pool : n asset

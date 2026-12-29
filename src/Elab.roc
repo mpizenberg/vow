@@ -67,8 +67,9 @@ Elab :: [].{
             }
         }
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
-        base = { source, names: params.names, shared: params.names, kind: Err(NoState), transition: Bool.False, approver: "anywhere" }
-        kinds = source.states.map_try(|s| kind(base, s))?
+        nameless = { source, names: params.names, shared: params.names, ids: [], kind: Err(NoState), transition: Bool.False, approver: "anywhere" }
+        base = { ..nameless, ids: source.claims.map_try(|c| called(nameless, c))?.join() }
+        kinds = source.states.map_try(|s| kind(base, params.used, s))?
         deals = source.actions.map_try(|a| deal(base, kinds, a))?.map(|d| { ..d, facts: Unique.of(d.facts.concat(not_zero(d, kinds, params.facts))) })
         for d in deals {
             polys = d.facts.join_map(polys_of).concat(d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| [r.num, r.den]))
@@ -79,7 +80,7 @@ Elab :: [].{
             }
         }
         fields = source.states.map_try(|s| state_fields(source, s).map_ok(|d| data_in("${Model.variable(s.name)}.", d.names)))?
-        claims = source.claims.join_map(|c| data_in("", [(c.name, Model.Val.AssetOf(claim_asset(c.name, c.of)))]))
+        claims = source.claims.join_map(|c| data_in("", [(c.name, Model.Val.AssetOf(claim_asset(base, c.name, c.of)))]))
         names = data_in("", params.names).concat(fields.join()).concat(claims)
         Ok({ name: source.name, params: source.params, param_reads: params.reads, param_facts: params.facts, names, kinds, deals })
     }
@@ -135,6 +136,8 @@ Scope : {
     names : List((Str, Model.Val)),
     # Those that a definition for the whole protocol can use.
     shared : List((Str, Model.Val)),
+    # What the claims of states are called, where it isn't the identity in the datum.
+    ids : List((Str, Expr)),
     kind : Try(Str, [NoState]),
     # Whether both sides of the transaction are in scope.
     transition : Bool,
@@ -156,7 +159,7 @@ promise_scope = |source, p, kind_name, given| {
     }
     arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
     shared = own.concat(states).concat(params.names)
-    Ok({ source, names: arguments.concat(shared), shared, kind: Ok(kind_name), transition: Bool.False, approver: "anywhere" })
+    Ok({ source, names: arguments.concat(shared), shared, ids: p.kinds.map(|k| (k.name, k.id)), kind: Ok(kind_name), transition: Bool.False, approver: "anywhere" })
 }
 
 # ---- storage ----
@@ -278,11 +281,12 @@ fields_of = |source, s, slot, owner, prefix| {
 }
 
 # A state with claims starts with its identity, and one that belongs to another with that one's, which
-# others share.
+# others share, unless the claims have a name of their own.
 head : Syntax.Protocol, Syntax.State -> List(Model.Head)
 head = |source, s| {
     own = Model.variable(s.name)
-    has_claim = source.claims.any(|c| c.of == s.name)
+    claim = source.claims.find_first(|c| c.of == s.of ?? s.name)
+    has_claim = s.of.is_err() and claim.is_ok()
     # Whether an action leaves such a state where there was one before.
     succeeds = source.actions.any(|a| {
         turned = a.body.join_map(|line| match line.what {
@@ -295,7 +299,10 @@ head = |source, s| {
         })
         turned.any(|(_, to)| to == own) or (!ends and !turned.any(|(from, _)| from == own) and mentioned([s.name], a) == [s.name])
     })
-    identity = if s.of.is_ok() or has_claim { [Identity] } else { [] }
+    identity = match claim {
+        Ok({ called: Err(Hashed), .. }) => [Identity]
+        _ => []
+    }
     if succeeds and !has_claim { identity.append(Tag) } else { identity }
 }
 
@@ -307,8 +314,8 @@ is_owner = |s, f| s.staked == By(f.name) and match f.type {
 
 # ---- states ----
 
-kind : Scope, Syntax.State -> Try(Model.Kind, Syntax.Error)
-kind = |base, s| {
+kind : Scope, U64, Syntax.State -> Try(Model.Kind, Syntax.Error)
+kind = |base, params, s| {
     own = Model.variable(s.name)
     claim = base.source.claims.find_first(|c| c.of == s.name).map_ok(|c| c.name).map_err(|_| NoClaim)
     d = state_fields(base.source, s)?
@@ -330,15 +337,16 @@ kind = |base, s| {
     })
     supply = match claim {
         Ok(c) => {
-            held = Expr.Call(Prim.lookup_coin, [Expr.Free("hash:${s.name}"), Expr.Free("${own}.id"), value])
+            asset = claim_asset(base, c, s.name)
+            held = Expr.Call(Prim.lookup_coin, [asset.policy, asset.name, value])
             [{ name: "${c}.supply", expr: Expr.Call(Prim.subtract, [Expr.int(Model.whole_supply), held]) }]
         }
         Err(_) => []
     }
-    seal = if base.source.states.any(|x| x.of == Ok(s.name)) { Ok(seal_of(s.name)) } else { Err(NoSeal) }
+    seal = if base.source.states.any(|x| x.of == Ok(s.name)) { Ok(seal_of(base, s.name)) } else { Err(NoSeal) }
     sealed = match (seal, s.of) {
         (Ok(a), _) => [seals_in(a, own)]
-        (_, Ok(whole)) => [seals_in(member_seal(whole, own), own)]
+        (_, Ok(whole)) => [seals_in(member_seal(whole, id_of(base, s.name)), own)]
         _ => []
     }
     known = {
@@ -347,6 +355,9 @@ kind = |base, s| {
         holds,
         units: holds.map(|h| { name: "${own}.${h.label}", asset: h.asset }).concat(units(own, d.names)),
         claim,
+        id: id_of(base, s.name),
+        # One more parameter for each, after those of the source.
+        seed: base.source.claims.keep_if(|c| c.called.is_ok()).find_first_index(|c| c.of == s.name).map_ok(|i| Expr.Free("param:${(params + i).to_str()}")).map_err(|_| Any),
         of: s.of,
         script: match (s.of, alike(base.source, s)) {
             (Ok(whole), _) => whole
@@ -360,7 +371,7 @@ kind = |base, s| {
         owner: s.fields.find_first(|f| is_owner(s, f)).map_ok(|f| f.name).map_err(|_| InDatum),
         invariants: [],
         genuine: match (s.of, claim) {
-            (Ok(whole), _) => [Model.Fact.IsZero(Poly.minus(Poly.named(seals_in(seal_of(whole), own).name), Poly.of(1)))]
+            (Ok(whole), _) => [Model.Fact.IsZero(Poly.minus(Poly.named(seals_in(seal_of(base, whole), own).name), Poly.of(1)))]
             (_, Ok(c)) => [Model.minority(Poly.named("${c}.supply"))]
             _ => []
         },
@@ -390,9 +401,9 @@ kind = |base, s| {
 # The claims and seals that a state holds.
 tokens : Model.Kind -> List(Model.Asset)
 tokens = |k| {
-    claims = k.claim.map_ok(|c| [claim_asset(c, k.name)]) ?? []
+    claims = k.claim.map_ok(|c| [{ key: c, policy: Expr.Free("hash:${k.name}"), name: k.id }]) ?? []
     seals = match k.of {
-        Ok(whole) => [member_seal(whole, Model.variable(k.name))]
+        Ok(whole) => [member_seal(whole, k.id)]
         Err(_) => k.seal.map_ok(|s| [s]) ?? []
     }
     claims.concat(seals)
@@ -518,23 +529,41 @@ stake = |s, values, otherwise| match s.staked {
     }
 }
 
-claim_asset : Str, Str -> Model.Asset
-claim_asset = |claim, state| {
-    key: claim,
-    policy: Expr.Free("hash:${state}"),
-    name: Expr.Free("${Model.variable(state)}.id"),
+claim_asset : Scope, Str, Str -> Model.Asset
+claim_asset = |scope, claim, state| { key: claim, policy: Expr.Free("hash:${state}"), name: id_of(scope, state) }
+
+id_of : Scope, Str -> Expr
+id_of = |scope, state| find(scope.ids, state) ?? Expr.Free("${Model.variable(state)}.id")
+
+# The name that the source gives to a claim, for its state and those that belong to it.
+called : Scope, Syntax.Claim -> Try(List((Str, Expr)), Syntax.Error)
+called = |scope, c| match c.called {
+    Err(Hashed) => Ok([])
+    Ok(e) => match eval(scope, e)? {
+        Raw(name) if Expr.free(name).all(|n| n.starts_with("param:")) => {
+            many = scope.source.actions.any(|a| a.body.any(|line| match line.what {
+                Becomes(from, to, _) => from != to and to == Model.variable(c.of)
+                _ => Bool.False
+            }))
+            if many {
+                return error(c.at, "Another state can become a `${c.of}` any number of times, so `${c.name}` can't have one name. Leave out `as`.")
+            }
+            Ok(scope.source.states.keep_if(|s| s.name == c.of or s.of == Ok(c.of)).map(|s| (s.name, Expr.as_bytes(name))))
+        }
+        _ => error(c.at, "The name of `${c.name}` should be a text, such as \"vGOLD\", or a parameter of type Bytes.")
+    }
 }
 
 # The claims of a state are named by its identity, and its seals by a zero before it.
-seal_of : Str -> Model.Asset
-seal_of = |state| member_seal(state, Model.variable(state))
+seal_of : Scope, Str -> Model.Asset
+seal_of = |scope, state| member_seal(state, id_of(scope, state))
 
 # The same seal, as a state that stores the same identity names it.
-member_seal : Str, Str -> Model.Asset
-member_seal = |whole, own| {
+member_seal : Str, Expr -> Model.Asset
+member_seal = |whole, id| {
     key: "seal of ${whole}",
     policy: Expr.Free("hash:${whole}"),
-    name: Expr.Call(Prim.cons_bytes, [Expr.int(0), Expr.Free("${own}.id")]),
+    name: Expr.Call(Prim.cons_bytes, [Expr.int(0), id]),
 }
 
 seals_in : Model.Asset, Str -> Model.Read
@@ -554,6 +583,7 @@ find = |names, name| match names.find_first(|(n, _)| n == name) {
 eval : Scope, Syntax.Exp -> Try(Model.Val, Syntax.Error)
 eval = |scope, e| match e {
     Number(n) => Ok(Model.Val.Num(Ratio.constant(n)))
+    Text(t) => Ok(Model.Val.Raw(Expr.data(Data.B(t.to_utf8()))))
     Name(name, at) => match find(scope.names, name) {
         Ok(v) => Ok(v)
         Err(_) => {
@@ -561,7 +591,7 @@ eval = |scope, e| match e {
                 return Ok(Model.Val.AssetOf({ key: "ada", policy: Expr.bytes([]), name: Expr.bytes([]) }))
             }
             match scope.source.claims.find_first(|c| c.name == name) {
-                Ok(c) => return Ok(Model.Val.AssetOf(claim_asset(c.name, c.of)))
+                Ok(c) => return Ok(Model.Val.AssetOf(claim_asset(scope, c.name, c.of)))
                 Err(_) => {}
             }
             match scope.source.lets.find_first(|l| l.name == name and l.params.is_empty()) {

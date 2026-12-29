@@ -123,7 +123,7 @@ The prover only knows what is written. This pool gives one share for each unit, 
 protocol Plain(asset: Asset)
 
 state Pool holds asset
-claim Share of Pool
+claim Share of Pool as "PLAIN"
 
 open(n) by anyone
   anywhere -> new pool : n asset

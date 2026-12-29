@@ -241,6 +241,70 @@ pub fn minting(
   )
 }
 
+/// The same for the only state whose claims have this name. Spending `only` happens once, so there is no
+/// second one.
+pub fn minting_once(
+  inputs: List<Data>,
+  outputs: List<Data>,
+  mint: Data,
+  own: Data,
+  redeemer: Data,
+  id: ByteArray,
+  only: Data,
+  check: fn(Data) -> Bool,
+) -> Bool {
+  minted(
+    mint,
+    own,
+    redeemer,
+    fn(name, plan) {
+      let plan = un_list_data(plan)
+      created_once(
+        inputs,
+        outputs,
+        own,
+        name,
+        head_list(plan),
+        head_list(tail_list(plan)),
+        id,
+        only,
+        check,
+      )
+    },
+  )
+}
+
+/// The same for such a state that others belong to.
+pub fn minting_once_with_seals(
+  inputs: List<Data>,
+  outputs: List<Data>,
+  mint: Data,
+  own: Data,
+  redeemer: Data,
+  id: ByteArray,
+  only: Data,
+  check: fn(Data) -> Bool,
+) -> Bool {
+  minted(
+    mint,
+    own,
+    redeemer,
+    fn(name, plan) {
+      when as_plan(plan) is {
+        Create(seed, new) ->
+          created_once(inputs, outputs, own, name, seed, new, id, only, check)
+        Seal ->
+          // The claims come with their own plan, which finds all the seals in the new state.
+          ( un_b_data(name) == cons_bytearray(0, id) )
+            |> both(
+                lookup_value(un_b_data(own), id, un_value_data(mint)) == supply(),
+              )
+        _ -> fail
+      }
+    },
+  )
+}
+
 /// The same for a state that others belong to, whose seals are minted with its claims.
 pub fn minting_with_seals(
   inputs: List<Data>,
@@ -338,6 +402,25 @@ fn created(
     |> both(hash_of(out) == own)
     |> both(reference_script == none())
     |> both(head_list(slots) == name)
+}
+
+fn created_once(
+  inputs: List<Data>,
+  outputs: List<Data>,
+  own: Data,
+  name: Data,
+  seed: Data,
+  new: Data,
+  id: ByteArray,
+  only: Data,
+  check: fn(Data) -> Bool,
+) -> Bool {
+  let out = at(outputs, new)
+  check(out)
+    |> both(un_b_data(name) == id)
+    |> both(first(at(inputs, seed)) == only)
+    |> both(hash_of(out) == own)
+    |> both(fourth(out) == none())
 }
 
 fn each(

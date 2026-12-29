@@ -199,6 +199,45 @@ $ vow check wrong.vow
 wrong.vow:15:1: `buy` issues claims, but the script that issues them can't tell whether this payment was made. Only someone whom the old state names can be paid here.
 ```
 
+## A token without a name
+
+The shares of the vault had a name, `as "vGOLD"`. `Exercise` has none. What would go wrong if we called it
+`"CALL"`?
+
+Alice lists an option on her Gold and goes to sleep. During the night, Bob buys it. Carol lists another one, at a
+much higher strike, and Dan buys that. Now there are two options, made by the same script, so their claims have the
+same policy. If both were called `CALL`, they would be the same token. Dan could use his to buy Alice's Gold,
+at Bob's price.
+
+The vault avoided this by having a script of its own, which opens one pool and no other. An option can't. Alice
+sleeps while Bob buys, so her `Listed` has to check for her that the new state goes to the right script. It can only
+know a script that existed when she made her offer. So all options share one, and the compiler refuses the name:
+
+```diff
+# wrong.vow, from option.vow
+-claim Exercise of Written
++claim Exercise of Written as "CALL"
+```
+
+```console
+$ vow check wrong.vow
+wrong.vow:10:1: Another state can become a `Written` any number of times, so `Exercise` can't have one name. Leave out `as`.
+```
+
+Without `as`, the name of the token is a hash of the UTxO that was spent to create the state. A UTxO is spent once,
+so each option has its own name, and `Written` keeps it in its datum. People see that hash in their wallets. For a
+right that ends in a month, this is fine.
+
+Leaving out the name has another use. Say that Dana writes a lending contract, and wants to accept the shares of
+any vault as collateral, also of those that open next year. If they all come from one script, they all have
+the policy that she knows. If each has its own script, her contract has never heard of the new ones, and can't
+tell them from Mallory's.
+
+> **Decision: a name is for a state that stands alone.** Give it one when people will look at the token for years,
+> and nobody needs to recognize the next pool. It is also cheaper, by 3,000 to 5,000 lovelace in each action of the
+> vault, since the long hash is in every transaction otherwise. Leave it out when a contract creates the
+> state, or has to trust states that don't exist yet.
+
 ## Offering a choice
 
 A writer may want to offer several terms and let the buyer choose. `type` declares a record, and `t in menu`

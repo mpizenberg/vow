@@ -5,7 +5,7 @@ type Event(severity: Fraction, at: Time)
 state Pool(locked: Int)
   holds asset, where locked == total policy.cover, pool.asset >= locked
 
-claim Share of Pool
+claim Share of Pool as "vCOIN"
 
 state Policy(owner: Owner, cover: Int, start: Time) of Pool
   holds ada, staked by owner, where cover >= 1

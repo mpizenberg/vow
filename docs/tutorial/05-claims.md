@@ -7,7 +7,7 @@ Many people put Gold in a common pool. Each gets shares, and can take their part
 protocol Vault(asset: Asset)
 
 state Pool holds asset
-claim Share of Pool
+claim Share of Pool as "vGOLD"
 
 open(n) by anyone
   anywhere -> new pool : n asset
@@ -27,6 +27,7 @@ promise exit: anyone can redeem(s)
 
 - A **claim** is a token that a state issues and takes back. Issuing shares sends them out of the pool.
   Redeeming shares returns them. `Share.supply` counts only those outside the pool.
+- `as "vGOLD"` is the name of the token, which people see in their wallets. In the contract it is `Share`.
 - `new pool` creates the state. In the same action, later flows call it `pool`. Without `new`, `pool` is one that
   already exists. A `Box` or a `Sale` needed no action to create it: no script runs then, so nothing would check
   one. Creating a pool mints its shares, so the minting policy runs, and `open` says what it checks. Anyone
@@ -51,12 +52,12 @@ fair: proved
 exit: proved
 
 $ vow play vault.vow vault.journey
-Pool 652 bytes
-line 4: fee 202_413, 770 bytes, cpu 14_362_685, mem 40_479
-line 5: fee 201_289, 733 bytes, cpu 22_450_631, mem 39_107
-line 6: fee 223_861, 1_246 bytes, cpu 22_454_545, mem 39_107
-line 7: fee 216_055, 1_096 bytes, cpu 9_667_529, mem 34_182
-total fee 843_618
+Pool 643 bytes
+line 4: fee 197_448, 666 bytes, cpu 14_646_244, mem 35_722
+line 5: fee 197_223, 653 bytes, cpu 19_009_556, mem 36_298
+line 6: fee 218_739, 1_142 bytes, cpu 19_007_599, mem 36_298
+line 7: fee 214_784, 1_072 bytes, cpu 9_436_866, mem 33_086
+total fee 828_194
 ```
 
 The last transaction returns all shares, and the pool ends there. You didn't have to write that. Alice also
@@ -187,28 +188,52 @@ on deposits and burn on withdrawals.
 Vow does both with one token. When a pool is created, *all* the shares that will ever exist are minted into
 it: 2^63 - 1 of them. Issuing shares moves some out. `Share.supply` is what the pool no longer holds.
 
+What if Mallory opens a second pool with the same script? She would get as many `vGOLD` as Alice's pool has, and
+nobody could tell them apart. So this script only ever opens one. When Alice compiles it, one of her own UTxOs is
+written into it, and `open` has to spend that one. Only she can, and only once. `by anyone` means that `open` asks
+for no other approval.
+
 The facts about the supply are now clear. `-1 + final Share.supply >= 0` says that shares remain. When all
 of them return, the pool ends, and another rule applies, `last deposit + redeem`, which `head` cut off here.
 
-The first fact is about safety. `4611686018427387903 - Share.supply >= 0` means that the pool holds more
-than half of its shares. At most half can be out at once, so nobody else can hold as many, and nobody can fake
-a pool.
+The first fact is there to stop a thief. To see how, follow one sale, with small numbers: say that only 100
+shares exist. The pool holds 80 of them, so 20 are out in people's wallets. It also holds 600 Gold, so each of
+those 20 is worth 600 / 20 = 30 Gold.
+
+Carol has 5 shares and wants to sell them. Their value changes whenever the vault earns something, and she doesn't
+want to update her price each time. So she locks them in a sale contract that asks the vault: it reads the pool as a
+reference input, and computes the price of a share as we just did. An honest buyer pays 5 × 30 = 150 Gold.
+
+Mallory, the dishonest agent of chapter 2, is back. She wants Carol's shares for almost nothing. She can't lower
+the price in the real pool, as `fair` promises. But Carol's contract only knows the pool that the buyer shows to
+it. So she makes a fake one, in which shares look worthless:
+
+1. She buys one real share, for 30 Gold. She now has the token that is supposed to prove that a pool is real.
+2. She sends it to the vault's address, with 1 Gold. Nobody can stop her, because no script runs when a UTxO is
+   created. It looks like a very poor pool: it holds 1 share, so the other 99 seem to be out, for 1 Gold in all.
+3. She buys from Carol, and shows this fake as the pool. Each share seems to be worth 1 / 99 Gold, so
+   the contract lets her have all 5 for 1 Gold.
+
+The 5 shares are real. Mallory redeems them at the real pool for 150 Gold, and Carol has lost them.
+
+The mistake was to trust a single share, which anyone can buy. What can Mallory not buy? *More than half* of them.
+The vault never lets more than 49 of the 100 out. Even if she bought every share that people have, she couldn't put 51
+in her fake. So Carol's contract should ask for a pool with at least 51 shares, and only the real one has them.
+
+This works because the vault keeps its side of the deal, before and after each action. The first fact is the check
+before, `4611686018427387903 - Share.supply >= 0`, and the last one is the check after: at most half of the shares
+are out. The compiler leaves one out only when another check implies it. Keeping them in costs nobody anything:
+they are shares that nobody bought, and they give no right to any Gold.
 
 > **Decision: shares are never minted after the start.** This saves one script execution and about 70 bytes
 > in every action, and no other token is needed. It has costs that you should know. An explorer shows a
-> supply of 2^63 - 1, whatever is really in circulation. And the token name comes from the reference of an input
-> spent to create the pool, so it can't be called `vGOLD`. For a token that people see in their wallets, that
-> is a real loss.
+> supply of 2^63 - 1, whatever is really in circulation. And once the last share returns, this vault is over for
+> good: a new one has another script, so its `vGOLD` is another token.
 >
 > There is also a limit: at most 2^62 - 1 shares can be out at once, about 4.6 × 10^18. Here a share never costs
 > less than one unit of Gold, so only a pool with more units than that could reach it. All the ada there can ever
 > be is 100 times less, in lovelace. A pool that can lose money comes closer, because its shares get cheaper and
 > a deposit buys more of them. At the limit, deposits are refused until someone withdraws. It never blocks a withdrawal.
-
-> **Inside the compiler.** An earlier version let all shares go out. An adversary opened a pool of a
-> worthless asset, took all its shares, and put them back at the vault's address next to a datum of their
-> choice. That made a perfect fake. The rule about half closed it. The proof that most shares stay is part
-> of every action, and can be left out only when another check implies it.
 
 ## Try it
 
@@ -229,7 +254,7 @@ Set a launch time on `open`. Which script can enforce it when there is no pool i
 ```console
 $ vow play launch.vow launch.journey | head -2
 Pool 683 bytes
-line 4: fee 203_535, 776 bytes, cpu 15_473_569, mem 45_912
+line 4: fee 198_642, 672 bytes, cpu 14_588_830, mem 41_511
 ```
 
 ```
@@ -242,7 +267,7 @@ at 4900 to 5000: alice open(1_000_000) as vault
 ```console
 $ vow play launch.vow early.journey | head -2
 Pool 683 bytes
-line 4: fee 202_954, 776 bytes, cpu 12_471_206, mem 39_597  UNEXPECTED: rejected by Pool script
+line 4: fee 198_078, 672 bytes, cpu 11_638_609, mem 35_428  UNEXPECTED: rejected by Pool script
 ```
 
 The minting policy sees the lower bound, even on the first transaction. The second journey

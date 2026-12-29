@@ -71,7 +71,7 @@ Five rules apply everywhere:
 - **Amounts are positive.** Deposits that earn no shares and trades that move nothing are rejected.
 - **Time is a range.** Elapsed time comes from the validity interval, and the uncertainty always counts against whoever submits. Interest needs no special syntax.
 - **Additions combine; transformations do not.** Many deposits can share a transaction. A state can become something else only once.
-- **Encodings are derived.** Datums, token names, signed messages and hashes come from types, so two different values never share an encoding.
+- **Encodings are derived.** Datums, signed messages and hashes come from types, so two different values never share an encoding.
 - **A state is one UTxO.** States that belong to another one hold what must stay separate.
 
 ## First example: a covered option

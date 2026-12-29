@@ -132,8 +132,14 @@ declaration = |p, block| {
             (name, c1) = name_token(c, "the claim's name")?
             (_, c2) = word(c1, "of")?
             (of, c3) = name_token(c2, "a state")?
-            done(c3)?
-            Ok({ ..p, claims: p.claims.append({ name, of, at }) })
+            (called, c4) = if peek(c3) == "as" {
+                (e, end) = exp(skip(c3))?
+                (Ok(e), end)
+            } else {
+                (Err(Hashed), c3)
+            }
+            done(c4)?
+            Ok({ ..p, claims: p.claims.append({ name, of, called, at }) })
         }
         "type" => {
             (name, c1) = name_token(c, "the type's name")?
@@ -251,7 +257,7 @@ vow = |c| {
             (e, end) = exp(skip(c))?
             finish((Keeps(e), end))
         }
-        "assumes" => finish((Assumes(peek(skip(c)).drop_prefix("\"").drop_suffix("\"")), skip(skip(c))))
+        "assumes" => finish((Assumes(unquoted(skip(c))), skip(skip(c))))
         "never" => {
             if peek(skip(c)) == "lowers" {
                 (e, end) = exp(skip(skip(c)))?
@@ -527,12 +533,17 @@ prefixed = |c| {
                     return Ok((Syntax.Exp.Quorum(count, members, at), end))
                 }
                 Ok((Syntax.Exp.Number(n), c1))
+            } else if token(c).kind == Text {
+                Ok((Syntax.Exp.Text(unquoted(c)), skip(c)))
             } else {
                 path(c)
             }
         }
     }
 }
+
+unquoted : Cursor -> Str
+unquoted = |c| peek(c).drop_prefix("\"").drop_suffix("\"")
 
 # A name, a call, or fields reached with dots.
 path : Cursor -> Got(Syntax.Exp)
@@ -622,6 +633,8 @@ literal = |c| if peek(c) == "[" {
     } else {
         Ok((if d == Int.one { Syntax.Literal.Count(n) } else { Syntax.Literal.Part(n, d) }, c2))
     }
+} else if token(c).kind == Text {
+    Ok((Syntax.Literal.Text(unquoted(c)), skip(c)))
 } else {
     (name, c1) = name_token(c, "a value")?
     (args, end) = if peek(c1) == "(" { parenthesized(c1, literal)? } else { ([], c1) }

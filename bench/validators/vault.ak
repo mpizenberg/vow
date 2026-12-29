@@ -1,5 +1,6 @@
 use aiken/builtin.{
-  head_list, insert_value, lookup_value, un_b_data, un_list_data, un_value_data,
+  b_data, constr_data, i_data, insert_value, lookup_value, un_b_data,
+  un_value_data,
 }
 use vow.{
   Context, Minting, Spending, Tx, as_purpose, at, both, first, none, second,
@@ -29,6 +30,23 @@ fn assets(value) {
   lookup_value(policy(), name(), value)
 }
 
+/// The output that opening the pool spends.
+fn seed() -> Data {
+  constr_data(
+    0,
+    [
+      b_data(
+        #"2c8c297a5dddd51905dbf6e37414230a35377d70609bf40e181b21c4ce8fbbe4",
+      ),
+      i_data(0),
+    ],
+  )
+}
+
+fn shares_name() -> ByteArray {
+  "vGOLD"
+}
+
 validator pool {
   else(ctx: Context) {
     let Context { tx, redeemer, purpose } = ctx
@@ -36,16 +54,18 @@ validator pool {
     let ref = first(purpose)
     when as_purpose(purpose) is {
       Minting ->
-        vow.minting(
+        vow.minting_once(
           inputs,
           outputs,
           mint,
           ref,
           redeemer,
-          fn(own, id, out, _, _) {
+          shares_name(),
+          seed(),
+          fn(out) {
             let value = un_value_data(second(out))
             let amount = assets(value)
-            let held = lookup_value(un_b_data(own), un_b_data(id), value)
+            let held = lookup_value(un_b_data(ref), shares_name(), value)
             ( second(first(out)) == none() )
               |> both(amount >= 1)
               |> both(amount <= held)
@@ -53,13 +73,11 @@ validator pool {
           },
         )
       Spending -> {
-        let datum = second(purpose)
         let own = first(redeemer)
         let input = at(inputs, own)
         let out = second(input)
         let hash = un_b_data(first(first(first(out))))
-        let id = un_b_data(head_list(un_list_data(first(datum))))
-        let shares = lookup_value(hash, id, _)
+        let shares = lookup_value(hash, shares_name(), _)
         ( first(input) == ref )
           |> both(
               when as_redeemer(redeemer) is {
@@ -84,7 +102,7 @@ validator pool {
                           out,
                           insert_value(
                             hash,
-                            id,
+                            shares_name(),
                             next_shares,
                             insert_value(policy(), name(), next_assets, before),
                           ),

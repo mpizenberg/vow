@@ -32,7 +32,7 @@ flowchart TD
     script -->|"Play, Attack"| tests["Journeys and attacks"]
 ```
 
-All of it is about 12,900 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
+All of it is about 13,200 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
 includes big integers, an evaluator for UPLC, a model of the ledger, and curve arithmetic for `Stealth`.
 
 ## 1. What an action moves
@@ -131,7 +131,8 @@ be at most that. There is no order of evaluation in it. That is left to the next
 The state after the transaction is not checked field by field. The script *builds* the output that it
 expects, from the old one and the new amounts, and compares the two once. The redeemer says where this
 output is. Two states can't share a continuation, because its datum says which one it continues: by its
-identity if it has claims, or else by a tag, the index of its input.
+identity if it has claims, or else by a tag, the index of its input. If the claims have a name of their own,
+there is only one such state, and nothing to tell apart.
 
 > **Decision: any order of outputs.** At first the continuation of input `i` had to be output `i`, which needs no tag.
 > But the ledger sorts the inputs. A wallet input that comes before the state then forces an output before its
@@ -203,7 +204,7 @@ $ vow build short.vow short.journey | cut -c 1-150
         { "action": "redeem", "tag": 0, "redeemer": ["input of the state", "output that continues the state"] },
         { "action": "last redeem", "tag": 1, "redeemer": ["input of the state"] }
       ], "mint": [
-        { "action": "open", "tag": null, "redeemer": ["input that names the new state", "output of the new state"] }
+        { "action": "open", "tag": null, "redeemer": ["input that makes the new state unique", "output of the new state"] }
       ] }
   ],
   "tests": [],

@@ -115,3 +115,5 @@ account	by 2 of owners	by 2 of [agent]	This group has too few members to approve
 lending	where time since since >= 0	where time since since == 0	This may stop being true as time passes.
 vesting	finish by holder, after end	finish by holder, after end, before end	`finish` is never possible
 dutch	seller: Party	anywhere: Party	`anywhere` already means something else here.
+option	claim Exercise of Written	claim Exercise of Written as "CALL"	Another state can become a `Written` any number of times, so `Exercise` can't have one name.
+vault	as "vGOLD"	as Share.name	The name of `Share` should be a text
