@@ -5,7 +5,7 @@ state Lot(seller: Party, item: Asset, money: Asset, bidder: Party, step: Int, un
 
 raise(n, who: Party) by anyone, before until
   require n >= lot.money + step
-  caller -> lot : n money
+  anywhere -> lot : n money
   lot -> bidder : lot.money money
   lot becomes lot(bidder: who)
 

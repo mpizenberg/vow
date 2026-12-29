@@ -15,14 +15,14 @@ cancel by writer
   listed -> writer : rest
 
 buy(t in menu) by anyone, before t.until
-  caller -> writer : t.premium
+  anywhere -> writer : t.premium
   listed becomes written(writer, give.asset, t.strike, t.until)
-  written -> caller : give.amount Exercise
+  written -> anywhere : give.amount Exercise
 
 exercise(n) by anyone, before until
-  caller -> written : n Exercise
-  caller -> writer : n * strike, rounding for writer
-  written -> caller : n give
+  anywhere -> written : n Exercise
+  anywhere -> writer : n * strike, rounding for writer
+  written -> anywhere : n give
 
 lapse by writer, after until
   written -> writer : rest

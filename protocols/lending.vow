@@ -16,36 +16,36 @@ let worth = (pool.asset + lent) / Share.supply
 let owed = loan.debt + loan.debt * rate * time since loan.since / year
 
 open(n) by anyone
-  caller -> new pool(0) : n asset
-  pool -> caller : n Share
+  anywhere -> new pool(0) : n asset
+  pool -> anywhere : n Share
 
 deposit(n) by anyone
-  caller -> pool : n asset
-  pool -> caller : n / worth Share, rounding for pool
+  anywhere -> pool : n asset
+  pool -> anywhere : n / worth Share, rounding for pool
 
 redeem(s) by anyone
-  caller -> pool : s Share
-  pool -> caller : s * worth asset, rounding for pool
+  anywhere -> pool : s Share
+  pool -> anywhere : s * worth asset, rounding for pool
 
 borrow(d, c, start: Time, who: Owner) by anyone
   given quote: Quote from oracle
   require time since quote.at <= 10 * minute
   require d <= c * quote.price * limit
-  caller -> new loan(who, d, start) : c pledge
-  pool -> caller : d asset
+  anywhere -> new loan(who, d, start) : c pledge
+  pool -> anywhere : d asset
   pool becomes pool(lent: lent + d)
 
 repay by loan.borrower
-  caller -> pool : owed asset, rounding for pool
-  loan -> caller : rest
+  anywhere -> pool : owed asset, rounding for pool
+  loan -> anywhere : rest
   pool becomes pool(lent: lent - loan.debt)
 
 liquidate by anyone
   given quote: Quote from oracle
   require time since quote.at <= 10 * minute
   require owed > loan.pledge * quote.price * safe
-  caller -> pool : owed asset, rounding for pool
-  loan -> caller : rest
+  anywhere -> pool : owed asset, rounding for pool
+  loan -> anywhere : rest
   pool becomes pool(lent: lent - loan.debt)
 
 promise fair: never lowers worth

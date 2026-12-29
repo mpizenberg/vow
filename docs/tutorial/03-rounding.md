@@ -10,8 +10,8 @@ protocol Market
 state Order(maker: Party, give: Asset, price: Price) holds give, staked by maker
 
 take(n) by anyone
-  caller -> maker : n * price
-  order -> caller : n give
+  anywhere -> maker : n * price
+  order -> anywhere : n give
 
 cancel by maker
   order -> maker : rest
@@ -40,8 +40,8 @@ protocol Market
 state Order(maker: Party, give: Asset, price: Price) holds give, staked by maker
 
 take(n) by anyone
-  caller -> maker : n * price, rounding for maker
-  order -> caller : n give
+  anywhere -> maker : n * price, rounding for maker
+  order -> anywhere : n give
 
 cancel by maker
   order -> maker : rest
@@ -89,7 +89,7 @@ $ vow build market.vow /dev/null | grep '"action": "take"'
 
 ## A promise that catches a rounding mistake
 
-Alice wants to be paid for every unit that leaves. A promise can't mention `n`, since that is the caller's
+Alice wants to be paid for every unit that leaves. A promise can't mention `n`, since that is the buyer's
 choice. It can say how much left, with `final`:
 
 ```vow
@@ -109,8 +109,8 @@ Now let the rounding favor the buyer:
 ```diff
 # wrong.vow, from market.vow
  take(n) by anyone
--  caller -> maker : n * price, rounding for maker
-+  caller -> maker : n * price, rounding for caller
+-  anywhere -> maker : n * price, rounding for maker
++  anywhere -> maker : n * price, rounding for anywhere
 ```
 
 ```console
@@ -141,8 +141,8 @@ protocol Market
 state Order(maker: Party, give: Asset, price: Price) holds give, price.asset, staked by maker
 
 take(n) by anyone
-  caller -> order : n * price, rounding for order
-  order -> caller : n give
+  anywhere -> order : n * price, rounding for order
+  order -> anywhere : n give
 
 cancel by maker
   order -> maker : rest

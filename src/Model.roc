@@ -169,8 +169,8 @@ Model :: [].{
     Next : [
         Stay,
         Become(Model.Creation),
-        # `Ok` names who receives what is left, if it is not the caller.
-        End(Try(Expr, [ToCaller])),
+        # `Ok` names who receives what is left, if the script checks it.
+        End(Try(Expr, [Anywhere])),
     ]
 
     ## What one use of an action does.

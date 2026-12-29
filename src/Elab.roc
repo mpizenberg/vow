@@ -22,15 +22,20 @@ Elab :: [].{
             named(source.actions),
             named(source.promises),
         ].concat(source.states.map(|s| named(s.fields)))
+        # A person with such a name would look checked, and not be.
+        unchecked = ["anyone", "anywhere"]
         for names in spaces {
             for (name, at) in names {
                 if names.count_if(|(n, _)| n == name) > 1 {
                     return error(at, "`${name}` is declared twice.")
                 }
+                if unchecked.contains(name) {
+                    return error(at, "`${name}` already means something else here.")
+                }
             }
         }
         # A name means the same everywhere in an action.
-        taken = named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)).concat(named(source.actions)).map(|(n, _)| n)
+        taken = unchecked.concat(named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)).concat(named(source.actions)).map(|(n, _)| n))
         for a in source.actions {
             for (name, at) in locals(a) {
                 if taken.contains(name) or locals(a).count_if(|(n, _)| n == name) > 1 {
@@ -62,7 +67,7 @@ Elab :: [].{
             }
         }
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
-        base = { source, names: params.names, shared: params.names, kind: Err(NoState), transition: Bool.False, caller: "caller" }
+        base = { source, names: params.names, shared: params.names, kind: Err(NoState), transition: Bool.False, approver: "anywhere" }
         kinds = source.states.map_try(|s| kind(base, s))?
         deals = source.actions.map_try(|a| deal(base, kinds, a))?.map(|d| { ..d, facts: Unique.of(d.facts.concat(not_zero(d, kinds, params.facts))) })
         for d in deals {
@@ -133,8 +138,9 @@ Scope : {
     kind : Try(Str, [NoState]),
     # Whether both sides of the transaction are in scope.
     transition : Bool,
-    # How the source calls the person who submits the transaction.
-    caller : Str,
+    # Whose approval an action needs, if only one. What moves between them and a state isn't checked, as with
+    # `anywhere`.
+    approver : Str,
 }
 
 error : Syntax.Pos, Str -> Try(_, Syntax.Error)
@@ -150,7 +156,7 @@ promise_scope = |source, p, kind_name, given| {
     }
     arguments = given.map(|(n, quantity)| (n, Model.Val.Num(Ratio.named(quantity))))
     shared = own.concat(states).concat(params.names)
-    Ok({ source, names: arguments.concat(shared), shared, kind: Ok(kind_name), transition: Bool.False, caller: "caller" })
+    Ok({ source, names: arguments.concat(shared), shared, kind: Ok(kind_name), transition: Bool.False, approver: "anywhere" })
 }
 
 # ---- storage ----
@@ -750,7 +756,7 @@ approval = |scope, e| match e {
 
 # ---- actions ----
 
-Holder : [Caller, State(Str), Fresh(Str, List(Syntax.Arg)), Someone(Expr)]
+Holder : [Anywhere, State(Str), Fresh(Str, List(Syntax.Arg)), Someone(Expr)]
 
 holder : Scope, Syntax.End, Syntax.Pos -> Try(Holder, Syntax.Error)
 holder = |scope, end, at| match end {
@@ -762,13 +768,13 @@ holder = |scope, end, at| match end {
     }
     Party(e) => {
         text = Syntax.Exp.show(e)
-        if text == "caller" or text == scope.caller {
-            return Ok(Caller)
+        if text == "anywhere" or text == scope.approver {
+            return Ok(Anywhere)
         }
         match eval(scope, e)? {
             StateOf(kind_name) => Ok(State(kind_name))
             Party(address) => Ok(Someone(address))
-            _ => error(at, "Value can only move between the caller, a party and a state of this protocol, and `${text}` is none of these.")
+            _ => error(at, "Value can only move between `anywhere`, a party and a state of this protocol, and `${text}` is none of these.")
         }
     }
 }
@@ -859,9 +865,9 @@ deal = |base, kinds, a| {
         kind: state.map_err(|_| NoState),
         names: params.concat(shared),
         shared,
-        caller: match a.by {
-            [one] => Syntax.Exp.show(one)
-            _ => "caller"
+        approver: match a.by.map(Syntax.Exp.show) {
+            [one] if one != "anyone" => one
+            _ => "anywhere"
         },
     }
     # Each can come from what an earlier one names.
@@ -943,7 +949,7 @@ deal = |base, kinds, a| {
     match beside {
         Ok(k) if !ended.any(|e| e.name == Model.variable(k.name)) => {
             name = Model.variable(k.name)
-            return error(a.at, "`${a.name}` uses `${name}` beside another state, which only works if `${name}` ends. Write `${name} -> caller : rest`.")
+            return error(a.at, "`${a.name}` uses `${name}` beside another state, which only works if `${name}` ends. Write `${name} -> anywhere : rest`.")
         }
         _ => {}
     }
@@ -1177,8 +1183,8 @@ pay_each : Scope, Model.Deal, Syntax.Pick, { from : Syntax.End, to : Syntax.End,
 pay_each = |outer, d, pick, f, at| {
     { list, reads, scope } = each_in(outer, pick, at)?
     to = match (holder(scope, f.from, at)?, holder(scope, f.to, at)?) {
-        (Caller, Someone(address)) => address
-        _ => return error(at, "Only the caller can pay each person in a list, and each has to be a Party.")
+        (Anywhere, Someone(address)) => address
+        _ => return error(at, "Only a flow from `anywhere` can pay each person in a list, and each has to be a Party.")
     }
     if d.facts.any(Model.is_paid) {
         return error(at, "An action can only pay everyone in one list.")
@@ -1225,16 +1231,16 @@ flow = |scope, kinds, d, f, at| {
     from = holder(scope, f.from, at)?
     to = holder(scope, f.to, at)?
     (asset, amount) = match (f.amount, from, to) {
-        (Rest, State(k), Caller) if d.side == Ok(k) => return Ok(d)
-        (Rest, State(k), Caller) if d.state == Ok(k) => return leads_to(d, End(Err(ToCaller)), at)
+        (Rest, State(k), Anywhere) if d.side == Ok(k) => return Ok(d)
+        (Rest, State(k), Anywhere) if d.state == Ok(k) => return leads_to(d, End(Err(Anywhere)), at)
         (Rest, State(k), Someone(address)) if d.state == Ok(k) => return leads_to(d, End(Ok(address)), at)
-        (Rest, State(k), Someone(_)) => return error(at, "`${Model.variable(k)}` ends beside another state, so its rest can only go to the caller.")
-        (Rest, _, _) => return error(at, "Only a state has a `rest` to give, to the caller or to a party.")
+        (Rest, State(k), Someone(_)) => return error(at, "`${Model.variable(k)}` ends beside another state, so its rest can only go `anywhere`.")
+        (Rest, _, _) => return error(at, "Only a state has a `rest` to give, `anywhere` or to a party.")
         _ => money(scope, f.amount, at)?
     }
     names : Syntax.End, Holder -> List(Str)
     names = |end, h| match (end, h) {
-        (_, Caller) => ["caller", scope.caller]
+        (_, Anywhere) => ["anywhere", scope.approver]
         (New(name, _), _) => [name]
         (Party(e), _) => [Syntax.Exp.show(e)]
     }
@@ -1287,11 +1293,11 @@ flow = |scope, kinds, d, f, at| {
     }
     given = match from {
         State(k) => onto(d, k, Bool.False)?
-        Caller => d
-        _ => return error(at, "Value can only leave the caller or a state.")
+        Anywhere => d
+        _ => return error(at, "Value can only come from `anywhere` or from a state.")
     }
     match to {
-        Caller => Ok(given)
+        Anywhere => Ok(given)
         State(k) => onto(given, k, Bool.True)
         Someone(address) => Ok({ ..given, payments: given.payments.append({ to: address, asset, amount, round, made: Err(Nothing) }) })
         Fresh(k, args) if kinds.any(|x| x.name == k and x.of.is_ok()) => {

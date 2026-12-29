@@ -9,7 +9,7 @@ protocol Gift
 state Box(friend: Owner, day: Time) holds ada
 
 open by friend, after day
-  box -> caller : rest
+  box -> anywhere : rest
 ```
 
 Three of Vow's six concepts are already here.
@@ -23,11 +23,9 @@ Three of Vow's six concepts are already here.
 - A **flow** is a movement of value, written `from -> to : amount`. `rest` is everything left, and ends the
   state.
 
-`caller` is not a role, and not a person that the script knows. It is all of the transaction that is neither
-a state nor someone named: whoever supplies the other inputs and takes the other outputs. Only `by` gives
-permission. `by friend` asks for Bob's approval, and `-> caller` asks for nothing, so Bob can sign a
-transaction that sends all the ada straight to a bike shop. With `by anyone`, the caller is whoever builds the
-transaction.
+`anywhere` is the end of a flow that no script checks: all the inputs and outputs of the transaction that belong
+neither to a state nor to someone named. Only `by` gives permission. `by friend` asks for Bob's approval, and
+`-> anywhere` asks for nothing, so Bob can sign a transaction that sends all the ada straight to a bike shop.
 
 You write no validator, redeemer type or datum encoding. The compiler derives them.
 
@@ -201,10 +199,10 @@ protocol Gift
 state Box(giver: Owner, friend: Owner, day: Time) holds ada
 
 open by friend, after day
-  box -> caller : rest
+  box -> anywhere : rest
 
 early by giver, friend
-  box -> caller : rest
+  box -> anywhere : rest
 
 promise openable: friend can open
 ```

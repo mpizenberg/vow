@@ -10,16 +10,16 @@ state Pool holds asset
 claim Share of Pool
 
 open(n) by anyone
-  caller -> new pool : n asset
-  pool -> caller : n Share
+  anywhere -> new pool : n asset
+  pool -> anywhere : n Share
 
 deposit(n) by anyone
-  caller -> pool : n asset
-  pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
+  anywhere -> pool : n asset
+  pool -> anywhere : n * Share.supply / pool.asset Share, rounding for pool
 
 redeem(s) by anyone
-  caller -> pool : s Share
-  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
+  anywhere -> pool : s Share
+  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
 
 promise fair: never lowers pool.asset / Share.supply
 promise exit: anyone can redeem(s)
@@ -31,8 +31,8 @@ promise exit: anyone can redeem(s)
   already exists. A `Box` or a `Sale` needed no action to create it: no script runs then, so nothing would check
   one. Creating a pool mints its shares, so the minting policy runs, and `open` says what it checks. Anyone
   can still put Gold at the pool's address by hand, but without the shares no script takes it for a pool.
-- `caller` is the rest of the transaction, as in chapter 1, and not one person. Bob can bring the Gold of a
-  `deposit` while the shares go to Carol. The script counts only what enters and leaves the pool.
+- The Gold of a `deposit` comes from `anywhere`, and the shares go `anywhere`. Bob can bring the Gold while the
+  shares go to Carol. The script counts only what enters and leaves the pool.
 - `redeem` is `by anyone`. Whoever returns a share had it, and that is all the proof that is needed.
 
 ```
@@ -109,7 +109,7 @@ You can see that the check is about the net effect if you add an action that onl
 ```diff
 # gift.vow, from vault.vow
 +gift(n) by anyone
-+  caller -> pool : n asset
++  anywhere -> pool : n asset
 ```
 
 ```console
@@ -135,9 +135,9 @@ One share per unit of Gold looks natural:
 ```diff
 # wrong.vow, from vault.vow
  deposit(n) by anyone
-   caller -> pool : n asset
--  pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
-+  pool -> caller : n Share
+   anywhere -> pool : n asset
+-  pool -> anywhere : n * Share.supply / pool.asset Share, rounding for pool
++  pool -> anywhere : n Share
 ```
 
 ```console
@@ -159,9 +159,9 @@ The second mistake is rounding the wrong way:
 ```diff
 # wrong.vow, from vault.vow
  redeem(s) by anyone
-   caller -> pool : s Share
--  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
-+  pool -> caller : s * pool.asset / Share.supply asset, rounding for caller
+   anywhere -> pool : s Share
+-  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
++  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for anywhere
 ```
 
 ```console
@@ -170,10 +170,10 @@ fair: NOT PROVED for deposit + redeem, for example with Share.supply going from 
 exit: NOT PROVED for deposit + redeem, for example with Share.supply = 2, redeem.s = 1, pool.asset = 1, `redeem` moving 1, a transaction valid from 0 to 1.
 ```
 
-> **Decision: rounding can still cost the caller.** With a high share price, a small deposit can buy zero
+> **Decision: rounding can still cost a depositor.** With a high share price, a small deposit can buy zero
 > shares. On chains with accounts this is the *inflation attack*: someone raises the price just before a
 > victim's deposit runs. Here, the wallet knows the exact result before anyone signs. If the pool changes in
-> between, the transaction fails. So Vow protects the pool, which can't refuse, and leaves the caller to
+> between, the transaction fails. So Vow protects the pool, which can't refuse, and leaves people to
 > look at what they sign. A wallet should show it to them.
 
 ## How a pool proves that it is genuine
@@ -253,9 +253,9 @@ still expects success, so opening early produces `UNEXPECTED`. Now change the ex
 ```diff
 # fee.vow, from vault.vow
  redeem(s) by anyone
-   caller -> pool : s Share
--  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
-+  pool -> caller : s * pool.asset * 99 / (Share.supply * 100) asset, rounding for pool
+   anywhere -> pool : s Share
+-  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
++  pool -> anywhere : s * pool.asset * 99 / (Share.supply * 100) asset, rounding for pool
 
  promise exit: anyone can redeem(s)
 +promise steady: only deposit, redeem move Share.supply
@@ -279,8 +279,8 @@ Whoever is last can't return their last share. One way out is an action of their
 # fee.vow, continued
 last(s) by anyone, alone
   require s == Share.supply
-  caller -> pool : s Share
-  pool -> caller : rest
+  anywhere -> pool : s Share
+  pool -> anywhere : rest
 
 promise out: anyone can last(s) when s == Share.supply
 ```

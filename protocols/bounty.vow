@@ -6,7 +6,7 @@ state Prize(sponsor: Party, judge: Asset, until: Time, grace: Duration)
   holds ada, staked by sponsor
 
 add(n) by anyone, before until
-  caller -> prize : n ada
+  anywhere -> prize : n ada
 
 award by anyone
   given verdict: Verdict from judge

@@ -29,7 +29,7 @@ Rule :: [].{
         # `made` is the state that a payment creates, if any.
         payments : List({ to : Expr, lines : List(Rule.Line), made : Try(Model.Creation, [Nothing]) }),
         side : Try(Str, [NoSide]),
-        next : [Stays, Turns(Model.Creation), Ends(Try(Expr, [ToCaller])), Closes(Try(Expr, [ToCaller])), Appears(Try(Model.Creation, [FromOthers]))],
+        next : [Stays, Turns(Model.Creation), Ends(Try(Expr, [Anywhere])), Closes, Appears(Try(Model.Creation, [FromOthers]))],
         reads : List(Model.Read),
     }
 
@@ -58,7 +58,7 @@ Rule :: [].{
     ## Whether a rule ends a state because its last claims return.
     is_closing : Rule.Rule -> Bool
     is_closing = |r| match r.next {
-        Closes(_) => Bool.True
+        Closes => Bool.True
         _ => Bool.False
     }
 
@@ -716,7 +716,7 @@ closing = |kind, r| {
         hints: r.hints.drop_if(|h| everything.any(|e| e.name == h)),
         facts,
         changes,
-        next: Closes(Err(ToCaller)),
+        next: Closes,
     })
 }
 

@@ -8,44 +8,44 @@ claim Note of Issue
 
 offer(n, target, coupon: Fraction, until: Time, due: Time, issuer: Owner) by anyone
   require due >= until
-  caller -> new issue(issuer, target, coupon, until, due, 0) : n money
-  issue -> caller : n Note
+  anywhere -> new issue(issuer, target, coupon, until, due, 0) : n money
+  issue -> anywhere : n Note
 
 lend(n) by anyone, before until
   require funded == 0
-  caller -> issue : n money
-  issue -> caller : n Note
+  anywhere -> issue : n money
+  issue -> anywhere : n Note
 
 draw by issuer, after until, before due
   require funded == 0
   require Note.supply >= target
-  issue -> caller : issue.money money
+  issue -> anywhere : issue.money money
   issue becomes issue(funded: 1)
 
 refund(n) by anyone, after until
   require funded == 0
   require Note.supply < target
-  caller -> issue : n Note
-  issue -> caller : n money
+  anywhere -> issue : n Note
+  issue -> anywhere : n money
 
 reclaim(n) by anyone, after due
   require funded == 0
-  caller -> issue : n Note
-  issue -> caller : n money
+  anywhere -> issue : n Note
+  issue -> anywhere : n money
 
 pay(n) by anyone
   require funded == 1
-  caller -> issue : n money
+  anywhere -> issue : n money
 
 redeem(n) by anyone, after due
   require funded == 1
   require issue.money >= Note.supply + Note.supply * coupon
-  caller -> issue : n Note
-  issue -> caller : n + n * coupon money, rounding for issue
+  anywhere -> issue : n Note
+  issue -> anywhere : n + n * coupon money, rounding for issue
 
 close by issuer
   require Note.supply == 0
-  issue -> caller : rest
+  issue -> anywhere : rest
 
 promise fixed: only offer, lend, refund, reclaim, redeem move Note.supply
 promise refundable: anyone can refund(n) when Note.supply < target, funded == 0, issue.money >= Note.supply

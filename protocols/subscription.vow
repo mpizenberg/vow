@@ -4,7 +4,7 @@ state Plan(subscriber: Party, service: Party, price: Money, period: Duration, ne
   holds price, staked by subscriber
 
 fund(n) by anyone
-  caller -> plan : n price.asset
+  anywhere -> plan : n price.asset
 
 collect by anyone, after next
   plan -> service : price

@@ -44,7 +44,7 @@ Tighten :: [].{
         }
         # A state only ends with all its seals, so nothing belongs to it any more.
         left = match r.next {
-            Ends(_) | Closes(_) if kind.seal.is_ok() => {
+            Ends(_) | Closes if kind.seal.is_ok() => {
                 totals = Unique.of(Tighten.hypotheses(kind.invariants).join_map(Poly.vars).keep_if(is_total))
                 totals.map(|v| Model.Fact.IsZero(Poly.replace(Poly.named(v), Rule.finals(kind, r))))
             }

@@ -16,9 +16,9 @@ type Cut(to: Party, share: Fraction)
 state Listing(seller: Party, price: Money, cuts: List<Cut>) staked by seller
 
 buy by anyone
-  caller -> seller : price
-  caller -> c.to : price * c.share, each c in cuts, rounding for c
-  listing -> caller : rest
+  anywhere -> seller : price
+  anywhere -> c.to : price * c.share, each c in cuts, rounding for c
+  listing -> anywhere : rest
 
 cancel by seller
   listing -> seller : rest
@@ -66,9 +66,9 @@ element. It can't depend on a number that the buyer chooses, or on the other ele
 # wrong.vow, from royalty.vow
 -buy by anyone
 +buy(tip) by anyone
-   caller -> seller : price
--  caller -> c.to : price * c.share, each c in cuts, rounding for c
-+  caller -> c.to : tip ada, each c in cuts
+   anywhere -> seller : price
+-  anywhere -> c.to : price * c.share, each c in cuts, rounding for c
++  anywhere -> c.to : tip ada, each c in cuts
 ```
 
 ```console

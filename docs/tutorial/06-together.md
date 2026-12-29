@@ -12,17 +12,17 @@ claim Lp of Pool
 let price = pool.b / pool.a
 
 open(x, y, n) by anyone
-  caller -> new pool : x a
-  caller -> pool : y b
-  pool -> caller : n Lp
+  anywhere -> new pool : x a
+  anywhere -> pool : y b
+  pool -> anywhere : n Lp
 
 sellA(n) by anyone
-  caller -> pool : n a
-  pool -> caller : n * price b, rounding for pool
+  anywhere -> pool : n a
+  pool -> anywhere : n * price b, rounding for pool
 
 sellB(n) by anyone
-  caller -> pool : n b
-  pool -> caller : n / price a, rounding for pool
+  anywhere -> pool : n b
+  pool -> anywhere : n / price a, rounding for pool
 
 promise solvent: never lowers pool.a * pool.b
 ```
@@ -123,27 +123,27 @@ claim Lp of Pool
 let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)
 
 open(x, y, n) by anyone
-  caller -> new pool : x a
-  caller -> pool : y b
-  pool -> caller : n Lp
+  anywhere -> new pool : x a
+  anywhere -> pool : y b
+  pool -> anywhere : n Lp
 
 sellA(n) by anyone
-  caller -> pool : n a
-  pool -> caller : n * price b, rounding for pool
+  anywhere -> pool : n a
+  pool -> anywhere : n * price b, rounding for pool
 
 sellB(n) by anyone
-  caller -> pool : n b
-  pool -> caller : n / price a, rounding for pool
+  anywhere -> pool : n b
+  pool -> anywhere : n / price a, rounding for pool
 
 add(n) by anyone, alone
-  caller -> pool : n * pool.a / Lp.supply a, rounding for pool
-  caller -> pool : n * pool.b / Lp.supply b, rounding for pool
-  pool -> caller : n Lp
+  anywhere -> pool : n * pool.a / Lp.supply a, rounding for pool
+  anywhere -> pool : n * pool.b / Lp.supply b, rounding for pool
+  pool -> anywhere : n Lp
 
 remove(n) by anyone, alone
-  caller -> pool : n Lp
-  pool -> caller : n * pool.a / Lp.supply a, rounding for pool
-  pool -> caller : n * pool.b / Lp.supply b, rounding for pool
+  anywhere -> pool : n Lp
+  pool -> anywhere : n * pool.a / Lp.supply a, rounding for pool
+  pool -> anywhere : n * pool.b / Lp.supply b, rounding for pool
 
 promise solvent: never lowers pool.a * pool.b / (Lp.supply * Lp.supply)
 promise exit: anyone can remove(n)
@@ -184,9 +184,9 @@ You don't have to mark everything `alone`. The compiler knows which actions add 
 ```diff
 # wrong.vow, from fair.vow
  sellA(n) by anyone
-   caller -> pool : n a
--  pool -> caller : n * price b, rounding for pool
-+  pool -> caller : n * n * price b, rounding for pool
+   anywhere -> pool : n a
+-  pool -> anywhere : n * price b, rounding for pool
++  pool -> anywhere : n * n * price b, rounding for pool
 ```
 
 ```console
@@ -236,14 +236,14 @@ Add a fee of 0.3% to `exchange.vow`: a parameter `fee: Fraction`, and `* (1 - fe
 +protocol Exchange(a: Asset, b: Asset, fee: Fraction)
 
  sellA(n) by anyone
-   caller -> pool : n a
--  pool -> caller : n * price b, rounding for pool
-+  pool -> caller : n * price * (1 - fee) b, rounding for pool
+   anywhere -> pool : n a
+-  pool -> anywhere : n * price b, rounding for pool
++  pool -> anywhere : n * price * (1 - fee) b, rounding for pool
 
  sellB(n) by anyone
-   caller -> pool : n b
--  pool -> caller : n / price a, rounding for pool
-+  pool -> caller : n / price * (1 - fee) a, rounding for pool
+   anywhere -> pool : n b
+-  pool -> anywhere : n / price a, rounding for pool
++  pool -> anywhere : n / price * (1 - fee) a, rounding for pool
 ```
 
 ```console
@@ -255,14 +255,14 @@ exit: proved
 ```diff
 # wrong.vow, from fee.vow
  sellA(n) by anyone
-   caller -> pool : n a
--  pool -> caller : n * price * (1 - fee) b, rounding for pool
-+  pool -> caller : n * price * (1 + fee) b, rounding for pool
+   anywhere -> pool : n a
+-  pool -> anywhere : n * price * (1 - fee) b, rounding for pool
++  pool -> anywhere : n * price * (1 + fee) b, rounding for pool
 
  sellB(n) by anyone
-   caller -> pool : n b
--  pool -> caller : n / price * (1 - fee) a, rounding for pool
-+  pool -> caller : n / price * (1 + fee) a, rounding for pool
+   anywhere -> pool : n b
+-  pool -> anywhere : n / price * (1 - fee) a, rounding for pool
++  pool -> anywhere : n / price * (1 + fee) a, rounding for pool
 ```
 
 ```console

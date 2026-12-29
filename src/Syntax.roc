@@ -65,7 +65,7 @@ Syntax :: [].{
     Action : {
         name : Str,
         params : List(Syntax.Param),
-        # `t in menu`: the caller picks one element of a list.
+        # `t in menu`: whoever acts picks one element of a list.
         choices : List(Syntax.Pick),
         by : List(Syntax.Exp),
         before : List(Syntax.Exp),

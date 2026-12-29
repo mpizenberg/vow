@@ -13,8 +13,8 @@ state Reserved(seller: Party, bidder: Party, price: Money, deadline: Time)
   staked by seller
 
 buy by anyone
-  caller -> seller : price
-  sale -> caller : rest
+  anywhere -> seller : price
+  sale -> anywhere : rest
 
 reprice(to: Money) by seller
   sale becomes sale(price: to)
@@ -23,15 +23,15 @@ delist by seller
   sale -> seller : rest
 
 sell by anyone
-  caller -> bidder : 1 item
-  bid -> caller : rest
+  anywhere -> bidder : 1 item
+  bid -> anywhere : rest
 
 retract by bidder
   bid -> bidder : rest
 
 accept(seller: Party) by anyone, before until
   pledge becomes reserved(seller, bidder, price, deadline)
-  caller -> reserved : 1 item
+  anywhere -> reserved : 1 item
 
 renege by bidder
   pledge -> bidder : rest

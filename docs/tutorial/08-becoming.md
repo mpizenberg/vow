@@ -20,14 +20,14 @@ cancel by writer
   listed -> writer : rest
 
 buy by anyone, before until
-  caller -> writer : premium
+  anywhere -> writer : premium
   listed becomes written(writer, give, strike, until)
-  written -> caller : listed.give Exercise
+  written -> anywhere : listed.give Exercise
 
 exercise(n) by anyone, before until
-  caller -> written : n Exercise
-  caller -> writer : n * strike, rounding for writer
-  written -> caller : n give
+  anywhere -> written : n Exercise
+  anywhere -> writer : n * strike, rounding for writer
+  written -> anywhere : n give
 
 lapse by writer, after until
   written -> writer : rest
@@ -66,14 +66,14 @@ cancel by writer
   listed -> writer : rest
 
 buy by anyone, before until
-  caller -> writer : premium
+  anywhere -> writer : premium
   listed becomes written(writer, give, strike, until)
-  written -> caller : listed.give Exercise
+  written -> anywhere : listed.give Exercise
 
 exercise(n) by anyone, before until
-  caller -> written : n Exercise
-  caller -> writer : n * strike, rounding for writer
-  written -> caller : n give
+  anywhere -> written : n Exercise
+  anywhere -> writer : n * strike, rounding for writer
+  written -> anywhere : n give
 
 lapse by writer, after until
   written -> writer : rest
@@ -189,9 +189,9 @@ could be skipped. The compiler refuses it:
 ```diff
 # wrong.vow, from option.vow
 -buy by anyone, before until
--  caller -> writer : premium
+-  anywhere -> writer : premium
 +buy(friend: Party) by anyone, before until
-+  caller -> friend : premium
++  anywhere -> friend : premium
 ```
 
 ```console
@@ -222,14 +222,14 @@ cancel by writer
   listed -> writer : rest
 
 buy(t in menu) by anyone, before t.until
-  caller -> writer : t.premium
+  anywhere -> writer : t.premium
   listed becomes written(writer, give, t.strike, t.until)
-  written -> caller : listed.give Exercise
+  written -> anywhere : listed.give Exercise
 
 exercise(n) by anyone, before until
-  caller -> written : n Exercise
-  caller -> writer : n * strike, rounding for writer
-  written -> caller : n give
+  anywhere -> written : n Exercise
+  anywhere -> writer : n * strike, rounding for writer
+  written -> anywhere : n give
 
 lapse by writer, after until
   written -> writer : rest
@@ -273,10 +273,10 @@ By mistake, `buy` issues two claims for each unit of Gold. Which promises fail? 
 ```diff
 # wrong.vow, from option.vow
  buy by anyone, before until
-   caller -> writer : premium
+   anywhere -> writer : premium
    listed becomes written(writer, give, strike, until)
--  written -> caller : listed.give Exercise
-+  written -> caller : 2 * listed.give Exercise
+-  written -> anywhere : listed.give Exercise
++  written -> anywhere : 2 * listed.give Exercise
 ```
 
 ```console

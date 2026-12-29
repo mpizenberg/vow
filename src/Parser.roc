@@ -636,8 +636,8 @@ expect {
         \\claim Share of Pool
         \\
         \\deposit(n) by anyone, before pool.end
-        \\  caller -> pool : n asset
-        \\  pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
+        \\  anywhere -> pool : n asset
+        \\  pool -> anywhere : n * Share.supply / pool.asset Share, rounding for pool
         \\
         \\promise fair: never lowers pool.asset / Share.supply
         \\promise exit: anyone can redeem(s) when s * pool.asset >= Share.supply

@@ -58,11 +58,11 @@ This has three consequences:
 | State | `state Pool holds asset` | Typed data and exact contents, genuine only if created by a valid action | Forged datums, stray assets, unchecked fields |
 | Claim | `claim Share of Pool` | A transferable token issued by a state; it is created when it leaves that state and destroyed when it returns | Unbacked shares and unsellable positions |
 | Action | `redeem(s) by anyone` | Who may act, when, and which flows result | Missing permission or time checks |
-| Flow | `caller -> pool : n asset` | Value moving from one party or state to another; one end is always the caller or a state of this protocol | Double satisfaction and lost value |
+| Flow | `anywhere -> pool : n asset` | Value moving from one party or state to another; one end is always `anywhere` or a state of this protocol | Double satisfaction and lost value |
 | Fact | `given price: Quote from oracle` | A statement checked in the same transaction | Unverified, stale or replayed information |
 | Promise | `promise fair: …` | A property to prove or assume | Hidden behavior |
 
-**Flow is the only way to move value.** Paying, depositing, issuing, burning and withdrawing are all flows, so an action reads like a ledger entry. A flow to someone else, such as `caller -> writer`, goes to their address, marked with the state that pays.
+**Flow is the only way to move value.** Paying, depositing, issuing, burning and withdrawing are all flows, so an action reads like a ledger entry. A flow to someone else, such as `anywhere -> writer`, goes to their address, marked with the state that pays.
 
 **Authority is a fact.** `by owner` means “given the owner’s approval”. The owner may be a key, a group such as `2 of [a, b, c]`, a script, or a smart account with its own spending rules.
 
@@ -108,7 +108,7 @@ A vault pools one asset and issues shares. The compiler tracks the share supply,
 The source is [vault.vow](protocols/vault.vow).
 
 - **Everyone gets the same price.** All deposits and withdrawals in a transaction use the value before it.
-- **No permission is needed to redeem.** Returning a share proves that the caller owned it.
+- **No permission is needed to redeem.** Whoever returns a share owned it.
 - **Exact contents block silent donations.** Assets sent to the address are not part of the genuine pool and cannot distort the share price.
 - **This is only the base case.** Lent-out assets, fees and losses need extra state and a stated order for absorbing losses.
 

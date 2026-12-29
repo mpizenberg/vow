@@ -4,17 +4,17 @@ state Account(owners: List<Key>, agent: Key, budget: Money, spent: Int, period: 
   holds budget
 
 control by 2 of owners
-  account -> caller : rest
+  account -> anywhere : rest
 
 spend(n) by agent, before renews
   require spent + n <= budget.amount
-  account -> caller : n budget.asset
+  account -> anywhere : n budget.asset
   account becomes account(spent: spent + n)
 
 renew(n, start: Time) by agent, after start
   require start >= renews
   require n <= budget.amount
-  account -> caller : n budget.asset
+  account -> anywhere : n budget.asset
   account becomes account(spent: n, renews: start + period)
 
 promise owned: 2 of owners can control

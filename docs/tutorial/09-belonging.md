@@ -21,31 +21,31 @@ state Loan(borrower: Owner, debt: Int, until: Time) of Pool
 let worth = (pool.asset + lent) / Share.supply
 
 open(n) by anyone
-  caller -> new pool(0) : n asset
-  pool -> caller : n Share
+  anywhere -> new pool(0) : n asset
+  pool -> anywhere : n Share
 
 deposit(n) by anyone
-  caller -> pool : n asset
-  pool -> caller : n / worth Share, rounding for pool
+  anywhere -> pool : n asset
+  pool -> anywhere : n / worth Share, rounding for pool
 
 redeem(s) by anyone
-  caller -> pool : s Share
-  pool -> caller : s * worth asset, rounding for pool
+  anywhere -> pool : s Share
+  pool -> anywhere : s * worth asset, rounding for pool
 
 borrow(d, c, until: Time, who: Owner) by anyone
   require c >= 2 * d
-  caller -> new loan(who, d, until) : c pledge
-  pool -> caller : d asset
+  anywhere -> new loan(who, d, until) : c pledge
+  pool -> anywhere : d asset
   pool becomes pool(lent: lent + d)
 
 repay by loan.borrower
-  caller -> pool : loan.debt * (1 + fee) asset, rounding for pool
-  loan -> caller : rest
+  anywhere -> pool : loan.debt * (1 + fee) asset, rounding for pool
+  loan -> anywhere : rest
   pool becomes pool(lent: lent - loan.debt)
 
 seize by anyone, after loan.until
-  caller -> pool : loan.debt * (1 + fee) asset, rounding for pool
-  loan -> caller : rest
+  anywhere -> pool : loan.debt * (1 + fee) asset, rounding for pool
+  loan -> anywhere : rest
   pool becomes pool(lent: lent - loan.debt)
 
 promise fair: never lowers worth
@@ -69,8 +69,8 @@ it. Look at what happens if `repay` forgets the bookkeeping:
 ```diff
 # wrong.vow, from credit.vow
  repay by loan.borrower
-   caller -> pool : loan.debt * (1 + fee) asset, rounding for pool
-   loan -> caller : rest
+   anywhere -> pool : loan.debt * (1 + fee) asset, rounding for pool
+   loan -> anywhere : rest
 -  pool becomes pool(lent: lent - loan.debt)
 +  pool becomes pool(lent: lent)
 ```
@@ -247,17 +247,17 @@ state Loan(borrower: Owner, debt: Int, until: Time) of Pool
   holds pledge, staked by borrower, where debt >= 1
 
 open(n) by anyone
-  caller -> new pool(0) : n asset
-  pool -> caller : n Share
+  anywhere -> new pool(0) : n asset
+  pool -> anywhere : n Share
 
 borrow(d, c, until: Time, who: Owner) by anyone
-  caller -> new loan(who, d, until) : c pledge
-  pool -> caller : d asset
+  anywhere -> new loan(who, d, until) : c pledge
+  pool -> anywhere : d asset
   pool becomes pool(lent: lent + d)
 
 take by anyone, after loan.until
-  loan -> caller : rest
-  caller -> pool : loan.pledge pledge
+  loan -> anywhere : rest
+  anywhere -> pool : loan.pledge pledge
   pool becomes pool(lent: lent - loan.debt)
 ```
 

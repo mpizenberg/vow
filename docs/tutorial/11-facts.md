@@ -20,8 +20,8 @@ buy by anyone
   require time since quote.at >= 0
   require time since quote.at <= 10 * minute
   require quote.price > 0
-  caller -> seller : usd * quote.price ada, rounding for seller
-  sale -> caller : rest
+  anywhere -> seller : usd * quote.price ada, rounding for seller
+  sale -> anywhere : rest
 
 cancel by seller
   sale -> seller : rest
@@ -109,8 +109,8 @@ check as well. Will the script accept a zero quote now?
    require time since quote.at >= 0
    require time since quote.at <= 10 * minute
 -  require quote.price > 0
--  caller -> seller : usd * quote.price ada, rounding for seller
-+  caller -> seller : usd / quote.price ada, rounding for seller
+-  anywhere -> seller : usd * quote.price ada, rounding for seller
++  anywhere -> seller : usd / quote.price ada, rounding for seller
 ```
 
 ```console
@@ -131,7 +131,7 @@ The rule now has `-1 + quote.price.num >= 0`. The price has to be above zero, be
 by it. You didn't ask for that.
 
 Think of a state that pays out at most `n / price`. After multiplying out, the script checks `got * price <=
-n`. At a price of zero this is always true, and the caller can take everything.
+n`. At a price of zero this is always true, and anyone can take everything.
 
 > **Inside the compiler.** Divisions disappear when both sides are multiplied by the divisor. This is only
 > right if the divisor is positive. A quotient in Vow remembers everything it was divided by, and each such
@@ -152,7 +152,7 @@ claim Unit of Rules
 state Holding(owner: Owner, token: Asset) holds token, staked by owner
 
 launch(issuer: Owner) by anyone
-  caller -> new rules(issuer, 0) : 2_000_000 ada
+  anywhere -> new rules(issuer, 0) : 2_000_000 ada
 
 issue(n, to: Owner) by issuer
   rules -> new holding(to, Unit) : n Unit
@@ -170,7 +170,7 @@ transfer(n, to: Owner) by owner
 
 close by owner
   require holding.token == 0
-  holding -> caller : rest
+  holding -> anywhere : rest
 
 promise sole: only transfer lowers holding.token
 promise inside: never lowers total holding.token

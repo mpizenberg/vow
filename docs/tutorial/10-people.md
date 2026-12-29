@@ -23,7 +23,7 @@ let hour = 3_600_000
 state Fund(owners: List<Key>, limit: Int, day: Time, spent: Int) holds ada
 
 close by 2 of owners
-  fund -> caller : rest
+  fund -> anywhere : rest
 
 pay(n, to: Party) by 1 of owners
   require spent + n <= limit
@@ -120,7 +120,7 @@ state Lot(seller: Party, item: Asset, money: Asset, bidder: Party, until: Time)
 
 raise(n, who: Party) by anyone, before until
   require n > lot.money
-  caller -> lot : n money
+  anywhere -> lot : n money
   lot -> bidder : lot.money money
   lot becomes lot(bidder: who)
 
@@ -180,10 +180,10 @@ state Jar(owner: Owner) holds ada, staked by anyone
 
 tip(n) by anyone
   require n >= 1
-  caller -> jar : n ada
+  anywhere -> jar : n ada
 
 empty by owner
-  jar -> caller : rest
+  jar -> anywhere : rest
 ```
 
 With `staked by anyone`, whoever creates the state picks a staking credential, or none. Alice lets Carol vote
@@ -232,7 +232,7 @@ protocol Hidden
 state Purse(owner: Stealth) holds ada
 
 spend by owner
-  purse -> caller : rest
+  purse -> anywhere : rest
 
 promise spendable: owner can spend
 ```

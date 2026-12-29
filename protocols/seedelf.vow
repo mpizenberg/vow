@@ -5,16 +5,16 @@ state Elf(owner: Stealth, tag: Bytes)
 claim Name of Elf
 
 plant(who: Stealth, words: Bytes, n) by anyone
-  caller -> new elf(who, words) : n ada
+  anywhere -> new elf(who, words) : n ada
 
 uproot by owner
-  elf -> caller : rest
+  elf -> anywhere : rest
 
 state Purse(owner: Stealth)
   holds ada
 
 spend by owner
-  purse -> caller : rest
+  purse -> anywhere : rest
 
 state Shelf holds ada
 

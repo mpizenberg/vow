@@ -9,11 +9,11 @@ state Sale(owner: Party, minimum: Int, until: Time, paid: Int)
 claim Ticket of Sale
 
 open(n, minimum, until: Time, owner: Party) by anyone
-  caller -> new sale(owner, minimum, until, 0) : n token
+  anywhere -> new sale(owner, minimum, until, 0) : n token
 
 contribute(n) by anyone, before until
-  caller -> sale : n money
-  sale -> caller : n Ticket
+  anywhere -> sale : n money
+  sale -> anywhere : n Ticket
 
 finish by anyone, after until
   require paid == 0 and Ticket.supply >= minimum
@@ -22,13 +22,13 @@ finish by anyone, after until
 
 collect(n) by anyone
   require paid == 1
-  caller -> sale : n Ticket
-  sale -> caller : n * sale.token / Ticket.supply token, rounding for sale
+  anywhere -> sale : n Ticket
+  sale -> anywhere : n * sale.token / Ticket.supply token, rounding for sale
 
 refund(n) by anyone, after until
   require paid == 0 and Ticket.supply < minimum
-  caller -> sale : n Ticket
-  sale -> caller : n money
+  anywhere -> sale : n Ticket
+  sale -> anywhere : n money
 
 close by owner, after until
   require Ticket.supply == 0

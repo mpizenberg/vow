@@ -14,12 +14,12 @@ move(me in roster.members, to in roster.members) by owner
   given roster: Roster from registry
   require me == owner
   holding -> new holding(to) : holding.token token
-  holding -> caller : rest
+  holding -> anywhere : rest
 
 seize(to in roster.members) by issuer
   given roster: Roster from registry
   holding -> new holding(to) : holding.token token
-  holding -> caller : rest
+  holding -> anywhere : rest
 
 promise sole: only transfer, move, seize lower holding.token
 promise inside: never lowers total holding.token

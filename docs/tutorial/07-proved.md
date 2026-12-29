@@ -126,12 +126,12 @@ state Pool holds asset
 claim Share of Pool
 
 open(n) by anyone
-  caller -> new pool : n asset
-  pool -> caller : n Share
+  anywhere -> new pool : n asset
+  pool -> anywhere : n Share
 
 redeem(s) by anyone
-  caller -> pool : s Share
-  pool -> caller : s asset
+  anywhere -> pool : s Share
+  pool -> anywhere : s asset
 
 promise backed: keeps pool.asset >= Share.supply
 promise exit: anyone can redeem(s)
@@ -185,8 +185,8 @@ protocol Shop
 state Sale(seller: Party, agent: Owner, money: Asset, price: Int) staked by seller
 
 buy by anyone
-  caller -> seller : price money
-  sale -> caller : rest
+  anywhere -> seller : price money
+  sale -> anywhere : rest
 
 raise(n, to: Asset) by agent
   require n >= price

@@ -28,13 +28,13 @@ settle by borrower, before deadline
   loan -> borrower : rest
 
 assign(to: Party) by anyone
-  caller -> loan : 1 Bond
+  anywhere -> loan : 1 Bond
   loan -> to : 1 Bond
   loan becomes loan(lender: to)
 
 seize by anyone, after deadline
-  caller -> loan : 1 Bond
-  loan -> caller : rest
+  anywhere -> loan : 1 Bond
+  loan -> anywhere : rest
 
 unlock by borrower, after release
   loan -> borrower : rest

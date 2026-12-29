@@ -10,12 +10,12 @@ state Pool holds asset
 claim Share of Pool
 
 open(n) by anyone
-  caller -> new pool : n asset
-  pool -> caller : n Share
+  anywhere -> new pool : n asset
+  pool -> anywhere : n Share
 
 redeem(s) by anyone
-  caller -> pool : s Share
-  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
+  anywhere -> pool : s Share
+  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
 
 promise fair: never lowers pool.asset / Share.supply
 ```
@@ -43,7 +43,7 @@ only a numerator, a denominator, and who gains the rest:
     s Share into the pool
     r asset out of the pool, where  r * Share.supply <= s * pool.asset
 
-Because the caller submits the transaction and can refuse it, only the other side needs protection. So one
+Because whoever acts signs the transaction and can refuse to, only the other side needs protection. So one
 inequality is enough, and it isn't an equation.
 
 ## 2. Adding up and eliminating
@@ -98,9 +98,9 @@ here.
 ```diff
 # wrong.vow, from short.vow
  redeem(s) by anyone
-   caller -> pool : s Share
--  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
-+  pool -> caller : s * pool.asset / Share.supply asset, rounding for caller
+   anywhere -> pool : s Share
+-  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
++  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for anywhere
 ```
 
 ```console

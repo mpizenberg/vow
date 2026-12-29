@@ -9,8 +9,8 @@ protocol Shop
 state Sale(seller: Party, price: Money) staked by seller
 
 buy by anyone
-  caller -> seller : price
-  sale -> caller : rest
+  anywhere -> seller : price
+  sale -> anywhere : rest
 
 cancel by seller
   sale -> seller : rest
@@ -170,8 +170,8 @@ protocol Shop
 state Sale(seller: Party, agent: Owner, price: Money) staked by seller
 
 buy by anyone
-  caller -> seller : price
-  sale -> caller : rest
+  anywhere -> seller : price
+  sale -> anywhere : rest
 
 cancel by seller
   sale -> seller : rest
@@ -298,9 +298,9 @@ protocol Gallery(gallery: Party, fee: Money)
 state Sale(seller: Party, price: Money) staked by seller
 
 buy by anyone
-  caller -> seller : price
-  caller -> gallery : fee
-  sale -> caller : rest
+  anywhere -> seller : price
+  anywhere -> gallery : fee
+  sale -> anywhere : rest
 
 cancel by seller
   sale -> seller : rest

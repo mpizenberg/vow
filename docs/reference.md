@@ -10,16 +10,16 @@ state Pool holds asset
 claim Share of Pool
 
 open(n) by anyone
-  caller -> new pool : n asset
-  pool -> caller : n Share
+  anywhere -> new pool : n asset
+  pool -> anywhere : n Share
 
 deposit(n) by anyone
-  caller -> pool : n asset
-  pool -> caller : n * Share.supply / pool.asset Share, rounding for pool
+  anywhere -> pool : n asset
+  pool -> anywhere : n * Share.supply / pool.asset Share, rounding for pool
 
 redeem(s) by anyone
-  caller -> pool : s Share
-  pool -> caller : s * pool.asset / Share.supply asset, rounding for pool
+  anywhere -> pool : s Share
+  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
 
 promise fair: never lowers pool.asset / Share.supply
 promise exit: anyone can redeem(s)
@@ -106,10 +106,10 @@ The lines below an action are flows, changes and requirements:
 
 | Line | Effect |
 | --- | --- |
-| `caller -> pool : n asset` | a flow |
+| `anywhere -> pool : n asset` | a flow |
 | `pool becomes pool(lent: lent + n)` | new fields. Those not mentioned stay |
 | `listed becomes written(writer, ...)` | the state turns into another kind |
-| `loan -> caller : rest` | the loan ends and the caller gets everything left after its other flows |
+| `loan -> anywhere : rest` | the loan ends, and everything left after its other flows can go anywhere |
 | `require n <= limit` | a condition |
 | `let x = ...` | a name. At the top level it can take parameters, and doesn't see those of actions |
 | `given q: Quote from oracle` | a fact |
@@ -118,14 +118,14 @@ The lines below an action are flows, changes and requirements:
 
 `from -> to : amount`
 
-Value moves between the caller, a state and a named person. The caller is everything else in the transaction,
-whoever it belongs to: only `by` says who must approve. One end is the caller or a state. The
+Value moves between a state, a named person and `anywhere`: everything else in the transaction, whoever it
+belongs to. No script checks that end, and only `by` says who must approve. One end is `anywhere` or a state. The
 amount is `n asset`, a `Money` such as `t.premium`, or `rest` to end a state and give its remainder to one person.
 `new pool(...)` creates a state, and later flows of the same action reach it as `pool`. An action on a state
 can create one state without claims beside it, of any kind: `coin -> new holding(to, Unit) : n Unit`.
 
-`caller -> c.to : price * c.share, each c in cuts, rounding for c` pays everyone in a list, each in an
-output of their own. Only the caller can, once in an action, and the amounts depend on nothing but the state and
+`anywhere -> c.to : price * c.share, each c in cuts, rounding for c` pays everyone in a list, each in an
+output of their own. It must come from `anywhere`, once in an action, and the amounts depend on nothing but the state and
 the element. If another payment comes first, these outputs have no datum, so nobody in the list should be a
 script that needs one.
 
@@ -139,7 +139,7 @@ script that needs one.
 - What an amount is divided by is at least 1, before and after every transaction. An action that would
   break this is refused.
 - An action whose conditions can never all hold is refused, as far as the prover can tell.
-- What the caller pays to themselves isn't checked.
+- What moves between a state and the only person who approves isn't checked, as with `anywhere`.
 - A `Party` that an action stores in a state must get something in the same transaction, if only their
   change. This proves that they can be paid later. A `Stealth` that an action stores is checked too, for
   8,000 lovelace.

@@ -5,11 +5,11 @@ state Card(shop: Party, asset: Asset, until: Time)
 claim Credit of Card
 
 issue(shop: Party, n, until: Time, money: Asset) by anyone
-  caller -> new card(shop, money, until) : n money
-  card -> caller : n Credit
+  anywhere -> new card(shop, money, until) : n money
+  card -> anywhere : n Credit
 
 spend(n) by anyone
-  caller -> card : n Credit
+  anywhere -> card : n Credit
   card -> shop : n asset
 
 reclaim by shop, after until

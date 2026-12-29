@@ -6,15 +6,15 @@ state Listing(seller: Party, price: Money, cuts: List<Cut>)
   staked by seller
 
 buy by anyone
-  caller -> seller : price
-  caller -> market : price * fee, rounding for market
-  caller -> c.to : price * c.share, each c in cuts, rounding for c
-  listing -> caller : rest
+  anywhere -> seller : price
+  anywhere -> market : price * fee, rounding for market
+  anywhere -> c.to : price * c.share, each c in cuts, rounding for c
+  listing -> anywhere : rest
 
 favor by desk
-  caller -> seller : price
-  caller -> c.to : price * c.share, each c in cuts, rounding for c
-  listing -> caller : rest
+  anywhere -> seller : price
+  anywhere -> c.to : price * c.share, each c in cuts, rounding for c
+  listing -> anywhere : rest
 
 reprice(to: Money) by seller
   listing becomes listing(price: to)
@@ -27,10 +27,10 @@ state Offer(bidder: Party, collection: Bytes, price: Money, cuts: List<Cut>)
 
 sell(item: Asset) by anyone
   require item.policy == collection
-  caller -> bidder : 1 item
-  caller -> market : price * fee, rounding for market
-  caller -> c.to : price * c.share, each c in cuts, rounding for c
-  offer -> caller : rest
+  anywhere -> bidder : 1 item
+  anywhere -> market : price * fee, rounding for market
+  anywhere -> c.to : price * c.share, each c in cuts, rounding for c
+  offer -> anywhere : rest
 
 retract by bidder
   offer -> bidder : rest

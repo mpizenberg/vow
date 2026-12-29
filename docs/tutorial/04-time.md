@@ -84,8 +84,8 @@ protocol Clearance
 state Lot(seller: Party, high: Int, drop: Int, start: Time) staked by seller
 
 buy by anyone, after start
-  caller -> seller : high - drop * time since start ada, rounding for seller
-  lot -> caller : rest
+  anywhere -> seller : high - drop * time since start ada, rounding for seller
+  lot -> anywhere : rest
 
 cancel by seller
   lot -> seller : rest
@@ -136,8 +136,8 @@ refuses every such formula, even one that only falls:
 ```diff
 # wrong.vow, from lot.vow
  buy by anyone, after start
--  caller -> seller : high - drop * time since start ada, rounding for seller
-+  caller -> seller : high - drop * time since start * time since start ada, rounding for seller
+-  anywhere -> seller : high - drop * time since start ada, rounding for seller
++  anywhere -> seller : high - drop * time since start * time since start ada, rounding for seller
 ```
 
 ```console
@@ -151,7 +151,7 @@ formula works:
 ```
 buy(moment: Time) by anyone, after moment
   require moment >= start
-  caller -> seller : high - drop * (moment - start) * (moment - start) ada
+  anywhere -> seller : high - drop * (moment - start) * (moment - start) ada
 ```
 
 The buyer would like a late moment, and `after moment` only allows one that has passed. The `require` matters too:
@@ -168,8 +168,8 @@ protocol Clearance
 state Lot(seller: Party, high: Int, start: Time) staked by seller
 
 buy by anyone
-  caller -> seller : high / time since start ada, rounding for seller
-  lot -> caller : rest
+  anywhere -> seller : high / time since start ada, rounding for seller
+  lot -> anywhere : rest
 ```
 
 ```console
@@ -223,7 +223,7 @@ $ vow check restart.vow
 restart.vow:7:3: `job.start` can't store the time, because a script only knows an interval. Take it as a parameter, and say `before` or `after` it.
 ```
 
-The error gives the solution. The caller proposes a moment, and `after` bounds it on one side:
+The error gives the solution. Whoever acts proposes a moment, and `after` bounds it on one side:
 
 ```
 restart(moment: Time) by boss, after moment
@@ -249,7 +249,7 @@ state Shelf(owner: Party, price: Money) staked by owner
 state Rented(owner: Party, price: Money, until: Time) staked by owner
 
 rent(start: Time) by anyone, before start
-  caller -> owner : price
+  anywhere -> owner : price
   shelf becomes rented(owner, price, start + day)
 
 expire by anyone, after until

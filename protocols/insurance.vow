@@ -14,32 +14,32 @@ let day = 86_400_000
 let worth = pool.asset / Share.supply
 
 open(n) by anyone
-  caller -> new pool(0) : n asset
-  pool -> caller : n Share
+  anywhere -> new pool(0) : n asset
+  pool -> anywhere : n Share
 
 deposit(n) by anyone
-  caller -> pool : n asset
-  pool -> caller : n / worth Share, rounding for pool
+  anywhere -> pool : n asset
+  pool -> anywhere : n / worth Share, rounding for pool
 
 redeem(s) by anyone
-  caller -> pool : s Share
-  pool -> caller : s * worth asset, rounding for pool
+  anywhere -> pool : s Share
+  pool -> anywhere : s * worth asset, rounding for pool
 
 insure(cover, start: Time, who: Owner) by anyone, before start, after start - day
-  caller -> new policy(who, cover, start) : 2_000_000 ada
-  caller -> pool : cover * rate asset, rounding for pool
+  anywhere -> new policy(who, cover, start) : 2_000_000 ada
+  anywhere -> pool : cover * rate asset, rounding for pool
   pool becomes pool(locked: locked + cover)
 
 settle by policy.owner
   given event: Event from oracle
   require event.at >= policy.start
   require event.at <= policy.start + term
-  pool -> caller : policy.cover * event.severity asset, rounding for pool
-  policy -> caller : rest
+  pool -> anywhere : policy.cover * event.severity asset, rounding for pool
+  policy -> anywhere : rest
   pool becomes pool(locked: locked - policy.cover)
 
 expire by anyone, after policy.start + term + grace
-  policy -> caller : rest
+  policy -> anywhere : rest
   pool becomes pool(locked: locked - policy.cover)
 
 promise covered: keeps pool.asset >= pool.locked

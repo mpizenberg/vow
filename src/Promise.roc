@@ -539,7 +539,7 @@ amounts = |deal| {
 # divides it or its direction depends on the state.
 expect {
     can_buy = |condition, price| {
-        source = "protocol P\n\nstate Lot(seller: Party, high: Int, up: Int, down: Int, start: Time) staked by seller, where ${condition}\n\nbuy by anyone, after start\n  caller -> seller : ${price} ada, rounding for seller\n  lot -> caller : rest\n\npromise open: anyone can buy\n"
+        source = "protocol P\n\nstate Lot(seller: Party, high: Int, up: Int, down: Int, start: Time) staked by seller, where ${condition}\n\nbuy by anyone, after start\n  anywhere -> seller : ${price} ada, rounding for seller\n  lot -> anywhere : rest\n\npromise open: anyone can buy\n"
         syntax = Parser.parse(source)?
         Promise.judge(syntax, Tighten.checked(Elab.protocol(syntax)?)?).map_ok(|all| all.map(|p| p.verdict))
     }

@@ -4,12 +4,12 @@ state Lot(seller: Party, asset: Asset, high: Int, low: Int, start: Time, length:
   staked by seller, where high >= low
 
 buy by anyone, after start, before start + length
-  caller -> seller : high - (high - low) * time since start / length asset, rounding for seller
-  lot -> caller : rest
+  anywhere -> seller : high - (high - low) * time since start / length asset, rounding for seller
+  lot -> anywhere : rest
 
 late by anyone, after start + length
-  caller -> seller : low asset
-  lot -> caller : rest
+  anywhere -> seller : low asset
+  lot -> anywhere : rest
 
 cancel by seller
   lot -> seller : rest

@@ -428,7 +428,7 @@ picked = |u| match u.staked {
     Err(_) => Err(NoStake)
 }
 
-# What an action needs to know for the new states whose staking its caller picks.
+# What an action needs to know for the new states whose staking whoever acts picks.
 picks : Model.Deal, Try(Ledger.Cred, [NoStake]) -> List((Str, Const))
 picks = |deal, stake| deal.creates.concat(deal.payments.join_map(|p| p.made.map_ok(|c| [c]) ?? [])).join_map(|c| match c.stake {
     Free(name) => [(name, Const.CData(Ledger.stake_data(stake)))]
@@ -931,7 +931,7 @@ by_rule = |scene, kind, state, r, published, value, e| {
             made = born(scene, { ..c, holds: [] }, number, after, e)?
             Ok(made.output)
         }
-        Ends(_) | Closes(_) => Err(Gone)
+        Ends(_) | Closes => Err(Gone)
         _ => return error(e.at, "I can't build a transaction that uses `${r.name}`.")
     }
     ended = if next.is_ok() { [] } else { issued(kind, own_id).map(|name| (name, Ledger.amount(after, script.hash, name))).drop_if(|(_, n)| n.is_zero()) }

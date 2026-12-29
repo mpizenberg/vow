@@ -322,7 +322,7 @@ sealing_rule : Str -> Rule.Rule
 sealing_rule = |whole| { ..bare_rule(whole), name: Lower.sealed }
 
 bare_rule : Str -> Rule.Rule
-bare_rule = |kind| { name: "", kind, actions: [], hints: [], facts: [], changes: [], payments: [], side: Err(NoSide), next: Ends(Err(ToCaller)), reads: [] }
+bare_rule = |kind| { name: "", kind, actions: [], hints: [], facts: [], changes: [], payments: [], side: Err(NoSide), next: Ends(Err(Anywhere)), reads: [] }
 
 # Replaces the names of constants and of parts of the transaction, until none is left. The state is
 # an input, a new output, or all that there is.
@@ -815,12 +815,12 @@ spending = |kind, rule| {
         Ends(Ok(address)) => Expr.Formula.All([everything_to(address), forgotten].concat(unsealed))
         Ends(Err(_)) => Expr.Formula.All([forgotten].concat(unsealed))
         # The whole supply disappears, so no claim remains.
-        Closes(_) => Expr.Formula.All([burnt(minted_claims, Expr.int(Model.whole_supply))].concat(unsealed))
+        Closes => Expr.Formula.All([burnt(minted_claims, Expr.int(Model.whole_supply))].concat(unsealed))
         Appears(_) => Expr.Formula.Reject
     }
     # A state that ends burns the whole supply of its seals, so they must all be back.
     burns = |f| match (rule.next, kind.seal, f) {
-        (Ends(_), Ok(seal), IsZero(p)) | (Closes(_), Ok(seal), IsZero(p)) => Poly.vars(p) == [Rule.quantity(kind, seal)]
+        (Ends(_), Ok(seal), IsZero(p)) | (Closes, Ok(seal), IsZero(p)) => Poly.vars(p) == [Rule.quantity(kind, seal)]
         _ => Bool.False
     }
     others = paid.append(next)

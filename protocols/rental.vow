@@ -9,11 +9,11 @@ state Rented(owner: Party, price: Money, period: Duration, renter: Party, until:
   staked by renter
 
 rent(start: Time, who: Party) by anyone, before start, after start - day
-  caller -> owner : price
+  anywhere -> owner : price
   listed becomes rented(owner, price, period, who, start + period)
 
 extend by anyone, before until
-  caller -> owner : price
+  anywhere -> owner : price
   rented becomes rented(until: until + period)
 
 expire by anyone, after until

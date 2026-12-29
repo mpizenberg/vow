@@ -6,9 +6,9 @@ promise fails.
 
 ```
 exercise(n) by anyone, before until
-  caller -> written : n Exercise
-  caller -> writer : n * strike, rounding for writer
-  written -> caller : n give
+  anywhere -> written : n Exercise
+  anywhere -> writer : n * strike, rounding for writer
+  written -> anywhere : n give
 
 promise covered: anyone can exercise(n)
 promise proceeds: exercise -> writer : (Exercise.supply - final Exercise.supply) * strike

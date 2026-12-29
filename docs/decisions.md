@@ -29,6 +29,18 @@ for two Vow states. A careless foreign contract could still count it as its own.
 says so. Money for whoever holds a claim cannot be sent to an address, so it stays in a state until
 the holder takes it. "Set aside" is then an ordinary state and no longer a concept.
 
+## A flow says which end no script checks
+
+*Rejected: `caller`, for whatever is neither a state nor someone named.*
+
+On chains with accounts the caller is one identity that a contract sees. Here it was the part of the
+transaction that no script looks at, and with `caller` at both ends of a deposit, a reader asked whether one
+person had to be both. `by` says who approves, so a flow only has to say that value can come from or go to
+`anywhere`.
+
+The compiler could do without a word, as in `sale -> : rest`. But a seller that someone forgot to write would
+then give the sale away, and the source would not say so. What isn't checked has to be written.
+
 ## Flows also say how states end and what people are owed
 
 Giving away `rest` ends the state. A separate `ends as` named an outcome that neither scripts nor
@@ -236,7 +248,7 @@ transfer dearer. What remains is that an empty holding can be closed, which give
 *Rejected: requiring the exact rounded amount.*
 
 `rounding for pool` compiles to one inequality without any division: the pool gets at least what is
-due. The caller may give more than needed. Exactness would need both inequalities, and would only
+due. Anyone may give more than needed. Exactness would need both inequalities, and would only
 stop people from being generous. Fractions therefore cannot be stored in a whole field: the action
 takes the number as a parameter and states the inequality.
 
