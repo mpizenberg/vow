@@ -263,6 +263,6 @@ which nobody else can do for them.
 | `vow check F` | proves the promises |
 | `vow rules F` | shows what each script checks, for any mix of actions |
 | `vow play F J` | runs a journey and shows what each transaction costs |
-| `vow counterexample F P` | gives a transaction that breaks promise `P` |
+| `vow counterexample F P` | gives a transaction that breaks promise `P`, with scripts that check the same as those of `vow build` but cost more |
 | `vow build F J` | gives the scripts, what their redeemers hold, the tests, and the status of every promise |
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |

@@ -501,7 +501,7 @@ where Aiken still won.
 The search compiles the largest script hundreds of times, which takes 10 seconds. It tries every candidate
 at the start and at the end, and only those that helped in between. A switch says which way each case
 takes and has each way once. When every case had its own copy, groups within groups took 87 seconds. Proving doesn't
-wait for it.
+wait for it, and neither does a counterexample: any script that checks the same can show that it is accepted.
 
 *Rejected: a random search that can undo its choices.* With thousands of tries for each script, and up to 15 minutes for each
 protocol, it lowered what the scripts cost by 1.2%, which is 0.1% of the fees. Ten times more tries hardly found more.

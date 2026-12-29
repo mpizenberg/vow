@@ -18,21 +18,25 @@ import Unique
 import Uplc
 
 Gen :: [].{
+    ## A script made without looking for a cheaper one, which takes no time.
+    draft : Expr.Formula -> Uplc
+    draft = |formula| {
+        (graph, goals) = Graph.goals(Graph.empty, formula)
+        Uplc.Lam(context, plain(graph, goals).best.term)
+    }
+
+    ## The cheapest script found.
     script : Expr.Formula -> Uplc
     script = |formula| {
         (bare, goals) = Graph.goals(Graph.empty, formula)
         (graph, templates) = Share.templates(bare, goals)
-        plain = |begin| {
-            blank = { goals: begin, templates: [], unnamed: [], best: { term: Uplc.Error, fee: 18446744073709551615 } }
-            cheaper(graph, blank, blank)
-        }
-        first = with_functions(graph, templates, plain(goals))
+        first = with_functions(graph, templates, plain(graph, goals))
         # Few templates ever help, and those that don't help first rarely do before the end.
         again = |plan| with_functions(graph, first.templates, plan)
         # Functions and groups compete for the same savings, so either can come first.
         joined = Group.candidates(goals).keep_if(|c| c.members.len() > 2).fold(goals, Group.join)
         one = again(with_groups(graph, first))
-        two = again(with_groups(graph, again(plain(joined))))
+        two = again(with_groups(graph, again(plain(graph, joined))))
         best = if one.best.fee < two.best.fee { one } else { two }
         Uplc.Lam(context, without_names(graph, with_functions(graph, templates, with_groups(graph, best))).best.term)
     }
@@ -42,6 +46,13 @@ Written : { term : Uplc, fee : U64 }
 
 # `unnamed` has the values that are computed at each use.
 Plan : { goals : List(Graph.Goal), templates : List(Share.Template), unnamed : List(U64), best : Written }
+
+# Nothing shared but the values that a path uses again.
+plain : Graph, List(Graph.Goal) -> Plan
+plain = |graph, goals| {
+    blank = { goals, templates: [], unnamed: [], best: { term: Uplc.Error, fee: 18446744073709551615 } }
+    cheaper(graph, blank, blank)
+}
 
 cheaper : Graph, Plan, Plan -> Plan
 cheaper = |graph, plan, changed| {

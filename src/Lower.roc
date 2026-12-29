@@ -3,7 +3,6 @@
 import Const
 import Data
 import Expr
-import Gen
 import Int
 import Model
 import Poly
@@ -43,8 +42,8 @@ Lower :: [].{
 
     ## Compiles every kind of state. Those that belong to another one share its script. Parameters
     ## are given as the slots they would take in a datum.
-    scripts : Tighten.Checked, List(Data) -> Try(List(Lower.Script), Syntax.Error)
-    scripts = |unknown, params| {
+    scripts : Tighten.Checked, List(Data), (Expr.Formula -> Uplc) -> Try(List(Lower.Script), Syntax.Error)
+    scripts = |unknown, params, compile| {
         checked = with_numbers(unknown, params)
         protocol = checked.protocol
         for k in protocol.kinds.keep_if(|x| x.seed.is_ok()) {
@@ -62,7 +61,7 @@ Lower :: [].{
         while !$left.is_empty() {
             match $left.find_first_index(|group| needs(protocol, group).all(|n| $done.any(|s| s.kind.name == n))) {
                 Ok(i) => {
-                    built = script(checked, params, $done, $left.get(i) ?? [])?
+                    built = script(checked, params, compile, $done, $left.get(i) ?? [])?
                     $done = $done.concat(built)
                     $left = $left.drop_at(i)
                 }
@@ -258,8 +257,8 @@ needs = |protocol, group| {
 }
 
 # A script for a kind of state and those that belong to it.
-script : Tighten.Checked, List(Data), List(Lower.Script), List(Model.Kind) -> Try(List(Lower.Script), Syntax.Error)
-script = |checked, params, done, group| {
+script : Tighten.Checked, List(Data), (Expr.Formula -> Uplc), List(Lower.Script), List(Model.Kind) -> Try(List(Lower.Script), Syntax.Error)
+script = |checked, params, compile, done, group| {
     whole = group.first() ? |_| { at: { line: 1, col: 1 }, message: "no state" }
     rules = group.join_map(|k| checked.spends.keep_if(|r| r.kind == k.name).map(|r| (k, r)))
     mints = if whole.claim.is_ok() { checked.creates.keep_if(|r| r.kind == whole.name) } else { [] }
@@ -285,19 +284,18 @@ script = |checked, params, done, group| {
     } else {
         spend
     })
-    program = Gen.script(formula)
-    code = Uplc.to_script(program)
+    code = Uplc.to_script(compile(formula))
     if !Validate.same(formula, code) {
         return Err({ at: { line: 1, col: 1 }, message: "The script for `${whole.name}` doesn't do what the source says. This is a bug in the compiler." })
     }
     cases = |parts| parts.map(|p| { rule: p.rule, hints: p.hints })
-    group.map_try(|kind| Ok({ kind, code, hash: Uplc.script_hash(code), spends: cases(spend_parts), mints: if kind.name == whole.name { cases(mint_parts) } else { [] }, test: test(checked.protocol, params, kind)? }))
+    group.map_try(|kind| Ok({ kind, code, hash: Uplc.script_hash(code), spends: cases(spend_parts), mints: if kind.name == whole.name { cases(mint_parts) } else { [] }, test: test(checked.protocol, params, compile, kind)? }))
 }
 
 # A program that a wallet runs on the output of a state that no script made. It accepts when proofs
 # hold for it.
-test : Model.Protocol, List(Data), Model.Kind -> Try(Try(List(U8), [NoTest]), Syntax.Error)
-test = |protocol, params, kind| match Tighten.test(protocol, kind) {
+test : Model.Protocol, List(Data), (Expr.Formula -> Uplc), Model.Kind -> Try(Try(List(U8), [NoTest]), Syntax.Error)
+test = |protocol, params, compile, kind| match Tighten.test(protocol, kind) {
     Err(NoTest) => Ok(Err(NoTest))
     Ok(facts) => {
         rule = { ..bare_rule(kind.name), reads: kind.reads.concat(protocol.param_reads) }
@@ -318,7 +316,7 @@ test = |protocol, params, kind| match Tighten.test(protocol, kind) {
             _ => fact(q, f, 0, [])
         })))
         settled = Expr.settled(Expr.map(formula, expand(params, [], [kind], kind, rule, Alone)))
-        code = Uplc.to_script(Gen.script(settled))
+        code = Uplc.to_script(compile(settled))
         if Validate.same(settled, code) { Ok(Ok(code)) } else {
             Err({ at: { line: 1, col: 1 }, message: "The test of `${kind.name}` doesn't do what the source says. This is a bug in the compiler." })
         }

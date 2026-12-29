@@ -6,6 +6,7 @@ import Const
 import Data
 import Expr
 import G1
+import Gen
 import Int
 import Kind
 import Ledger
@@ -45,7 +46,8 @@ Play :: [].{
     }
 
     ## A transaction that uses a rule, with the numbers that a counterexample gives. The rest is made
-    ## up: names of people and assets, and how much ada everyone has.
+    ## up: names of people and assets, and how much ada everyone has. What the scripts accept doesn't
+    ## depend on what they cost, so these are the first ones.
     example : Syntax.Protocol, Tighten.Checked, Rule.Rule, List((Str, Int)) -> Try(Play.Played, Syntax.Error)
     example = |source, checked, r, numbers| {
         nowhere = { line: 1, col: 1 }
@@ -54,7 +56,7 @@ Play :: [].{
         choice = deals.join_map(|d| d.choices).first() ?? "each"
         fill = |type, path| filled(source, type, path, choice, value)
         given = source.params.join_map(|p| fill(p.type, p.name)).concat(seeds(source))
-        scripts = Lower.scripts(checked, given)?
+        scripts = Lower.scripts(checked, given, Gen.draft)?
         world = { source, protocol: checked.protocol, given, scripts, live: [], spent: [], count: 0 }
         find_kind = |name| checked.protocol.kinds.find_first(|k| k.name == name).map_err(|_| { at: nowhere, message: "There is no state called `${name}`." })
         kind = find_kind(r.kind)?

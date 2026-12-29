@@ -108,16 +108,17 @@ $ vow check wrong.vow
 fair: NOT PROVED for redeem, for example with share.supply going from 2 to 1, pool.asset going from 1 to 0, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
-590291010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83
+5902b0010100232323293754009229001914800c8a40064526ea800a4526ea8022452007229006c9bac00a914802c8a40064
 ```
 
 Here `cut` shows only the first 100 characters. Take it off to get both hex strings on each line,
-the script followed by its context. With the Rust evaluator built by `./verify`, try an independent
+the script followed by its context. This script checks the same as the one you would deploy, but the compiler
+hasn't looked for a cheaper one yet, which is step 6 below. With the Rust evaluator built by `./verify`, try an independent
 replay from the `play` directory.
 
 ```console
 $ vow counterexample wrong.vow fair | ../measure/target/release/measure
-ok 21069561 38798
+ok 15515054 34473
 ```
 
 `ok` means the evaluator saw the script accept. The property failed precisely because that transaction

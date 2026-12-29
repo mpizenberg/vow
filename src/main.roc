@@ -9,6 +9,7 @@ import Cek
 import Const
 import Data
 import Elab
+import Gen
 import Hex
 import Int
 import Ledger
@@ -114,7 +115,7 @@ played! = |file, story, blueprints, show| {
         protocol = in_source(Elab.protocol(syntax))?
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
-        compiled = in_source(Lower.scripts(in_source(Tighten.checked(protocol))?, params))?
+        compiled = in_source(Lower.scripts(in_source(Tighten.checked(protocol))?, params, Gen.script))?
         version = |scripts| Ok({ scripts, done: in_story(Play.play(syntax, protocol, params, scripts, journey))? })
         ours = version(compiled)?
         var $others = []
@@ -196,7 +197,7 @@ build = |source, journey_text| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
     params = Play.params(syntax, Parser.journey(journey_text)?)?
-    manifest(syntax, checked, Lower.scripts(checked, params)?)
+    manifest(syntax, checked, Lower.scripts(checked, params, Gen.script)?)
 }
 
 rules : Str -> Try(Str, Syntax.Error)
