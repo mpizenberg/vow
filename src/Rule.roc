@@ -256,12 +256,15 @@ Rule :: [].{
 
     ## States a polynomial with final amounts instead of net changes.
     through_finals : Model.Kind, Rule.Rule, Poly -> Poly
-    through_finals = |kind, r, p| Poly.replace(p, r.changes.map(|c| {
-        name = Rule.quantity(kind, c.asset)
-        change = Poly.minus(Poly.named("final ${name}"), Poly.named(name))
-        { name: Rule.net(c.asset.key), value: if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change } }
-    }))
+    through_finals = |kind, r, p| final_amounts(kind, r.changes, p)
 }
+
+final_amounts : Model.Kind, List(Rule.Line), Poly -> Poly
+final_amounts = |kind, changes, p| Poly.replace(p, changes.map(|c| {
+    name = Rule.quantity(kind, c.asset)
+    change = Poly.minus(Poly.named("final ${name}"), Poly.named(name))
+    { name: Rule.net(c.asset.key), value: if Ok(c.asset.key) == kind.claim { Poly.negate(change) } else { change } }
+}))
 
 # What is left of the assets that a rule moves, by the names that the state had for them.
 remaining : Model.Kind, Rule.Rule -> List({ name : Str, value : Poly })
@@ -486,7 +489,7 @@ rule = |kind, all, deals| {
     facts = Rule.throughout(first, $sum.facts.map(|f| Model.Fact.map(f, |p| in_total(finals(p)))))?
     nets = $sum.nets.map(|n| { ..n, amount: in_total(n.amount) }).drop_if(|n| Poly.is_zero(n.amount))
     not_zero = deals.join_map(Rule.divisors)
-    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made.map_ok(|c| in_creation(c, in_total)), beside: $sum.beside.map_ok(|c| in_creation(c, in_total)), ends }, not_zero)
+    solved = solve({ unknown: $sum.unknown, facts, nets, made: $sum.made.map_ok(|c| in_creation(c, in_total)), beside: $sum.beside.map_ok(|c| in_creation(c, in_total)), ends }, not_zero, |p| final_amounts(kind, nets, p))
     # An asset that the source doesn't list as held is only read where it moves, or where the state
     # comes to hold it.
     unlisted = nets.map(|n| n.asset).concat(made.map_ok(|c| c.assets.map(|a| a.asset).drop_if(|a| nets.any(|n| n.asset.key == a.key))) ?? []).drop_if(|a| Ok(a.key) == kind.claim or kind.holds.any(|h| h.asset.key == a.key))
@@ -519,11 +522,8 @@ rule = |kind, all, deals| {
 
 # Expresses all facts through the net changes, which outputs show, and as few other unknown
 # amounts as possible. Those that remain have to be in the redeemer.
-solve : Sum, List(Poly) -> Sum
-solve = |sum, not_zero| {
-    # Elimination needs unknown amounts that do not multiply each other.
-    tangled = sum.facts.join_map(polys_of).concat(sum.nets.map(|n| n.amount))
-        .any(|p| p.terms.any(|t| t.vars.count_if(|v| sum.unknown.contains(v)) > 1))
+solve : Sum, List(Poly), (Poly -> Poly) -> Sum
+solve = |sum, not_zero, by_finals| {
     var $sum = sum
     # Name everything that the next output shows, and express the unknown amounts through it.
     var $i = 0.U64
@@ -545,7 +545,7 @@ solve = |sum, not_zero| {
     # Rounded amounts, which come last, only meet the bounds of their own flow.
     for u in $sum.unknown.iter_rev() {
         exposed = $sum.nets.any(|n| Poly.mentions(n.amount, u)) or made_polys($sum).any(|p| Poly.mentions(p, u))
-        match if tangled or exposed { Err(Stuck) } else { eliminate($sum.facts, u, not_zero) } {
+        match if exposed { Err(Stuck) } else { eliminate($sum.facts, u, not_zero, by_finals) } {
             Ok(facts) => {
                 $sum = { ..$sum, facts }
             }
@@ -606,8 +606,8 @@ is_unit = |p| p == Poly.of(1) or p == Poly.of(-1)
 # Fourier-Motzkin: some value of `name` satisfies all facts exactly when every lower bound is at
 # most every upper bound. Where a factor is zero, the rest alone must not be negative, which only a
 # bound on the other side with a positive factor still says.
-eliminate : List(Model.Fact), Str, List(Poly) -> Try(List(Model.Fact), [Stuck])
-eliminate = |facts, name, not_zero| {
+eliminate : List(Model.Fact), Str, List(Poly), (Poly -> Poly) -> Try(List(Model.Fact), [Stuck])
+eliminate = |facts, name, not_zero, seen| {
     constant = |p| p.terms.any(|t| t.vars.is_empty())
     term_is_positive = |t| constant(Poly.simplest({ terms: [t] }, not_zero))
     positive = |part| Poly.simplest(part.factor, not_zero).terms.any(term_is_positive)
@@ -618,9 +618,9 @@ eliminate = |facts, name, not_zero| {
         match f {
             AtLeastZero(p) if Poly.mentions(p, name) => {
                 part = Poly.linear_in(p, name)
-                if Poly.all_positive(part.factor) {
+                if Poly.all_positive(seen(part.factor)) {
                     $lower = $lower.append(part)
-                } else if Poly.all_positive(Poly.negate(part.factor)) {
+                } else if Poly.all_positive(seen(Poly.negate(part.factor))) {
                     $upper = $upper.append({ factor: Poly.negate(part.factor), rest: part.rest })
                 } else {
                     return Err(Stuck)
@@ -648,10 +648,18 @@ expect {
     due = at_least(Poly.minus(Poly.named("paid"), Poly.times(n, price)))
     least = |factor| at_least(Poly.minus(Poly.times(n, factor), Poly.named("got")))
     joined = |factor| at_least(Poly.minus(Poly.times(Poly.named("paid"), factor), Poly.times(Poly.named("got"), price)))
-    eliminate([due], "n", []) == Err(Stuck)
-        and eliminate([due, least(price)], "n", []) == Err(Stuck)
-            and eliminate([due, least(Poly.of(1))], "n", []) == Ok([joined(Poly.of(1))])
-                and eliminate([due, least(price)], "n", [price]) == Ok([joined(price)])
+    eliminate([due], "n", [], |p| p) == Err(Stuck)
+        and eliminate([due, least(price)], "n", [], |p| p) == Err(Stuck)
+            and eliminate([due, least(Poly.of(1))], "n", [], |p| p) == Ok([joined(Poly.of(1))])
+                and eliminate([due, least(price)], "n", [price], |p| p) == Ok([joined(price)])
+}
+
+# What is left of an amount isn't negative, though a difference looks as if it could be.
+expect {
+    v = |name| Poly.named(name)
+    facts = [Poly.minus(v("paid"), v("n")), Poly.minus(Poly.times(v("n"), Poly.minus(v("held"), v("gone"))), v("got"))].map(|p| Model.Fact.AtLeastZero(p))
+    by_finals = |p| Poly.replace(p, [{ name: "gone", value: Poly.minus(v("held"), v("left")) }])
+    eliminate(facts, "n", [], |p| p) == Err(Stuck) and eliminate(facts, "n", [], by_finals).is_ok()
 }
 
 # Removes facts that hold by themselves, repeated facts and common factors that are not zero.
@@ -735,7 +743,7 @@ opening = |kind, d| {
     # Typed parameters are only given where the new state doesn't show them.
     typed = d.reads.keep_if(|x| Expr.free(x.expr).any(|n| n.starts_with("arg:"))).map(|x| x.name)
     sum = add_moves({ unknown: d.params.concat(typed), facts: d.facts.concat(positive).concat(typed.map(|n| Model.Fact.AtLeastZero(Poly.named(n)))).concat(forward(created.holds, Bool.False)), nets: [], made: Ok(created), beside: Err(Nothing), ends: Bool.False }, d.action, created.holds)
-    solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) }, Rule.divisors(d))
+    solved = solve({ ..sum, made: Ok({ ..created, holds: [] }) }, Rule.divisors(d), |p| p)
     first_amounts = solved.nets.map(|n| {
         first_amount = Poly.named(created.assets.find_first(|a| a.asset.key == n.asset.key).map_ok(|a| a.name) ?? Rule.quantity(kind, n.asset))
         amount = if Ok(n.asset.key) == kind.claim { Poly.negate(first_amount) } else { first_amount }

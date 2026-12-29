@@ -161,7 +161,7 @@ exit: proved
 
 ```console
 $ vow check wrong.vow | grep solvent
-solvent: NOT PROVED for sell_a + sell_b + remove, for example with sell_a.n = 0, sell_b.n = 1, `sell_a` moving 0, `sell_b` moving 15, lp.supply going from 1828782020630234 to 472189487316297, pool.b going from 1 to 2, pool.a going from 30 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sell_a + sell_b + remove, for example with lp.supply going from 2 to 1, pool.b going from 1 to 2, pool.a going from 9 to 1, sell_a.n = 0, sell_b.n = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 Here is how someone would use it. Alice and Mallory each own half of a pool with 100 Gold and 400 Usd. Mallory
