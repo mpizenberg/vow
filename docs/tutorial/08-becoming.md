@@ -14,7 +14,7 @@ state Listed(writer: Party, premium: Money, give: Asset, strike: Price, until: T
 state Written(writer: Party, give: Asset, strike: Price, until: Time)
   holds give, staked by writer
 
-claim Exercise of Written
+claim call of Written
 
 cancel by writer
   listed -> writer : rest
@@ -22,10 +22,10 @@ cancel by writer
 buy by anyone, before until
   anywhere -> writer : premium
   listed becomes written(writer, give, strike, until)
-  written -> anywhere : listed.give Exercise
+  written -> anywhere : listed.give call
 
 exercise(n) by anyone, before until
-  anywhere -> written : n Exercise
+  anywhere -> written : n call
   anywhere -> writer : n * strike, rounding for writer
   written -> anywhere : n give
 
@@ -43,7 +43,7 @@ protocol, and the option never knows who has it.
 
 ```console
 $ vow check call.vow
-covered: NOT PROVED for exercise, for example with exercise.n = 1, written.give = 0, Exercise.supply = 2, written.strike.den = 1, written.strike.num = 0, written.until = 1, a transaction valid from 0 to 1.
+covered: NOT PROVED for exercise, for example with exercise.n = 1, written.give = 0, call.supply = 2, written.strike.den = 1, written.strike.num = 0, written.until = 1, a transaction valid from 0 to 1.
 ```
 
 In the example, more claims are out than the option has Gold. You know that `buy` hands out exactly
@@ -58,9 +58,9 @@ state Listed(writer: Party, premium: Money, give: Asset, strike: Price, until: T
   holds give, staked by writer
 
 state Written(writer: Party, give: Asset, strike: Price, until: Time)
-  holds give, staked by writer, where written.give == Exercise.supply
+  holds give, staked by writer, where written.give == call.supply
 
-claim Exercise of Written
+claim call of Written
 
 cancel by writer
   listed -> writer : rest
@@ -68,10 +68,10 @@ cancel by writer
 buy by anyone, before until
   anywhere -> writer : premium
   listed becomes written(writer, give, strike, until)
-  written -> anywhere : listed.give Exercise
+  written -> anywhere : listed.give call
 
 exercise(n) by anyone, before until
-  anywhere -> written : n Exercise
+  anywhere -> written : n call
   anywhere -> writer : n * strike, rounding for writer
   written -> anywhere : n give
 
@@ -81,8 +81,8 @@ lapse by writer, after until
 promise covered: anyone can exercise(n)
 promise apart: never exercise with lapse
 promise back: writer can lapse
-promise paid: exercise -> writer : (Exercise.supply - final Exercise.supply) * strike
-promise sole: only exercise lowers Exercise.supply
+promise paid: exercise -> writer : (call.supply - final call.supply) * strike
+promise sole: only exercise lowers call.supply
 ```
 
 ```
@@ -127,16 +127,16 @@ has to preserve it, and `buy` has to make it true.
 $ vow rules option.vow | awk -v RS= '/Written: exercise/'
 Written: exercise
   no hints
-  fact 4611686018427387903 - Exercise.supply >= 0
+  fact 4611686018427387903 - call.supply >= 0
   fact written.until - now.until >= 0
-  fact -1 + net:Exercise >= 0
-  fact paid:0:written.strike.asset * written.strike.den - net:Exercise * written.strike.num >= 0
-  change Exercise: net:Exercise
-  change written.give: -net:Exercise
+  fact -1 + net:call >= 0
+  fact paid:0:written.strike.asset * written.strike.den - net:call * written.strike.num >= 0
+  change call: net:call
+  change written.give: -net:call
   pays written.strike.asset: paid:0:written.strike.asset to written.writer
 ```
 
-There is no such check. The change of `written.give` is `-net:Exercise`, so both sides fall together, and
+There is no such check. The change of `written.give` is `-net:call`, so both sides fall together, and
 the compiler proved that. Only the birth of the state checks it:
 
 ```console
@@ -149,10 +149,10 @@ Written: buy
   fact written.give.name is at most 64 bytes
   fact written.strike.asset.policy is at most 64 bytes
   fact written.strike.asset.name is at most 64 bytes
-  fact written.give is not Exercise
+  fact written.give is not call
   fact -1 + written.strike.den >= 0
-  fact written.give - Exercise.supply == 0
-  fact 4611686018427387903 - Exercise.supply >= 0
+  fact written.give - call.supply == 0
+  fact 4611686018427387903 - call.supply >= 0
   fact written.strike.num >= 0
 ```
 
@@ -162,7 +162,7 @@ Written: buy
 > to forget by hand are there from the start, and leave only with a proof.
 
 The facts with "at most 64 bytes" check that hashes and names have a possible length. "written.give is not
-Exercise" matters more than it looks. If the writer could lock *claims of the option itself*, one balance
+call" matters more than it looks. If the writer could lock *claims of the option itself*, one balance
 would have two names, and every rule about the two would count it twice.
 
 ## Two scripts, one transition
@@ -201,8 +201,7 @@ wrong.vow:15:1: `buy` issues claims, but the script that issues them can't tell 
 
 ## A token without a name
 
-The shares of the vault had a name, `as "vGOLD"`. `Exercise` has none. What would go wrong if we called it
-`"CALL"`?
+The shares of the vault had a name, `vGOLD`. `call` has none. What would go wrong if we named it `"CALL"`?
 
 Alice lists an option on her Gold and goes to sleep. During the night, Bob buys it. Carol lists another one, at a
 much higher strike, and Dan buys that. Now there are two options, made by the same script, so their claims have the
@@ -215,13 +214,13 @@ know a script that existed when she made her offer. So all options share one, an
 
 ```diff
 # wrong.vow, from option.vow
--claim Exercise of Written
-+claim Exercise of Written as "CALL"
+-claim call of Written
++claim call of Written as "CALL"
 ```
 
 ```console
 $ vow check wrong.vow
-wrong.vow:10:1: Another state can become a `Written` any number of times, so `Exercise` can't have one name. Leave out `as`.
+wrong.vow:10:1: Another state can become a `Written` any number of times, so `call` can't have one name. Leave out `as`.
 ```
 
 Without `as`, the name of the token is a hash of the UTxO that was spent to create the state. A UTxO is spent once,
@@ -253,9 +252,9 @@ state Listed(writer: Party, give: Asset, menu: List<Terms>)
   holds give, staked by writer
 
 state Written(writer: Party, give: Asset, strike: Price, until: Time)
-  holds give, staked by writer, where written.give == Exercise.supply
+  holds give, staked by writer, where written.give == call.supply
 
-claim Exercise of Written
+claim call of Written
 
 cancel by writer
   listed -> writer : rest
@@ -263,10 +262,10 @@ cancel by writer
 buy(t in menu) by anyone, before t.until
   anywhere -> writer : t.premium
   listed becomes written(writer, give, t.strike, t.until)
-  written -> anywhere : listed.give Exercise
+  written -> anywhere : listed.give call
 
 exercise(n) by anyone, before until
-  anywhere -> written : n Exercise
+  anywhere -> written : n call
   anywhere -> writer : n * strike, rounding for writer
   written -> anywhere : n give
 
@@ -314,8 +313,8 @@ By mistake, `buy` issues two claims for each unit of Gold. Which promises fail? 
  buy by anyone, before until
    anywhere -> writer : premium
    listed becomes written(writer, give, strike, until)
--  written -> anywhere : listed.give Exercise
-+  written -> anywhere : 2 * listed.give Exercise
+-  written -> anywhere : listed.give call
++  written -> anywhere : 2 * listed.give call
 ```
 
 ```console

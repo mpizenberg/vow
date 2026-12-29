@@ -54,7 +54,7 @@ for the action, including the one that returns the last claims.
 
 Such a promise is about one action only. With an added action that returned claims and took the
 assets without paying the writer, every promise of the option was still proved. `only exercise lowers
-Exercise.supply` closes that, so the existing form is enough and payments need no form of their own
+call.supply` closes that, so the existing form is enough and payments need no form of their own
 for "every action". Eight other protocols had the same gap. Where a flag says that a payment was made,
 as in the launchpad, the promise is that only the paying action sets it: `only finish lowers 1 - sale.paid`.
 
@@ -633,7 +633,7 @@ that the scripts accept in its place.
 
 Writing the tutorial showed a sixth. The prover knew the assets of a state by the names of its fields. When an action
 put another asset in a field, `pool.asset` was still the old amount to it. Anyone could turn a pool of gold into a
-pool of junk. `never lowers pool.asset / Share.supply` and `anyone can redeem(s)` were still proved, and the script left
+pool of junk. `never lowers pool.asset / share.supply` and `anyone can redeem(s)` were still proved, and the script left
 out the pool's own `where`, as if it had been. A price could change from 50 dollars to 50 of anything. Amounts now follow the asset. What a state newly names is
 read from what it really holds, and must differ from its other assets. A promise about an amount fails when its asset
 can change. That needs no form of its own, such as `only reprice changes sale.price`: whoever writes

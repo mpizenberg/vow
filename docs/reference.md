@@ -4,26 +4,29 @@ A protocol says what exists, who may do what, and what must stay true. The compi
 scripts. This page is the whole language: six concepts and the few words that refine them.
 
 ```
-protocol Vault(asset: Asset)
+protocol Vault(asset: Asset, share_name: Bytes)
 
 state Pool holds asset
-claim Share of Pool as "vGOLD"
+claim share of Pool as share_name
 
 open(n) by anyone
   anywhere -> new pool : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 deposit(n) by anyone
   anywhere -> pool : n asset
-  pool -> anywhere : n * Share.supply / pool.asset Share, rounding for pool
+  pool -> anywhere : n * share.supply / pool.asset share, rounding for pool
 
 redeem(s) by anyone
-  anywhere -> pool : s Share
-  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
+  anywhere -> pool : s share
+  pool -> anywhere : s * pool.asset / share.supply asset, rounding for pool
 
-promise fair: never lowers pool.asset / Share.supply
+promise fair: never lowers pool.asset / share.supply
 promise exit: anyone can redeem(s)
 ```
+
+Protocols, states and types have a capital, and everything else is in `snake_case`. A claim is an asset, so it is
+written like one: `n asset`, `n share`. This is a convention, which the compiler doesn't check.
 
 ## One moment
 
@@ -32,7 +35,7 @@ Everything in a transaction happens at once, so there is no order and no "then".
 | Written | Means |
 | --- | --- |
 | `pool.asset` | the amount before the transaction |
-| `total sellA.n` | the sum over all uses of an action in this transaction |
+| `total sell_a.n` | the sum over all uses of an action in this transaction |
 | `final pool.asset` | the amount after the transaction, in a `require` or a payment promise |
 | `total loan.debt` | the sum over all states that belong to the same one, or in a promise, over all states of a kind that belongs to none |
 
@@ -65,10 +68,10 @@ belongs to its state and stays out of `holds`.
 
 ## Claim
 
-`claim Share of Pool as "vGOLD"`
+`claim share of Pool as share_name`
 
 A token that the state issues and takes back, in any quantity. The policy mints 2^63 − 1 units once.
-Issuing a claim moves a unit out of the state and returning it moves one back. `Share.supply` counts
+Issuing a claim moves a unit out of the state and returning it moves one back. `share.supply` counts
 units outside the state. Whoever returns a claim
 owned it, so `by anyone` is often enough. At most 2^62 − 1 can be out, so that nobody ever has enough to
 fake a state. When the last claims return and nothing that the state
@@ -128,7 +131,7 @@ Value moves between a state, a named person and `anywhere`: everything else in t
 belongs to. No script checks that end, and only `by` says who must approve. One end is `anywhere` or a state. The
 amount is `n asset`, a `Money` such as `t.premium`, or `rest` to end a state and give its remainder to one person.
 `new pool(...)` creates a state, and later flows of the same action reach it as `pool`. An action on a state
-can create one state without claims beside it, of any kind: `coin -> new holding(to, Unit) : n Unit`.
+can create one state without claims beside it, of any kind: `coin -> new holding(to, unit) : n unit`.
 
 `anywhere -> c.to : price * c.share, each c in cuts, rounding for c` pays everyone in a list, each in an
 output of their own. It must come from `anywhere`, once in an action, and the amounts depend on nothing but the state and
@@ -185,7 +188,7 @@ a reason the prover could not establish the promise.
 | Form | Meaning |
 | --- | --- |
 | `keeps pool.asset >= locked` | true from creation on, which also checks it |
-| `never lowers pool.asset / Share.supply` | no transaction lowers it. When the state ends, what it held and its fields count as zero, but not the supply of its claim. A quotient by a supply of zero can't get lower |
+| `never lowers pool.asset / share.supply` | no transaction lowers it. When the state ends, what it held and its fields count as zero, but not the supply of its claim. A quotient by a supply of zero can't get lower |
 | `only settle lowers x` | the same, except for some actions |
 | `only a, b move x` | nothing else changes `x` |
 | `settle -> seller : lot.money money` | every settlement pays the seller at least the winning bid |

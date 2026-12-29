@@ -56,7 +56,7 @@ This has three consequences:
 | Concept | Example | Meaning | What it prevents |
 | --- | --- | --- | --- |
 | State | `state Pool holds asset` | Typed data and exact contents, genuine only if created by a valid action | Forged datums, stray assets, unchecked fields |
-| Claim | `claim Share of Pool` | A transferable token issued by a state; it is created when it leaves that state and destroyed when it returns | Unbacked shares and unsellable positions |
+| Claim | `claim share of Pool` | A transferable token issued by a state; it is created when it leaves that state and destroyed when it returns | Unbacked shares and unsellable positions |
 | Action | `redeem(s) by anyone` | Who may act, when, and which flows result | Missing permission or time checks |
 | Flow | `anywhere -> pool : n asset` | Value moving from one party or state to another; one end is always `anywhere` or a state of this protocol | Double satisfaction and lost value |
 | Fact | `given price: Quote from oracle` | A statement checked in the same transaction | Unverified, stale or replayed information |
@@ -118,7 +118,7 @@ This exchange gives every trader in a transaction the same price. That price has
 
 The source is [exchange.vow](protocols/exchange.vow).
 
-**What `solvent` must say.** An earlier version promised that no trade lowers `pool.a * pool.b` per unit of `Lp`. That is the wrong measure. The product grows with the square of the pool, so withdrawing half of an honest pool divides the product by four but the claims by two, and appears to be a loss. The promise compares with the square of the claims: `never lowers pool.a * pool.b / (Lp.supply * Lp.supply)`. It is proved for every action, not only trades.
+**What `solvent` must say.** An earlier version promised that no trade lowers `pool.a * pool.b` per unit of `lp`. That is the wrong measure. The product grows with the square of the pool, so withdrawing half of an honest pool divides the product by four but the claims by two, and appears to be a loss. The promise compares with the square of the claims: `never lowers pool.a * pool.b / (lp.supply * lp.supply)`. It is proved for every action, not only trades.
 
 In a small model with no fee, 100,000 random batches never reduced the pool’s product. When trades ran in sequence, a trader’s result varied from 17,470 to 20,790 depending on order. With one price, it was always 19,074.
 

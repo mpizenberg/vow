@@ -147,7 +147,7 @@ An issuer wants to be able to freeze its token. Who holds the token, and how doe
 protocol Coin
 
 state Rules(issuer: Owner, frozen: Int) holds ada, where rules.ada >= 1
-claim Unit of Rules
+claim unit of Rules
 
 state Holding(owner: Owner, token: Asset) holds token, staked by owner
 
@@ -155,7 +155,7 @@ launch(issuer: Owner) by anyone
   anywhere -> new rules(issuer, 0) : 2_000_000 ada
 
 issue(n, to: Owner) by issuer
-  rules -> new holding(to, Unit) : n Unit
+  rules -> new holding(to, unit) : n unit
 
 freeze by issuer
   rules becomes rules(frozen: 1)
@@ -180,13 +180,13 @@ The tokens are the claim of a state that holds their rules. They never go to a w
 `Holding`, whose owner is the staking part of the address, as in CIP-113.
 
 `given law: Rules from token` reads a *state* as a fact. How does the script know that these are the right
-rules? By chapter 5: a state keeps most of its claims. So the UTxO that holds more than half of all `Unit`
+rules? By chapter 5: a state keeps most of its claims. So the UTxO that holds more than half of all `unit`
 is the one and only state that issued them. The token itself leads to its rules, and there is nothing to
 look up in a registry.
 
-This works because `Unit` is a claim. Someone can put any other token of their own in a `Holding`, and then
+This works because `unit` is a claim. Someone can put any other token of their own in a `Holding`, and then
 they also decide what its rules say. That harms nobody else, but don't take a `Holding` for proof that its
-token is a `Unit`.
+token is a `unit`.
 
 ```
 # coin.journey
@@ -210,12 +210,12 @@ $ vow play coin.vow coin.journey
 Holding 577 bytes, Rules 918 bytes
 line 2: fee 203_333, 696 bytes, cpu 15_291_328, mem 42_542
 line 3: fee 213_299, 899 bytes, cpu 23_097_040, mem 50_711
-line 4: fee 211_445, 954 bytes, cpu 26_590_821, mem 60_932
-line 5: fee 202_755, 695 bytes, cpu 14_440_094, mem 34_365
+line 4: fee 211_445, 954 bytes, cpu 26_588_864, mem 60_932
+line 5: fee 202_755, 695 bytes, cpu 14_438_137, mem 34_365
 line 6: fee 208_387, 952 bytes, cpu 9_233_209, mem 31_148  rejected by Holding script
 line 7: fee 202_755, 695 bytes, cpu 14_440_094, mem 34_365
 line 8: fee 191_005, 575 bytes, cpu 6_238_825, mem 21_118  rejected by Holding script
-line 9: fee 208_457, 888 bytes, cpu 25_477_455, mem 60_866
+line 9: fee 208_457, 888 bytes, cpu 25_475_498, mem 60_866
 line 10: fee 188_439, 509 bytes, cpu 7_863_771, mem 24_947
 total fee 1_430_483
 ```

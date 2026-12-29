@@ -7,17 +7,17 @@ You have seen the compiler in pieces. Here it is as a whole, on one action:
 protocol Vault(asset: Asset)
 
 state Pool holds asset
-claim Share of Pool
+claim share of Pool
 
 open(n) by anyone
   anywhere -> new pool : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 redeem(s) by anyone
-  anywhere -> pool : s Share
-  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
+  anywhere -> pool : s share
+  pool -> anywhere : s * pool.asset / share.supply asset, rounding for pool
 
-promise fair: never lowers pool.asset / Share.supply
+promise fair: never lowers pool.asset / share.supply
 ```
 
 ```mermaid
@@ -40,8 +40,8 @@ includes big integers, an evaluator for UPLC, a model of the ledger, and curve a
 `Elab` gives each name its meaning. An action becomes a list of moves and conditions. No division is left,
 only a numerator, a denominator, and who gains the rest:
 
-    s Share into the pool
-    r asset out of the pool, where  r * Share.supply <= s * pool.asset
+    s share into the pool
+    r asset out of the pool, where  r * share.supply <= s * pool.asset
 
 Because whoever acts signs the transaction and can refuse to, only the other side needs protection. So one
 inequality is enough, and it isn't an equation.
@@ -49,29 +49,29 @@ inequality is enough, and it isn't an equation.
 ## 2. Adding up and eliminating
 
 `Rule` sums all actions that can be combined, then removes every amount that the transaction doesn't show.
-The pool shows its net changes, so `s` is `net:Share` and `r` is `-net:asset`.
+The pool shows its net changes, so `s` is `net:share` and `r` is `-net:asset`.
 
 ```console
 $ vow rules short.vow
 Pool: redeem
   no hints
-  fact 4611686018427387903 - Share.supply >= 0
-  fact -1 + net:Share >= 0
-  fact net:Share * pool.asset + Share.supply * net:asset >= 0
-  change Share: net:Share
+  fact 4611686018427387903 - share.supply >= 0
+  fact -1 + net:share >= 0
+  fact net:share * pool.asset + net:asset * share.supply >= 0
+  change share: net:share
   change asset: net:asset
 
 Pool: last redeem
   no hints
-  fact -1 + Share.supply >= 0
-  change Share: Share.supply
+  fact -1 + share.supply >= 0
+  change share: share.supply
   change asset: -pool.asset
 
 Pool: open
   no hints
   fact -1 + pool.asset >= 0
-  fact -pool.asset + Share.supply == 0
-  fact 4611686018427387903 - Share.supply >= 0
+  fact share.supply - pool.asset == 0
+  fact 4611686018427387903 - share.supply >= 0
 ```
 
 There are three ways to use this pool, though you wrote two actions. `last redeem` is for when all shares
@@ -98,14 +98,14 @@ here.
 ```diff
 # wrong.vow, from short.vow
  redeem(s) by anyone
-   anywhere -> pool : s Share
--  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
-+  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for anywhere
+   anywhere -> pool : s share
+-  pool -> anywhere : s * pool.asset / share.supply asset, rounding for pool
++  pool -> anywhere : s * pool.asset / share.supply asset, rounding for anywhere
 ```
 
 ```console
 $ vow check wrong.vow
-fair: NOT PROVED for redeem, for example with Share.supply going from 2 to 1, pool.asset going from 1 to 0, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+fair: NOT PROVED for redeem, for example with share.supply going from 2 to 1, pool.asset going from 1 to 0, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
 590291010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd83
@@ -200,7 +200,7 @@ $ vow build short.vow short.journey | cut -c 1-150
   "protocol": "Vault",
   "plutus": "V3, protocol version 11",
   "scripts": [
-    { "states": ["Pool"], "hash": "87207009f032a2e1742b96280d2eb4d763406faf9fb87a196ae2b006", "code": "59028b010100232323293754009229001914800c8a40064
+    { "states": ["Pool"], "hash": "b1ab41f86efd24e04449a260fed15abd76f618ada4bea43741dfc45c", "code": "59028b010100232323293754009229001914800c8a40064
         { "action": "redeem", "tag": 0, "redeemer": ["input of the state", "output that continues the state"] },
         { "action": "last redeem", "tag": 1, "redeemer": ["input of the state"] }
       ], "mint": [

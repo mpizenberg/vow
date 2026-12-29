@@ -15,10 +15,11 @@ Elab :: [].{
     protocol : Syntax.Protocol -> Try(Model.Protocol, Syntax.Error)
     protocol = |source| {
         named = |list| list.map(|x| (x.name, x.at))
+        values = named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)).concat(named(source.claims))
         # Each list is a set of names that can be used in the same place.
         spaces = [
-            named(source.types).concat(named(source.states)).concat(named(source.claims)),
-            named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)),
+            named(source.types).concat(named(source.states)),
+            values,
             named(source.actions),
             named(source.promises),
         ].concat(source.states.map(|s| named(s.fields)))
@@ -35,7 +36,7 @@ Elab :: [].{
             }
         }
         # A name means the same everywhere in an action.
-        taken = unchecked.concat(named(source.params).concat(source.states.map(|s| (Model.variable(s.name), s.at))).concat(named(source.lets)).concat(named(source.actions)).map(|(n, _)| n))
+        taken = unchecked.concat(values.concat(named(source.actions)).map(|(n, _)| n))
         for a in source.actions {
             for (name, at) in locals(a) {
                 if taken.contains(name) or locals(a).count_if(|(n, _)| n == name) > 1 {

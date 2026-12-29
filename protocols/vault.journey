@@ -1,4 +1,5 @@
 given asset = Gold
+given share_name = "vGOLD"
 
 alice open(1_000_000) as vault
 rejected: bob open(1_000_000) as second

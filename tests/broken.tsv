@@ -1,11 +1,11 @@
 exchange	n / price * (1 - fee) a	n / price * (1 + fee) a	solvent: NOT PROVED
-exchange	pool.a * pool.b / (Lp.supply * Lp.supply)	pool.a / Lp.supply	solvent: NOT PROVED
-exchange	pool.b / Lp.supply b, rounding for pool	pool.b / Lp.supply b, rounding for anywhere	solvent: NOT PROVED
+exchange	pool.a * pool.b / (lp.supply * lp.supply)	pool.a / lp.supply	solvent: NOT PROVED
+exchange	pool.b / lp.supply b, rounding for pool	pool.b / lp.supply b, rounding for anywhere	solvent: NOT PROVED
 option	lapse by writer, after until	lapse by writer	exclusive: NOT PROVED
-option	  where written.give == Exercise.supply		covered: NOT PROVED
+option	  where written.give == call.supply		covered: NOT PROVED
 option	exercise(n) by anyone	exercise(n) by writer	covered: NOT PROVED
-vault	pool.asset / Share.supply asset, rounding for pool	pool.asset / Share.supply asset, rounding for anywhere	fair: NOT PROVED
-vault	n * Share.supply / pool.asset Share, rounding for pool	n Share	fair: NOT PROVED
+vault	pool.asset / share.supply asset, rounding for pool	pool.asset / share.supply asset, rounding for anywhere	fair: NOT PROVED
+vault	n * share.supply / pool.asset share, rounding for pool	n share	fair: NOT PROVED
 lending	lent: lent - loan.debt	lent: lent	`repay` can break what `Pool` says about a total: it would need -total loan.debt + pool.lent + loan.debt == 0.
 lending	anywhere -> pool : owed asset	anywhere -> pool : loan.debt / 2 asset	fair: NOT PROVED
 lending	, where time since since >= 0		fair: NOT PROVED
@@ -17,8 +17,8 @@ account	by agent, before renews	by agent	calm: NOT PROVED
 exchange	remove(n) by anyone, alone	remove(n) by anyone	solvent: NOT PROVED
 account	start >= renews	start >= 1	paced: NOT PROVED
 fund	anywhere -> basket : s stock	anywhere -> new basket : s stock	`new basket` would create a second `Basket`. To put more in the first one, write `-> basket`.
-vault	never lowers pool.asset / Share.supply	only deposit lowers pool.asset	fair: NOT PROVED
-vault	never lowers pool.asset / Share.supply	only redeem move Share.supply	fair: NOT PROVED
+vault	never lowers pool.asset / share.supply	only deposit lowers pool.asset	fair: NOT PROVED
+vault	never lowers pool.asset / share.supply	only redeem move share.supply	fair: NOT PROVED
 account	only control lowers account.renews	never lowers account.renews	paced: NOT PROVED
 account	never spend with renew	never spend with control	calm: NOT PROVED
 account	2 of owners can control	agent can spend(n)	owned: NOT PROVED
@@ -28,7 +28,7 @@ insurance	, where cover >= 1		exit: NOT PROVED
 loans	only settle, seize, unlock lower loan.pledge / due	never lowers loan.pledge / due	covered: NOT PROVED
 lending	only borrow, repay, liquidate move pool.lent	never lowers loan.debt	books: NOT PROVED
 lending	never lowers worth	never lowers pool.asset - total loan.since	Nothing keeps track of `total loan.since`. Say `where` on `Pool` how it relates to its fields.
-insurance	anywhere -> pool : s Share	anywhere -> pool : 1 ada	`pool` doesn't say that it can hold this asset. Add it to the `holds` of `Pool`.
+insurance	anywhere -> pool : s share	anywhere -> pool : 1 ada	`pool` doesn't say that it can hold this asset. Add it to the `holds` of `Pool`.
 insurance	policy -> anywhere : rest	policy -> anywhere : 1 ada	only works if `policy` ends
 insurance	  policy -> anywhere : rest	  policy -> anywhere : rest\n  policy -> anywhere : rest	`policy` can only end once, and one person gets its rest.
 vesting	grant -> holder : rest	grant -> holder : rest\n  grant -> anywhere : rest	`grant` can only end once, and one person gets its rest.
@@ -41,8 +41,8 @@ lending	borrow(d, c,	loan(d, c,	`loan` is already a state.
 lending	promise fair: never lowers worth	promise fair: never lowers pool.asset + loan.pledge	This promise is about `pool`, and `loan.pledge` belongs to another state.
 lending	require d <= c * quote.price * limit	require total loan.debt + d <= c	`borrow` needs `total loan.debt`, but it only sees the actions on its own state. A state can keep a total in a field.
 lending	lent: lent + d	lent: lent + time since start	`pool.lent` can't store the time, because a script only knows an interval. Take it as a parameter, and say `before` or `after` it.
-crowdfunding	where campaign.money == Pledge.supply, Pledge.supply >= 1	where campaign.money >= 1	refundable: NOT PROVED
-bond	promise closable: issue.issuer can close when Note.supply == 0	promise closable: issue.issuer can close	closable: NOT PROVED
+crowdfunding	where campaign.money == pledge.supply, pledge.supply >= 1	where campaign.money >= 1	refundable: NOT PROVED
+bond	promise closable: issue.issuer can close when note.supply == 0	promise closable: issue.issuer can close	closable: NOT PROVED
 option	buy(t in menu) by anyone, before t.until\n  anywhere -> writer	buy(t in menu, friend: Party) by anyone, before t.until\n  anywhere -> friend	`buy` issues claims, but the script that issues them can't tell whether this payment was made.
 option	rounding for writer	rounding for anywhere	proceeds: NOT PROVED for exercise
 option	anywhere -> writer : n * strike	anywhere -> writer : (n - 1) * strike	proceeds: NOT PROVED for exercise
@@ -53,7 +53,7 @@ auction	lot -> bidder : rest	lot -> seller : rest	delivered: NOT PROVED for sett
 crowdfunding	campaign -> owner : rest	campaign -> anywhere : rest	funded: NOT PROVED for withdraw
 subscription	plan -> service : price	plan -> service : price / 2, rounding for service	received: NOT PROVED for collect
 gifts	card -> shop : n asset	card -> shop : n - 1 asset	honored: NOT PROVED for spend
-vault	never lowers pool.asset / Share.supply	never lowers final pool.asset	Use `final` in a `require` or a payment promise
+vault	never lowers pool.asset / share.supply	never lowers final pool.asset	Use `final` in a `require` or a payment promise
 vault	anyone can redeem(s)	anyone can redeem(s) when final pool.asset >= 0	Use `final` in a `require` or a payment promise
 loans	due - final due asset	due - final offer.term asset	belongs to another state
 auction	raise -> bidder	raise -> step	A payment promise needs a Party
@@ -64,20 +64,20 @@ auction	lot -> seller : lot.money money	lot -> seller : lot.money / (step - step
 auction	settle -> seller : lot.money money	settle -> seller : lot.money / step money	proceeds: NOT PROVED for settle
 dutch	promise reserve: buy -> seller : low asset	instant by anyone\n  anywhere -> seller : high * time since start asset, rounding for seller\n  lot -> anywhere : rest\npromise full: instant -> seller : high * time since start asset	full: proved for every `Lot` that passes its test
 subscription	only collect, cancel lower plan.price	never lowers plan.price / plan.price	limited: NOT PROVED
-vault	promise fair: never lowers pool.asset / Share.supply	let after = final pool.asset\npromise fair: never lowers after	Use `final` in a `require` or a payment promise
+vault	promise fair: never lowers pool.asset / share.supply	let after = final pool.asset\npromise fair: never lowers after	Use `final` in a `require` or a payment promise
 vault	deposit(n) by anyone	deposit(n) by anyone\n  require final pool.asset >= 0	fair: proved
-crowdfunding	holds money	holds money, Pledge	`Pledge` is already the claim of `Campaign`
+crowdfunding	holds money	holds money, pledge	`pledge` is already the claim of `Campaign`
 subscription	holds price	holds price, price.asset	lists the same asset twice
 swaps	price: Price, until: Time)\n  holds give, price.asset	price: Price, extra: Money, until: Time)\n  holds give, price.asset, extra.asset	fair: proved
 subscription	plan -> service : price	plan -> service : price * 2 / 2	received: proved
 subscription	plan -> service : price	plan -> service : price * 2 / 2, rounding for plan	received: proved
-option	lapse by writer	leak(n) by anyone, before until\n  anywhere -> written : n Exercise\n  written -> anywhere : n give\n\nlapse by writer	sole: NOT PROVED for leak
+option	lapse by writer	leak(n) by anyone, before until\n  anywhere -> written : n call\n  written -> anywhere : n give\n\nlapse by writer	sole: NOT PROVED for leak
 loans	settle by borrower	forgive(n) by borrower, before deadline\n  require n < due\n  loan becomes loan(due: due - n)\n\nsettle by borrower	sole: NOT PROVED for forgive
-gifts	reclaim by shop	leak(n) by anyone\n  anywhere -> card : n Credit\n  card -> anywhere : n asset\n\nreclaim by shop	sole: NOT PROVED for leak
+gifts	reclaim by shop	leak(n) by anyone\n  anywhere -> card : n credit\n  card -> anywhere : n asset\n\nreclaim by shop	sole: NOT PROVED for leak
 escrow	, where deal.price >= price.amount		paid: NOT PROVED for release
 aftermarket	promise honored	steal by anyone, after deadline\n  reserved -> anywhere : rest\n\npromise honored	held: NOT PROVED for steal
 rental	promise lasting	prolong by renter, before until\n  rented becomes rented(until: until + period)\n\npromise lasting	sole: NOT PROVED for prolong
-launchpad	promise fair	steal by anyone, after until\n  require paid == 0 and Ticket.supply >= minimum\n  sale -> anywhere : Ticket.supply money\n  sale becomes sale(paid: 1)\n\npromise fair	once: NOT PROVED for steal
+launchpad	promise fair	steal by anyone, after until\n  require paid == 0 and ticket.supply >= minimum\n  sale -> anywhere : ticket.supply money\n  sale becomes sale(paid: 1)\n\npromise fair	once: NOT PROVED for steal
 dutch	promise floor	steal by anyone, before start\n  lot -> anywhere : rest\n\npromise floor	sole: NOT PROVED for steal
 crowdfunding	promise backed	steal by anyone, before until\n  campaign -> anywhere : rest\n\npromise backed	sole: NOT PROVED for steal
 escrow	promise protected	steal by arbiter, before until\n  deal -> anywhere : rest\n\npromise protected	sole: NOT PROVED for steal
@@ -115,5 +115,6 @@ account	by 2 of owners	by 2 of [agent]	This group has too few members to approve
 lending	where time since since >= 0	where time since since == 0	This may stop being true as time passes.
 vesting	finish by holder, after end	finish by holder, after end, before end	`finish` is never possible
 dutch	seller: Party	anywhere: Party	`anywhere` already means something else here.
-option	claim Exercise of Written	claim Exercise of Written as "CALL"	Another state can become a `Written` any number of times, so `Exercise` can't have one name.
-vault	as "vGOLD"	as Share.name	The name of `Share` should be a text
+option	claim call of Written	claim call of Written as "CALL"	Another state can become a `Written` any number of times, so `call` can't have one name.
+vault	as share_name	as share.name	The name of `share` should be a text
+vault	promise fair	let share = 3\npromise fair	`share` is declared twice.

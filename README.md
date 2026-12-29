@@ -6,13 +6,13 @@ promise fails.
 
 ```
 exercise(n) by anyone, before until
-  anywhere -> written : n Exercise
+  anywhere -> written : n call
   anywhere -> writer : n * strike, rounding for writer
   written -> anywhere : n give
 
 promise covered: anyone can exercise(n)
-promise proceeds: exercise -> writer : (Exercise.supply - final Exercise.supply) * strike
-promise sole: only exercise lowers Exercise.supply
+promise proceeds: exercise -> writer : (call.supply - final call.supply) * strike
+promise sole: only exercise lowers call.supply
 ```
 
 The first promise protects the holder. The other two protect the writer. Returning three claims at

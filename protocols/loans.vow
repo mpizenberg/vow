@@ -4,9 +4,9 @@ state Offer(lender: Party, borrower: Owner, principal: Money, interest: Fraction
   holds principal, staked by lender
 
 state Loan(borrower: Owner, lender: Party, asset: Asset, due: Int, pledge: Asset, deadline: Time, release: Time)
-  holds pledge, staked by borrower, where Bond.supply == 1
+  holds pledge, staked by borrower, where bond.supply == 1
 
-claim Bond of Loan
+claim bond of Loan
 
 cancel by lender
   offer -> lender : rest
@@ -16,7 +16,7 @@ accept(due, start: Time, p in pledges) by borrower, after start, before until
   offer becomes loan(borrower, lender, principal.asset, due, p.asset, start + term, start + term + grace)
   loan -> borrower : principal
   borrower -> loan : principal.amount * p, rounding for loan
-  loan -> lender : 1 Bond
+  loan -> lender : 1 bond
 
 pay(n) by borrower, before deadline
   borrower -> lender : n asset
@@ -28,12 +28,12 @@ settle by borrower, before deadline
   loan -> borrower : rest
 
 assign(to: Party) by anyone
-  anywhere -> loan : 1 Bond
-  loan -> to : 1 Bond
+  anywhere -> loan : 1 bond
+  loan -> to : 1 bond
   loan becomes loan(lender: to)
 
 seize by anyone, after deadline
-  anywhere -> loan : 1 Bond
+  anywhere -> loan : 1 bond
   loan -> anywhere : rest
 
 unlock by borrower, after release

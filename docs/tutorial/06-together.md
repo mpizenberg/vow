@@ -7,20 +7,20 @@ An exchange lets people trade one asset for another against a pool. This is the 
 protocol Exchange(a: Asset, b: Asset)
 
 state Pool holds a, b
-claim Lp of Pool as "LP"
+claim lp of Pool as "LP"
 
 let price = pool.b / pool.a
 
 open(x, y, n) by anyone
   anywhere -> new pool : x a
   anywhere -> pool : y b
-  pool -> anywhere : n Lp
+  pool -> anywhere : n lp
 
-sellA(n) by anyone
+sell_a(n) by anyone
   anywhere -> pool : n a
   pool -> anywhere : n * price b, rounding for pool
 
-sellB(n) by anyone
+sell_b(n) by anyone
   anywhere -> pool : n b
   pool -> anywhere : n / price a, rounding for pool
 
@@ -32,7 +32,7 @@ promise solvent: never lowers pool.a * pool.b
 
 ```console
 $ vow check swap.vow
-solvent: NOT PROVED for sellA + sellB, for example with Lp.supply = 0, pool.a going from 3 to 1, pool.b going from 1 to 2, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sell_a + sell_b, for example with lp.supply = 0, pool.a going from 3 to 1, pool.b going from 1 to 2, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 The price before the transaction is a price for a trade of size zero. Someone who sells a lot at that price
@@ -44,7 +44,7 @@ Instead, ask for *one price for the whole transaction*, such that the pool is ri
 ```diff
 # fair.vow, from swap.vow
 -let price = pool.b / pool.a
-+let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)
++let price = (pool.b + total sell_b.n) / (pool.a + total sell_a.n)
 ```
 
 ```console
@@ -54,8 +54,8 @@ solvent: proved
 
 ## Find the price yourself
 
-Let the reserves start at `a` and `b`. Traders bring `x = total sellA.n` units of A and
-`y = total sellB.n` units of B. The totals belong to this pool in this transaction. At a single
+Let the reserves start at `a` and `b`. Traders bring `x = total sell_a.n` units of A and
+`y = total sell_b.n` units of B. The totals belong to this pool in this transaction. At a single
 price `p` in B per A, the A sellers take `x × p` B and the B sellers take `y / p` A.
 
 Try `a = 100`, `b = 400`, `x = 20`, `y = 80`. The two sides can trade directly at 4. Both
@@ -81,8 +81,8 @@ given a = Gold
 given b = Usd
 
 alice open(1_000_000, 4_000_000, 2_000_000) as pool
-bob sellA(1_000) on pool, carol sellB(3_000) on pool, dan sellA(200) on pool
-bob sellA(1_000) on pool
+bob sell_a(1_000) on pool, carol sell_b(3_000) on pool, dan sell_a(200) on pool
+bob sell_a(1_000) on pool
 ```
 
 ```console
@@ -103,7 +103,7 @@ more because its transaction is larger. It saves two separate transaction fees.
 > attacker who traded just before a victim made 4,751 in sequence, and nothing in one batch. This doesn't
 > make an exchange immune: someone can still trade in the transaction before yours, or leave your order out.
 
-> **Inside the compiler.** `vow rules fair.vow` lists `sellA.n` and `sellB.n` as hints. The price contains
+> **Inside the compiler.** `vow rules fair.vow` lists `sell_a.n` and `sell_b.n` as hints. The price contains
 > both totals, so the inequalities contain products of unknowns and elimination doesn't apply. Then the
 > redeemer states the totals. The script doesn't trust them: it checks that they are not negative, and that
 > they agree with what moved.
@@ -118,34 +118,34 @@ hundredth of both assets:
 protocol Exchange(a: Asset, b: Asset)
 
 state Pool holds a, b
-claim Lp of Pool as "LP"
+claim lp of Pool as "LP"
 
-let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)
+let price = (pool.b + total sell_b.n) / (pool.a + total sell_a.n)
 
 open(x, y, n) by anyone
   anywhere -> new pool : x a
   anywhere -> pool : y b
-  pool -> anywhere : n Lp
+  pool -> anywhere : n lp
 
-sellA(n) by anyone
+sell_a(n) by anyone
   anywhere -> pool : n a
   pool -> anywhere : n * price b, rounding for pool
 
-sellB(n) by anyone
+sell_b(n) by anyone
   anywhere -> pool : n b
   pool -> anywhere : n / price a, rounding for pool
 
 add(n) by anyone, alone
-  anywhere -> pool : n * pool.a / Lp.supply a, rounding for pool
-  anywhere -> pool : n * pool.b / Lp.supply b, rounding for pool
-  pool -> anywhere : n Lp
+  anywhere -> pool : n * pool.a / lp.supply a, rounding for pool
+  anywhere -> pool : n * pool.b / lp.supply b, rounding for pool
+  pool -> anywhere : n lp
 
 remove(n) by anyone, alone
-  anywhere -> pool : n Lp
-  pool -> anywhere : n * pool.a / Lp.supply a, rounding for pool
-  pool -> anywhere : n * pool.b / Lp.supply b, rounding for pool
+  anywhere -> pool : n lp
+  pool -> anywhere : n * pool.a / lp.supply a, rounding for pool
+  pool -> anywhere : n * pool.b / lp.supply b, rounding for pool
 
-promise solvent: never lowers pool.a * pool.b / (Lp.supply * Lp.supply)
+promise solvent: never lowers pool.a * pool.b / (lp.supply * lp.supply)
 promise exit: anyone can remove(n)
 ```
 
@@ -166,7 +166,7 @@ exit: proved
 
 ```console
 $ vow check wrong.vow | grep solvent
-solvent: NOT PROVED for sellA + sellB + remove, for example with sellA.n = 0, sellB.n = 1, `sellA` moving 0, `sellB` moving 15, Lp.supply going from 1828782020630234 to 472189487316297, pool.b going from 1 to 2, pool.a going from 30 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sell_a + sell_b + remove, for example with sell_a.n = 0, sell_b.n = 1, `sell_a` moving 0, `sell_b` moving 15, lp.supply going from 1828782020630234 to 472189487316297, pool.b going from 1 to 2, pool.a going from 30 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 Each action is harmless by itself, and the mix is a theft. `remove` pays out at the reserves *before* the
@@ -183,7 +183,7 @@ You don't have to mark everything `alone`. The compiler knows which actions add 
 
 ```diff
 # wrong.vow, from fair.vow
- sellA(n) by anyone
+ sell_a(n) by anyone
    anywhere -> pool : n a
 -  pool -> anywhere : n * price b, rounding for pool
 +  pool -> anywhere : n * n * price b, rounding for pool
@@ -191,7 +191,7 @@ You don't have to mark everything `alone`. The compiler knows which actions add 
 
 ```console
 $ vow check wrong.vow
-wrong.vow:14:1: The effect of `sellA` is not proportional to its amounts, so several uses would not add up. Mark it `alone`.
+wrong.vow:14:1: The effect of `sell_a` is not proportional to its amounts, so several uses would not add up. Mark it `alone`.
 ```
 
 ## A promise that was wrong
@@ -200,13 +200,13 @@ The first design of Vow promised that no trade lowers `pool.a * pool.b` per clai
 
 ```diff
 # wrong.vow, from exchange.vow
--promise solvent: never lowers pool.a * pool.b / (Lp.supply * Lp.supply)
-+promise solvent: never lowers pool.a * pool.b / Lp.supply
+-promise solvent: never lowers pool.a * pool.b / (lp.supply * lp.supply)
++promise solvent: never lowers pool.a * pool.b / lp.supply
 ```
 
 ```console
 $ vow check wrong.vow
-solvent: NOT PROVED for remove, for example with pool.b going from 2 to 1, Lp.supply going from 2 to 1, pool.a going from 2 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for remove, for example with lp.supply going from 2 to 1, pool.a going from 2 to 1, pool.b going from 2 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 
@@ -235,12 +235,12 @@ Add a fee of 0.3% to `exchange.vow`: a parameter `fee: Fraction`, and `* (1 - fe
 -protocol Exchange(a: Asset, b: Asset)
 +protocol Exchange(a: Asset, b: Asset, fee: Fraction)
 
- sellA(n) by anyone
+ sell_a(n) by anyone
    anywhere -> pool : n a
 -  pool -> anywhere : n * price b, rounding for pool
 +  pool -> anywhere : n * price * (1 - fee) b, rounding for pool
 
- sellB(n) by anyone
+ sell_b(n) by anyone
    anywhere -> pool : n b
 -  pool -> anywhere : n / price a, rounding for pool
 +  pool -> anywhere : n / price * (1 - fee) a, rounding for pool
@@ -254,12 +254,12 @@ exit: proved
 
 ```diff
 # wrong.vow, from fee.vow
- sellA(n) by anyone
+ sell_a(n) by anyone
    anywhere -> pool : n a
 -  pool -> anywhere : n * price * (1 - fee) b, rounding for pool
 +  pool -> anywhere : n * price * (1 + fee) b, rounding for pool
 
- sellB(n) by anyone
+ sell_b(n) by anyone
    anywhere -> pool : n b
 -  pool -> anywhere : n / price * (1 - fee) a, rounding for pool
 +  pool -> anywhere : n / price * (1 + fee) a, rounding for pool
@@ -267,7 +267,7 @@ exit: proved
 
 ```console
 $ vow check wrong.vow
-solvent: NOT PROVED for sellA + sellB, for example with fee.num = 1, sellB.n = 1, fee.den = 1, Lp.supply = 1, pool.b going from 1 to 1, pool.a going from 2 to 1, sellA.n = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sell_a + sell_b, for example with fee.num = 1, sell_b.n = 1, fee.den = 1, lp.supply = 1, pool.b going from 1 to 1, pool.a going from 2 to 1, sell_a.n = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 

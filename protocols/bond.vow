@@ -4,33 +4,33 @@ state Issue(issuer: Owner, target: Int, coupon: Fraction, until: Time, due: Time
   holds money, staked by issuer
   where funded <= 1
 
-claim Note of Issue
+claim note of Issue
 
 offer(n, target, coupon: Fraction, until: Time, due: Time, issuer: Owner) by anyone
   require due >= until
   anywhere -> new issue(issuer, target, coupon, until, due, 0) : n money
-  issue -> anywhere : n Note
+  issue -> anywhere : n note
 
 lend(n) by anyone, before until
   require funded == 0
   anywhere -> issue : n money
-  issue -> anywhere : n Note
+  issue -> anywhere : n note
 
 draw by issuer, after until, before due
   require funded == 0
-  require Note.supply >= target
+  require note.supply >= target
   issue -> anywhere : issue.money money
   issue becomes issue(funded: 1)
 
 refund(n) by anyone, after until
   require funded == 0
-  require Note.supply < target
-  anywhere -> issue : n Note
+  require note.supply < target
+  anywhere -> issue : n note
   issue -> anywhere : n money
 
 reclaim(n) by anyone, after due
   require funded == 0
-  anywhere -> issue : n Note
+  anywhere -> issue : n note
   issue -> anywhere : n money
 
 pay(n) by anyone
@@ -39,16 +39,16 @@ pay(n) by anyone
 
 redeem(n) by anyone, after due
   require funded == 1
-  require issue.money >= Note.supply + Note.supply * coupon
-  anywhere -> issue : n Note
+  require issue.money >= note.supply + note.supply * coupon
+  anywhere -> issue : n note
   issue -> anywhere : n + n * coupon money, rounding for issue
 
 close by issuer
-  require Note.supply == 0
+  require note.supply == 0
   issue -> anywhere : rest
 
-promise fixed: only offer, lend, refund, reclaim, redeem move Note.supply
-promise refundable: anyone can refund(n) when Note.supply < target, funded == 0, issue.money >= Note.supply
-promise reclaimable: anyone can reclaim(n) when funded == 0, issue.money >= Note.supply
-promise closable: issue.issuer can close when Note.supply == 0
+promise fixed: only offer, lend, refund, reclaim, redeem move note.supply
+promise refundable: anyone can refund(n) when note.supply < target, funded == 0, issue.money >= note.supply
+promise reclaimable: anyone can reclaim(n) when funded == 0, issue.money >= note.supply
+promise closable: issue.issuer can close when note.supply == 0
 promise exclusive: never refund with draw

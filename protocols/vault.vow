@@ -1,19 +1,19 @@
-protocol Vault(asset: Asset)
+protocol Vault(asset: Asset, share_name: Bytes)
 
 state Pool holds asset
-claim Share of Pool as "vGOLD"
+claim share of Pool as share_name
 
 open(n) by anyone
   anywhere -> new pool : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 deposit(n) by anyone
   anywhere -> pool : n asset
-  pool -> anywhere : n * Share.supply / pool.asset Share, rounding for pool
+  pool -> anywhere : n * share.supply / pool.asset share, rounding for pool
 
 redeem(s) by anyone
-  anywhere -> pool : s Share
-  pool -> anywhere : s * pool.asset / Share.supply asset, rounding for pool
+  anywhere -> pool : s share
+  pool -> anywhere : s * pool.asset / share.supply asset, rounding for pool
 
-promise fair: never lowers pool.asset / Share.supply
+promise fair: never lowers pool.asset / share.supply
 promise exit: anyone can redeem(s)

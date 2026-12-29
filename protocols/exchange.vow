@@ -1,32 +1,32 @@
 protocol Exchange(a: Asset, b: Asset, fee: Fraction)
 
 state Pool holds a, b
-claim Lp of Pool
+claim lp of Pool
 
-let price = (pool.b + total sellB.n) / (pool.a + total sellA.n)
+let price = (pool.b + total sell_b.n) / (pool.a + total sell_a.n)
 
 open(x, y, n) by anyone
   anywhere -> new pool : x a
   anywhere -> pool : y b
-  pool -> anywhere : n Lp
+  pool -> anywhere : n lp
 
-sellA(n) by anyone
+sell_a(n) by anyone
   anywhere -> pool : n a
   pool -> anywhere : n * price * (1 - fee) b, rounding for pool
 
-sellB(n) by anyone
+sell_b(n) by anyone
   anywhere -> pool : n b
   pool -> anywhere : n / price * (1 - fee) a, rounding for pool
 
 add(n) by anyone, alone
-  anywhere -> pool : n * pool.a / Lp.supply a, rounding for pool
-  anywhere -> pool : n * pool.b / Lp.supply b, rounding for pool
-  pool -> anywhere : n Lp
+  anywhere -> pool : n * pool.a / lp.supply a, rounding for pool
+  anywhere -> pool : n * pool.b / lp.supply b, rounding for pool
+  pool -> anywhere : n lp
 
 remove(n) by anyone, alone
-  anywhere -> pool : n Lp
-  pool -> anywhere : n * pool.a / Lp.supply a, rounding for pool
-  pool -> anywhere : n * pool.b / Lp.supply b, rounding for pool
+  anywhere -> pool : n lp
+  pool -> anywhere : n * pool.a / lp.supply a, rounding for pool
+  pool -> anywhere : n * pool.b / lp.supply b, rounding for pool
 
-promise solvent: never lowers pool.a * pool.b / (Lp.supply * Lp.supply)
+promise solvent: never lowers pool.a * pool.b / (lp.supply * lp.supply)
 promise exit: anyone can remove(n)

@@ -1,22 +1,22 @@
 protocol Gifts
 
 state Card(shop: Party, asset: Asset, until: Time)
-  holds asset, staked by shop, where card.asset >= Credit.supply
-claim Credit of Card
+  holds asset, staked by shop, where card.asset >= credit.supply
+claim credit of Card
 
 issue(shop: Party, n, until: Time, money: Asset) by anyone
   anywhere -> new card(shop, money, until) : n money
-  card -> anywhere : n Credit
+  card -> anywhere : n credit
 
 spend(n) by anyone
-  anywhere -> card : n Credit
+  anywhere -> card : n credit
   card -> shop : n asset
 
 reclaim by shop, after until
   card -> shop : rest
 
-promise backed: keeps card.asset >= Credit.supply
+promise backed: keeps card.asset >= credit.supply
 promise usable: anyone can spend(n)
-promise expiry: only reclaim lowers card.asset / Credit.supply
-promise honored: spend -> shop : Credit.supply - final Credit.supply asset
-promise sole: only spend, reclaim lower Credit.supply
+promise expiry: only reclaim lowers card.asset / credit.supply
+promise honored: spend -> shop : credit.supply - final credit.supply asset
+promise sole: only spend, reclaim lower credit.supply

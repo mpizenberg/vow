@@ -4,38 +4,38 @@ state Sale(owner: Party, minimum: Int, until: Time, paid: Int)
   holds token, money
   where paid <= 1
   where sale.token + paid >= 1
-  where sale.money >= Ticket.supply * (1 - paid)
+  where sale.money >= ticket.supply * (1 - paid)
 
-claim Ticket of Sale
+claim ticket of Sale
 
 open(n, minimum, until: Time, owner: Party) by anyone
   anywhere -> new sale(owner, minimum, until, 0) : n token
 
 contribute(n) by anyone, before until
   anywhere -> sale : n money
-  sale -> anywhere : n Ticket
+  sale -> anywhere : n ticket
 
 finish by anyone, after until
-  require paid == 0 and Ticket.supply >= minimum
-  sale -> owner : Ticket.supply money
+  require paid == 0 and ticket.supply >= minimum
+  sale -> owner : ticket.supply money
   sale becomes sale(paid: 1)
 
 collect(n) by anyone
   require paid == 1
-  anywhere -> sale : n Ticket
-  sale -> anywhere : n * sale.token / Ticket.supply token, rounding for sale
+  anywhere -> sale : n ticket
+  sale -> anywhere : n * sale.token / ticket.supply token, rounding for sale
 
 refund(n) by anyone, after until
-  require paid == 0 and Ticket.supply < minimum
-  anywhere -> sale : n Ticket
+  require paid == 0 and ticket.supply < minimum
+  anywhere -> sale : n ticket
   sale -> anywhere : n money
 
 close by owner, after until
-  require Ticket.supply == 0
+  require ticket.supply == 0
   sale -> owner : rest
 
-promise fair: only contribute lower sale.token / Ticket.supply
-promise refundable: anyone can refund(n) when paid == 0, Ticket.supply < minimum
+promise fair: only contribute lower sale.token / ticket.supply
+promise refundable: anyone can refund(n) when paid == 0, ticket.supply < minimum
 promise exclusive: never finish with refund
-promise raised: finish -> owner : Ticket.supply money
+promise raised: finish -> owner : ticket.supply money
 promise once: only finish lowers 1 - sale.paid

@@ -65,7 +65,7 @@ fixed spec: improve them when evidence says so. Follow `AGENTS.md` throughout.
   some protocols aside to test that results generalize.
 - If a promise in the documents is wrong as written, show why and correct it. The
   exchange's `solvent` is a likely case: `pool.a * pool.b` grows with the square
-  of the pool, so it is not a fair measure per unit of `Lp`. The exchange also
+  of the pool, so it is not a fair measure per unit of `lp`. The exchange also
   lacks actions to add and remove liquidity, which its hardest attack needs.
 - Report losses to Aiken as prominently as wins.
 

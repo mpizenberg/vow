@@ -20,6 +20,7 @@ Three of Vow's six concepts are already here.
   doesn't say that nothing else is in the box.
 - An **action** is something that people may do. `open` can only be done by the friend, and only after the
   day. An action refers to a state by its name in lower case, so `box` is the `Box` that is being opened.
+  Protocols, states and types have a capital. Everything else is in lower case, with `_` between words.
 - A **flow** is a movement of value, written `from -> to : amount`. `rest` is everything left, and ends the
   state.
 

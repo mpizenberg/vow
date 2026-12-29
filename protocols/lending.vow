@@ -5,26 +5,26 @@ type Quote(price: Ratio, at: Time)
 state Pool(lent: Int)
   holds asset, where lent == total loan.debt
 
-claim Share of Pool
+claim share of Pool
 
 state Loan(borrower: Owner, debt: Int, since: Time) of Pool
   holds pledge, staked by borrower, where time since since >= 0
 
 let minute = 60_000
 let year = 365 * 24 * 60 * minute
-let worth = (pool.asset + lent) / Share.supply
+let worth = (pool.asset + lent) / share.supply
 let owed = loan.debt + loan.debt * rate * time since loan.since / year
 
 open(n) by anyone
   anywhere -> new pool(0) : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 deposit(n) by anyone
   anywhere -> pool : n asset
-  pool -> anywhere : n / worth Share, rounding for pool
+  pool -> anywhere : n / worth share, rounding for pool
 
 redeem(s) by anyone
-  anywhere -> pool : s Share
+  anywhere -> pool : s share
   pool -> anywhere : s * worth asset, rounding for pool
 
 borrow(d, c, start: Time, who: Owner) by anyone

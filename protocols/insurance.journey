@@ -3,6 +3,7 @@ given oracle = Oracle
 given rate = 3/100
 given term = 1_000_000
 given grace = 500_000
+given share_name = "vCOIN"
 
 alice open(1_000_000) as pool
 dan deposit(500_000) on pool

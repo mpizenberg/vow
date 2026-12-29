@@ -13,23 +13,23 @@ back"?
 protocol Credit(asset: Asset, pledge: Asset, fee: Fraction)
 
 state Pool(lent: Int) holds asset, where lent == total loan.debt
-claim Share of Pool
+claim share of Pool
 
 state Loan(borrower: Owner, debt: Int, until: Time) of Pool
   holds pledge, staked by borrower
 
-let worth = (pool.asset + lent) / Share.supply
+let worth = (pool.asset + lent) / share.supply
 
 open(n) by anyone
   anywhere -> new pool(0) : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 deposit(n) by anyone
   anywhere -> pool : n asset
-  pool -> anywhere : n / worth Share, rounding for pool
+  pool -> anywhere : n / worth share, rounding for pool
 
 redeem(s) by anyone
-  anywhere -> pool : s Share
+  anywhere -> pool : s share
   pool -> anywhere : s * worth asset, rounding for pool
 
 borrow(d, c, until: Time, who: Owner) by anyone
@@ -102,7 +102,7 @@ back. Look at `borrow`:
 $ vow rules credit.vow | awk -v RS= '/Pool: borrow/'
 Pool: borrow
   no hints
-  fact 4611686018427387903 - Share.supply >= 0
+  fact 4611686018427387903 - share.supply >= 0
   fact -1 - net:asset >= 0
   fact -1 + paid:0:seal of Pool >= 0
   fact paid:0:pledge + 2 * net:asset >= 0
@@ -130,7 +130,7 @@ Now the promises:
 $ vow check credit.vow
 fair: proved
 repayable: proved
-exit: NOT PROVED for last deposit + redeem, for example with Share.supply = 1, total loan.debt = 0, pool.lent = 0, pool.asset = 1, fee.den = 1, fee.num = 0, redeem.s = 1, `redeem` moving 1, a transaction valid from 0 to 1.
+exit: NOT PROVED for last deposit + redeem, for example with share.supply = 1, total loan.debt = 0, pool.lent = 0, pool.asset = 1, fee.den = 1, fee.num = 0, redeem.s = 1, `redeem` moving 1, a transaction valid from 0 to 1.
 ```
 
 `exit` says that people can leave when nothing is lent. In the example, everybody leaves at once: `last
@@ -241,14 +241,14 @@ For the second question:
 protocol Credit(asset: Asset, pledge: Asset)
 
 state Pool(lent: Int) holds asset, where lent == total loan.debt
-claim Share of Pool
+claim share of Pool
 
 state Loan(borrower: Owner, debt: Int, until: Time) of Pool
   holds pledge, staked by borrower, where debt >= 1
 
 open(n) by anyone
   anywhere -> new pool(0) : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 borrow(d, c, until: Time, who: Owner) by anyone
   anywhere -> new loan(who, d, until) : c pledge

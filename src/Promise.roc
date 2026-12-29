@@ -246,7 +246,7 @@ keeps = |source, { protocol, spends, creates }, e, at| {
     kind = subject(source, protocol, e, at)?
     facts = match Elab.in_promise(source, protocol, kind.name, [], e)? {
         Truth(fs) => fs
-        _ => return error(at, "`keeps` needs a condition, such as `pool.asset >= Share.supply`.")
+        _ => return error(at, "`keeps` needs a condition, such as `pool.asset >= share.supply`.")
     }
     if kind.claim.is_err() {
         return error(at, "Nothing checks a new `${kind.name}`, because it has no claim. A promise about it can't start being true.")

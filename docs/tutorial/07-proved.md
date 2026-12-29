@@ -123,24 +123,24 @@ The prover only knows what is written. This pool gives one share for each unit, 
 protocol Plain(asset: Asset)
 
 state Pool holds asset
-claim Share of Pool as "PLAIN"
+claim share of Pool as "PLAIN"
 
 open(n) by anyone
   anywhere -> new pool : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 redeem(s) by anyone
-  anywhere -> pool : s Share
+  anywhere -> pool : s share
   pool -> anywhere : s asset
 
-promise backed: keeps pool.asset >= Share.supply
+promise backed: keeps pool.asset >= share.supply
 promise exit: anyone can redeem(s)
 ```
 
 ```console
 $ vow check plain.vow
 backed: proved
-exit: NOT PROVED for redeem, for example with Share.supply = 2, redeem.s = 1, pool.asset = 0, a transaction valid from 0 to 1.
+exit: NOT PROVED for redeem, for example with share.supply = 2, redeem.s = 1, pool.asset = 0, a transaction valid from 0 to 1.
 ```
 
 `keeps` means that something is true from the creation of the state on. It is proved. So why isn't `exit`?
@@ -153,7 +153,7 @@ Put the condition in the state, with `where`:
 ```diff
 # sound.vow, from plain.vow
 -state Pool holds asset
-+state Pool holds asset, where pool.asset >= Share.supply
++state Pool holds asset, where pool.asset >= share.supply
 ```
 
 ```console

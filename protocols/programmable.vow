@@ -6,7 +6,7 @@ state Coin(issuer: Owner, officer: Owner, rule: Owner, denylist: Asset)
   holds ada
   where coin.ada >= 1
 
-claim Unit of Coin
+claim unit of Coin
 
 state Holding(owner: Owner, token: Asset)
   holds token, staked by owner
@@ -15,10 +15,10 @@ launch(issuer: Owner, officer: Owner, rule: Owner, denylist: Asset) by anyone
   anywhere -> new coin(issuer, officer, rule, denylist) : 2_000_000 ada
 
 issue(n, to: Owner) by issuer
-  coin -> new holding(to, Unit) : n Unit
+  coin -> new holding(to, unit) : n unit
 
 retire(n) by issuer
-  anywhere -> coin : n Unit
+  anywhere -> coin : n unit
 
 transfer(n, to: Owner) by owner, rules.rule
   given rules: Coin from token
@@ -40,4 +40,4 @@ redeem(n) by owner, rules.issuer
 
 promise sole: only transfer, seize, redeem lower holding.token
 promise inside: only redeem lowers total holding.token
-promise scarce: only issue lowers 0 - Unit.supply
+promise scarce: only issue lowers 0 - unit.supply

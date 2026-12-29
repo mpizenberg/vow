@@ -81,8 +81,8 @@ an action that gives it back to someone, who then starts again.
 
 ## What this tutorial left out
 
-The [reference](../reference.md) also has `Bytes`, the parts of an asset (`asset.policy`, `asset.name`),
-`owner.hash`, `Duration`, `let` with parameters, and the exact limits of lists and stored bytes.
+The [reference](../reference.md) also has the parts of an asset (`asset.policy`, `asset.name`), `owner.hash`, `Duration`,
+`let` with parameters, and the exact limits of lists and stored bytes.
 
 ## The last lovelace
 
@@ -98,19 +98,19 @@ withdraw and refund. Are those the promises you need?
 ```diff
 # galleryfund.vow, from ../protocols/crowdfunding.vow
  withdraw by anyone, after until
--  require Pledge.supply >= goal
-+  require Pledge.supply > goal
+-  require pledge.supply >= goal
++  require pledge.supply > goal
 ```
 
 ```console
 $ grep -E '^  require|^promise' galleryfund.vow
-  require Pledge.supply > goal
-  require Pledge.supply < goal
-promise backed: keeps campaign.money == Pledge.supply
-promise refundable: anyone can refund(n) when Pledge.supply < goal
-promise delivered: anyone can withdraw when Pledge.supply >= goal
+  require pledge.supply > goal
+  require pledge.supply < goal
+promise backed: keeps campaign.money == pledge.supply
+promise refundable: anyone can refund(n) when pledge.supply < goal
+promise delivered: anyone can withdraw when pledge.supply >= goal
 promise exclusive: never withdraw with refund
-promise funded: withdraw -> owner : Pledge.supply money
+promise funded: withdraw -> owner : pledge.supply money
 promise sole: only withdraw, refund lower campaign.money
 ```
 
@@ -133,7 +133,7 @@ contribution can rescue them. The deadline closed that route. See which promise 
 $ vow check galleryfund.vow
 backed: proved
 refundable: proved
-delivered: NOT PROVED for withdraw, for example with campaign.money = 1, campaign.until = 0, Pledge.supply = 1, campaign.goal = 1, a transaction valid from 0 to 1.
+delivered: NOT PROVED for withdraw, for example with campaign.money = 1, campaign.until = 0, pledge.supply = 1, campaign.goal = 1, a transaction valid from 0 to 1.
 exclusive: proved
 funded: proved
 sole: proved
@@ -180,8 +180,8 @@ $ vow play ../protocols/crowdfunding.vow galleryfund.journey
 Campaign 936 bytes
 line 4: fee 213_994, 913 bytes, cpu 18_549_798, mem 53_094
 line 5: fee 221_508, 1_086 bytes, cpu 20_121_078, mem 49_420
-line 6: fee 205_038, 746 bytes, cpu 9_827_428, mem 36_115  rejected by Campaign script
-line 7: fee 204_729, 681 bytes, cpu 21_907_978, mem 65_227
+line 6: fee 205_038, 746 bytes, cpu 9_825_471, mem 36_115  rejected by Campaign script
+line 7: fee 204_729, 681 bytes, cpu 21_906_021, mem 65_227
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
 total fee 640_231
@@ -207,11 +207,11 @@ $ vow play ../protocols/crowdfunding.vow shortfall.journey
 Campaign 936 bytes
 line 4: fee 213_994, 913 bytes, cpu 18_549_798, mem 53_094
 line 5: fee 221_508, 1_086 bytes, cpu 20_121_078, mem 49_420
-line 6: fee 203_378, 681 bytes, cpu 13_772_930, mem 51_977  rejected by Campaign script
+line 6: fee 203_378, 681 bytes, cpu 13_774_887, mem 51_977  rejected by Campaign script
 line 7: fee 206_709, 746 bytes, cpu 20_519_564, mem 51_716
-line 8: fee 207_522, 771 bytes, cpu 14_867_481, mem 53_799
+line 8: fee 207_521, 771 bytes, cpu 14_863_567, mem 53_799
   NEVER USED: Campaign withdraw
-total fee 849_733
+total fee 849_732
 ```
 
 The reviewer's two claims were true. `exclusive` ruled out **both** exits at once. Only the two

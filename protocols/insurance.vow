@@ -1,28 +1,28 @@
-protocol Insurance(asset: Asset, oracle: Asset, rate: Fraction, term: Duration, grace: Duration)
+protocol Insurance(asset: Asset, oracle: Asset, rate: Fraction, term: Duration, grace: Duration, share_name: Bytes)
 
 type Event(severity: Fraction, at: Time)
 
 state Pool(locked: Int)
   holds asset, where locked == total policy.cover, pool.asset >= locked
 
-claim Share of Pool as "vCOIN"
+claim share of Pool as share_name
 
 state Policy(owner: Owner, cover: Int, start: Time) of Pool
   holds ada, staked by owner, where cover >= 1
 
 let day = 86_400_000
-let worth = pool.asset / Share.supply
+let worth = pool.asset / share.supply
 
 open(n) by anyone
   anywhere -> new pool(0) : n asset
-  pool -> anywhere : n Share
+  pool -> anywhere : n share
 
 deposit(n) by anyone
   anywhere -> pool : n asset
-  pool -> anywhere : n / worth Share, rounding for pool
+  pool -> anywhere : n / worth share, rounding for pool
 
 redeem(s) by anyone
-  anywhere -> pool : s Share
+  anywhere -> pool : s share
   pool -> anywhere : s * worth asset, rounding for pool
 
 insure(cover, start: Time, who: Owner) by anyone, before start, after start - day

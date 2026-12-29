@@ -646,14 +646,14 @@ expect {
         \\protocol Vault(asset: Asset)
         \\
         \\state Pool holds asset
-        \\claim Share of Pool
+        \\claim share of Pool
         \\
         \\deposit(n) by anyone, before pool.end
         \\  anywhere -> pool : n asset
-        \\  pool -> anywhere : n * Share.supply / pool.asset Share, rounding for pool
+        \\  pool -> anywhere : n * share.supply / pool.asset share, rounding for pool
         \\
-        \\promise fair: never lowers pool.asset / Share.supply
-        \\promise exit: anyone can redeem(s) when s * pool.asset >= Share.supply
+        \\promise fair: never lowers pool.asset / share.supply
+        \\promise exit: anyone can redeem(s) when s * pool.asset >= share.supply
     match Parser.parse(source) {
         Ok(p) => p.actions.len() == 1 and p.promises.len() == 2 and p.states.len() == 1 and p.actions.map(|a| a.body.len()) == [2]
         Err(_) => Bool.False

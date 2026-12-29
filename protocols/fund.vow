@@ -1,23 +1,23 @@
 protocol Fund(gold: Asset, stock: Asset)
 
 state Basket holds gold, stock
-claim Unit of Basket
+claim unit of Basket
 
 open(n, g, s) by anyone
   anywhere -> new basket : g gold
   anywhere -> basket : s stock
-  basket -> anywhere : n Unit
+  basket -> anywhere : n unit
 
 join(n) by anyone
-  anywhere -> basket : n * basket.gold / Unit.supply gold, rounding for basket
-  anywhere -> basket : n * basket.stock / Unit.supply stock, rounding for basket
-  basket -> anywhere : n Unit
+  anywhere -> basket : n * basket.gold / unit.supply gold, rounding for basket
+  anywhere -> basket : n * basket.stock / unit.supply stock, rounding for basket
+  basket -> anywhere : n unit
 
 leave(n) by anyone
-  anywhere -> basket : n Unit
-  basket -> anywhere : n * basket.gold / Unit.supply gold, rounding for basket
-  basket -> anywhere : n * basket.stock / Unit.supply stock, rounding for basket
+  anywhere -> basket : n unit
+  basket -> anywhere : n * basket.gold / unit.supply gold, rounding for basket
+  basket -> anywhere : n * basket.stock / unit.supply stock, rounding for basket
 
-promise golden: never lowers basket.gold / Unit.supply
-promise stocked: never lowers basket.stock / Unit.supply
+promise golden: never lowers basket.gold / unit.supply
+promise stocked: never lowers basket.stock / unit.supply
 promise exit: anyone can leave(n)
