@@ -27,7 +27,12 @@ promise exit: anyone can redeem(s)
 
 - A **claim** is a token that a state issues and takes back. Issuing shares sends them out of the pool.
   Redeeming shares returns them. `Share.supply` counts only those outside the pool.
-- `new pool` creates the state. In the same action, later flows call it `pool`.
+- `new pool` creates the state. In the same action, later flows call it `pool`. Without `new`, `pool` is one that
+  already exists. A `Box` or a `Sale` needed no action to create it: no script runs then, so nothing would check
+  one. Creating a pool mints its shares, so the minting policy runs, and `open` says what it checks. Anyone
+  can still put Gold at the pool's address by hand, but without the shares no script takes it for a pool.
+- `caller` is the rest of the transaction, as in chapter 1, and not one person. Bob can bring the Gold of a
+  `deposit` while the shares go to Carol. The script counts only what enters and leaves the pool.
 - `redeem` is `by anyone`. Whoever returns a share had it, and that is all the proof that is needed.
 
 ```
@@ -89,10 +94,10 @@ shares for `r` Gold.
 Try line 6. Deposits total 1,600 Gold, Alice takes out 1,000, and the opening price is one Gold
 per share. The script sees `net:asset = 600` and `net:Share = -600`. The two terms cancel.
 
-The script can't see `n`, `q`, `r` or `s`. It sees `n - r` and `s - q`, the net changes, and that is all it
-needs. Now write the promise `fair` as "the share price afterwards is at least the price before", and
-multiply out the divisions. You get the same line. For this contract, *the script checks the promise*, and
-three limits on the number of shares.
+The script can't see `n`, `q`, `r` or `s`, or who brought and took what. It sees `n - r` and `s - q`, the net
+changes, and that is all it needs. Now write the promise `fair` as "the share price afterwards is at least
+the price before", and multiply out the divisions. You get the same line. For this contract, *the script
+checks the promise*, and three limits on the number of shares.
 
 > **Inside the compiler.** Eliminating unknown amounts from inequalities is an old method, Fourier-Motzkin
 > elimination. It is exact here: numbers `n`, `q`, `r` and `s` exist for a net change if and only if the
