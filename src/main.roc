@@ -307,11 +307,18 @@ show_rule = |protocol, r| {
                 Computed(name, value) if value != Poly.named(name) => ["  sets ${name}: ${value.to_str()}"]
                 _ => []
             }))
+            Ends(Ok(to)) => ["  pays rest to ${Model.called(names, to)}"]
             _ => []
         })
-        .concat(r.payments.map(|p| "  pays ${p.lines.map(line)->Str.join_with(", ")}"))
+        .concat(r.payments.map(|p| "  pays ${p.lines.map(line)->Str.join_with(", ")} to ${match p.made {
+            Ok(c) => "new ${c.kind}"
+            Err(_) => Model.called(names, p.to)
+        }}"))
         ->Str.join_with("\n")
 }
+
+# A person who must get the rest is part of what a script checks.
+expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")
 
 report : List(Lower.Script), List(Play.Played) -> Str
 report = |scripts, done| {

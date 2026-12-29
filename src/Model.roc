@@ -79,14 +79,14 @@ Model :: [].{
         to_str = |fact, names| match fact {
             AtLeastZero(p) => "${p.to_str()} >= 0"
             IsZero(p) => "${p.to_str()} == 0"
-            SameData(a, b) => "${called(names, a)} == ${called(names, b)}"
-            Before(a, b) => "${called(names, a)} < ${called(names, b)}"
+            SameData(a, b) => "${Model.called(names, a)} == ${Model.called(names, b)}"
+            Before(a, b) => "${Model.called(names, a)} < ${Model.called(names, b)}"
             Approved(a) => "approved by ${match a {
-                Signature(e) | Credential(e) => called(names, e)
-                Secret(_, u) => "whoever knows the secret of ${called(names, u)}"
-                OutOf(n, list, _) => "${n.to_str()} of ${called(names, list)}"
+                Signature(e) | Credential(e) => Model.called(names, e)
+                Secret(_, u) => "whoever knows the secret of ${Model.called(names, u)}"
+                OutOf(n, list, _) => "${n.to_str()} of ${Model.called(names, list)}"
             }}"
-            Real(e, shape) => "${called(names, e)} is ${match shape {
+            Real(e, shape) => "${Model.called(names, e)} is ${match shape {
                 Address => "an address"
                 Credential => "a key or a script"
                 Hash => "a key"
@@ -94,7 +94,7 @@ Model :: [].{
                 Point => "a point of the curve"
                 AtLeast(n) => "a list of at least ${n.to_str()}"
             }}"
-            Every({ list, paid, .. }) => if paid.is_ok() { "a payment to each of ${called(names, list)}" } else { "real values in ${called(names, list)}" }
+            Every({ list, paid, .. }) => if paid.is_ok() { "a payment to each of ${Model.called(names, list)}" } else { "real values in ${Model.called(names, list)}" }
             Different(a, b) => "${a.key} is not ${b.key}"
         }
     }
@@ -281,19 +281,19 @@ Model :: [].{
     ## The whole supply of a claim. What its state does not hold is in circulation.
     whole_supply : I128
     whole_supply = 9223372036854775807
-}
 
-# How the source would write some data.
-called : List(Model.Read), Expr -> Str
-called = |names, e| match names.find_first(|n| n.expr == e) {
-    Ok(n) => n.name
-    Err(_) => match e {
-        Lit(CBytes(b)) | Lit(CData(B(b))) => if b.is_empty() { "empty" } else { "#${Hex.encode(b)}" }
-        # The credential of a key.
-        Call(f, [_, Call(_, [key, _])]) if f == Prim.constr_data => called(names, key)
-        Call(f, _) if f == Prim.mk_cons => "[${elements(e).map(|x| called(names, x))->Str.join_with(", ")}]"
-        Call(_, [x]) => called(names, x)
-        _ => "a computed value"
+    ## How the source would write some data.
+    called : List(Model.Read), Expr -> Str
+    called = |names, e| match names.find_first(|n| n.expr == e) {
+        Ok(n) => n.name
+        Err(_) => match e {
+            Lit(CBytes(b)) | Lit(CData(B(b))) => if b.is_empty() { "empty" } else { "#${Hex.encode(b)}" }
+            # The credential of a key.
+            Call(f, [_, Call(_, [key, _])]) if f == Prim.constr_data => Model.called(names, key)
+            Call(f, _) if f == Prim.mk_cons => "[${elements(e).map(|x| Model.called(names, x))->Str.join_with(", ")}]"
+            Call(_, [x]) => Model.called(names, x)
+            _ => "a computed value"
+        }
     }
 }
 

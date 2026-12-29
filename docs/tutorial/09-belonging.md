@@ -111,7 +111,7 @@ Pool: borrow
   change asset: net:asset
   becomes Pool
   sets pool.lent: pool.lent - net:asset
-  pays pledge: paid:0:pledge, seal of Pool: paid:0:seal of Pool
+  pays pledge: paid:0:pledge, seal of Pool: paid:0:seal of Pool to new Loan
 ```
 
 You never write seals. But they appear in rules and in counterexamples, and they decide when a pool can end.

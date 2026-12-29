@@ -60,7 +60,7 @@ Order: take
   fact -1 - net:order.give >= 0
   fact order.price.den * paid:0:order.price.asset + net:order.give * order.price.num >= 0
   change order.give: net:order.give
-  pays order.price.asset: paid:0:order.price.asset
+  pays order.price.asset: paid:0:order.price.asset to order.maker
 
 Order: cancel
   no hints

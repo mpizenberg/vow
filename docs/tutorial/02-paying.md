@@ -126,7 +126,7 @@ $ vow rules shop.vow
 Sale: buy
   no hints
   fact -sale.price.amount + paid:0:sale.price.asset >= 0
-  pays sale.price.asset: paid:0:sale.price.asset
+  pays sale.price.asset: paid:0:sale.price.asset to sale.seller
 
 Sale: cancel / reprice
   no hints

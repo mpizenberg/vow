@@ -150,7 +150,7 @@ Lot: raise
   fact paid:0:lot.money - lot.money >= 0
   change lot.money: net:lot.money
   becomes Lot
-  pays lot.money: paid:0:lot.money
+  pays lot.money: paid:0:lot.money to lot.bidder
 ```
 
 `a real value` in the rule for `raise` is the answer: **a `Party` that an action stores must get something

@@ -108,7 +108,7 @@ Lot: buy
   fact now.from - lot.start >= 0
   fact lot.high - lot.drop * now.from + lot.drop * lot.start >= 0
   fact paid:0:ada - lot.high + lot.drop * now.from - lot.drop * lot.start >= 0
-  pays ada: paid:0:ada
+  pays ada: paid:0:ada to lot.seller
 
 Lot: cancel
   no hints
@@ -180,7 +180,7 @@ Lot: buy
   fact now.from * pay#0 - lot.start * pay#0 - lot.high >= 0
   fact -pay#0 + paid:0:ada >= 0
   fact pay#0 >= 0
-  pays ada: paid:0:ada
+  pays ada: paid:0:ada to lot.seller
 ```
 
 The script never divides. It takes the price from the redeemer, as `pay#0`, and checks that

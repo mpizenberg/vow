@@ -124,7 +124,7 @@ Sale: buy
   fact -1 + quote.price.num >= 0
   fact -quote.price.den * sale.usd + paid:0:ada * quote.price.num >= 0
   fact quote.at >= 0
-  pays ada: paid:0:ada
+  pays ada: paid:0:ada to sale.seller
 ```
 
 The rule now has `-1 + quote.price.num >= 0`. The price has to be above zero, because the contract divides

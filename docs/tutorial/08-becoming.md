@@ -133,7 +133,7 @@ Written: exercise
   fact paid:0:written.strike.asset * written.strike.den - net:Exercise * written.strike.num >= 0
   change Exercise: net:Exercise
   change written.give: -net:Exercise
-  pays written.strike.asset: paid:0:written.strike.asset
+  pays written.strike.asset: paid:0:written.strike.asset to written.writer
 ```
 
 There is no such check. The change of `written.give` is `-net:Exercise`, so both sides fall together, and
