@@ -181,7 +181,7 @@ Here is what each step relies on:
 **The first row is the weak one.** No proof says that the formula means what the source says. Nearly all the
 bugs in the [decisions](../decisions.md#what-an-adversary-found) are here. What stands there is testing:
 every transaction of every journey is altered in all the ways that we could think of, and the Vow script and
-an independent Aiken script have to agree on each (`vow attack FILE JOURNEY AIKEN_BLUEPRINT`). The optimizer
+an independent Aiken script have to agree on each (`vow versus FILE JOURNEY AIKEN_BLUEPRINT`). The optimizer
 can be as aggressive as it likes, but a mistake in *understanding* an action goes into both the script and
 the proof.
 

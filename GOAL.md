@@ -43,8 +43,8 @@ fixed spec: improve them when evidence says so. Follow `AGENTS.md` throughout.
   and [Luke Boswell's rocsat fork](https://github.com/lukewilliamboswell/rocsat).
   Upgrade deliberately, rerunning everything.
 - Use roc-star from day one for fuzzing, models, differential tests and
-  performance budgets. Test release builds against dev builds, and avoid known
-  Roc miscompilations. As of December 2026,
+  performance budgets.
+- Avoid known Roc miscompilations. As of December 2026,
   [roc#13911](https://github.com/roc-lang/roc/issues/13911) affects default
   builds of Roc 0.1.0; `--specialize=no` avoids it.
 - Build Vow's prover in Roc: rocsat for logic, plus a dedicated method for

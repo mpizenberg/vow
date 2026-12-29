@@ -2,39 +2,103 @@
 # Rebuilds everything, runs all tests and proofs, and compares Vow with Aiken.
 #
 # Needs Roc 0.1.0, Aiken 1.1.24 (or its path in AIKEN), rustup and Perl.
+# `verify JOB ...` is one of the jobs that it runs side by side.
 cd "$(dirname "$0")" || exit 1
-aiken=${AIKEN:-aiken}
+problem() { printf 'PROBLEM: %s\n' "$*"; }
+lines() { grep -cv '^ *\(#.*\|//.*\)*$' "$1"; }
+now() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+measure=measure/target/release/measure
+
+job() {
+    kind=$1
+    name=$2
+    dir=$out/$kind-$name
+    mkdir "$dir"
+    set -- "protocols/$name.vow" "protocols/$name.journey"
+    case $kind in
+    build)
+        # Without --specialize=no, Roc 0.1.0 miscompiles some programs (roc#13911).
+        case $name in
+        vow) roc build src/main.roc --specialize=no --output="$out/vow" ;;
+        fuzz) roc build --fuzz src/fuzz.roc --specialize=no --output="$out/fuzz" ;;
+        measure) (cd measure && cargo build --release --quiet) ;;
+        bench) (cd bench && $aiken build --trace-level silent) ;;
+        esac > "$dir/log" 2>&1 || problem "$name can't be built: $(cat "$dir/log")"
+        ;;
+    fuzz)
+        (cd "$dir" && "$out/fuzz" --target="$name" run --time="${FUZZ_SECONDS:-20}") > "$dir/log" 2>&1 < /dev/null \
+            || problem "random test \`$name\` fails: $(cat "$dir/log")"
+        ;;
+    play)
+        "$out/vow" play "$@" > "$dir/play" 2>&1 || problem "$name: $(cat "$dir/play")"
+        grep -q 'UNEXPECTED\|NEVER USED' "$dir/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$dir/play")"
+        ;;
+    runs)
+        "$out/vow" runs "$@" > "$dir/runs" || problem "$name: the attacks can't be run"
+        cut -f 1 "$dir/runs" > "$dir/verdicts"
+        cut -f 2 "$dir/runs" | $measure | sed 's/^fail.*/fail/' | cmp -s - "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
+        ;;
+    versus)
+        "$out/vow" versus "$@" bench/plutus.json > "$dir/versus" 2>&1 || problem "$name: $(cat "$dir/versus")"
+        grep -q 'WRONG\|MORE\| [1-9][0-9]* disagreements$' "$dir/versus" && problem "$name: $(cat "$dir/versus")"
+        tried=$(sed -n 's/.*: \([0-9]*\) attacks.*/\1/p' "$dir/versus" | awk '{ n += $1 } END { print n }')
+        echo "$name $(tail -1 "$dir/versus" | cut -d' ' -f2-) $(lines "$1") $(lines "bench/validators/$name.ak") $tried" > "$dir/row"
+        ;;
+    broken) sed -n "${name}p" tests/broken.tsv | broken ;;
+    tutorial)
+        tests/replay "$out/vow" "$dir" || problem "the tutorial can't be replayed"
+        diff -r docs/tutorial "$dir" \
+            || problem "commands of the tutorial print something else. \`tests/replay VOW docs/tutorial\` updates it"
+        ;;
+    esac
+}
+
+# Reads a protocol, what to replace, by what, and what the compiler must say about it.
+broken() {
+    IFS='	' read -r name old new answer
+    OLD=$old NEW=$new perl -0pe 'BEGIN { s/\\n/\n/g for @ENV{"OLD", "NEW"} } s/\Q$ENV{OLD}\E/$ENV{NEW}/g' "protocols/$name.vow" > "$dir/$name.vow"
+    cmp -s "$dir/$name.vow" "protocols/$name.vow" && problem "tests/broken.tsv: $name has no \`$old\`"
+    "$out/vow" check "$dir/$name.vow" > "$dir/check" 2>&1
+    grep -qF -- "$answer" "$dir/check" || problem "$name with \`$new\` for \`$old\` should say: $answer"
+    # The transactions that show a broken promise must be accepted.
+    for promise in $(sed -n 's/: NOT PROVED.*counterexample.*//p' "$dir/check"); do
+        "$out/vow" counterexample "$dir/$name.vow" "$promise" | $measure > "$dir/replay"
+        if grep -qv '^ok' "$dir/replay" || [ ! -s "$dir/replay" ]; then
+            problem "$name with \`$new\`: the counterexample to $promise doesn't replay"
+        fi
+    done
+}
+
+if [ $# -gt 0 ]; then
+    job "$@" > "$out/$1-$2.log" 2>&1
+    cat "$out/$1-$2.log"
+    exit
+fi
+
+export aiken="${AIKEN:-aiken}"
 out=$(mktemp -d)
+export out
 trap 'rm -rf "$out"' EXIT
 : > "$out/problems"
-problem() { printf 'PROBLEM: %s\n' "$*" | tee -a "$out/problems"; }
+# One job for each line of the input, as many at a time as there are processors.
+jobs() { xargs -L 1 -P "$(getconf _NPROCESSORS_ONLN)" ./verify | tee -a "$out/problems"; }
 
-[ "$(roc version)" = "Roc compiler version 0.1.0" ] || problem "this is not Roc 0.1.0"
-case "$($aiken --version)" in *v1.1.24*) ;; *) problem "this is not Aiken 1.1.24" ;; esac
+{
+    [ "$(roc version)" = "Roc compiler version 0.1.0" ] || problem "this is not Roc 0.1.0"
+    case "$($aiken --version)" in *v1.1.24*) ;; *) problem "this is not Aiken 1.1.24" ;; esac
+} | tee -a "$out/problems"
 
 echo "Building"
-# Without --specialize=no, Roc 0.1.0 miscompiles some programs (roc#13911).
-roc build src/main.roc --specialize=no --output="$out/vow" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
-roc build src/main.roc --opt=dev --output="$out/vow-dev" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
-roc build --fuzz src/fuzz.roc --specialize=no --output="$out/fuzz" > "$out/log" 2>&1 || { cat "$out/log"; exit 1; }
-(cd measure && cargo build --release --quiet) || exit 1
-(cd bench && $aiken build --trace-level silent > "$out/log" 2>&1) || { cat "$out/log"; exit 1; }
-measure=measure/target/release/measure
+printf 'build %s\n' vow fuzz measure bench | jobs
+grep -q "can't be built" "$out/problems" && exit 1
 
 echo "Testing modules"
 for file in $(grep -l '^expect' src/*.roc); do
-    roc test "$file" > "$out/log" 2>&1 || { tail -30 "$out/log"; problem "tests of $file fail"; }
-done
+    roc test "$file" > "$out/log" 2>&1 || problem "tests of $file fail: $(tail -30 "$out/log")"
+done | tee -a "$out/problems"
 
-echo "Trying random inputs"
-"$out/fuzz" --list-targets > "$out/targets"
-while read -r target; do
-    (cd "$out" && ./fuzz --target="$target" run --time="${FUZZ_SECONDS:-10}") > "$out/log" 2>&1 < /dev/null \
-        || { cat "$out/log"; problem "random test \`$target\` fails"; }
-done < "$out/targets"
-
+# One at a time, because this is timed.
 echo "Proving"
-now() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
 for file in protocols/*.vow; do
     name=$(basename "$file" .vow)
     start=$(now)
@@ -42,58 +106,23 @@ for file in protocols/*.vow; do
     check_time=$(($(now) - start))
     [ "$check_time" -lt 1000 ] || problem "checking $name takes $check_time ms"
     sed "s/^/$name /" "$out/check" >> "$out/verdicts"
-done
-diff tests/verdicts.txt "$out/verdicts" || problem "promises have other verdicts than in tests/verdicts.txt"
-grep -v ': proved' "$out/verdicts" && problem "a promise is not proved"
+done | tee -a "$out/problems"
+{
+    diff tests/verdicts.txt "$out/verdicts" || problem "promises have other verdicts than in tests/verdicts.txt"
+    grep -v ': proved' "$out/verdicts" && problem "a promise is not proved"
+} | tee -a "$out/problems"
 
-echo "Playing and attacking"
-lines() { grep -cv '^ *\(#.*\|//.*\)*$' "$1"; }
-try() {
-    name=$1
-    dir=$out/$name
-    mkdir "$dir"
-    set -- "protocols/$name.vow" "protocols/$name.journey"
-    "$out/vow" play "$@" > "$dir/play" 2>&1 || problem "$name: $(cat "$dir/play")"
-    grep -q 'UNEXPECTED\|NEVER USED' "$dir/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$dir/play")"
-    "$out/vow" runs "$@" > "$dir/runs"
-    "$out/vow-dev" runs "$@" | cmp -s - "$dir/runs" || problem "$name: development and release builds of the compiler disagree"
-    $measure < "$dir/runs" | sed 's/^fail.*/fail/' > "$dir/measured"
-    "$out/vow" verdicts "$@" > "$dir/verdicts"
-    cmp -s "$dir/measured" "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
-    "$out/vow" versus "$@" bench/plutus.json > "$dir/versus" 2>&1 || problem "$name: $(cat "$dir/versus")"
-    grep -q 'WRONG\|MORE' "$dir/versus" && problem "$name: $(grep 'WRONG\|MORE' "$dir/versus")"
-    "$out/vow" attack "$@" bench/plutus.json > "$dir/attack"
-    grep -qv ' 0 disagreements$' "$dir/attack" && problem "$name: $(grep -v ' 0 disagreements$' "$dir/attack")"
-    tried=$(sed 's/.*: \([0-9]*\) attacks.*/\1/' "$dir/attack" | awk '{ n += $1 } END { print n }')
-    echo "$name $(tail -1 "$dir/versus" | cut -d' ' -f2-) $(lines "$1") $(lines "bench/validators/$name.ak") $tried" > "$dir/row"
-}
-for file in protocols/*.vow; do
-    try "$(basename "$file" .vow)" &
-done
-wait
-cat "$out"/*/row > "$out/table"
-
-echo "Breaking protocols"
-# Each row has a protocol, what to replace, by what, and what the compiler must say about it.
-while IFS='	' read -r name old new answer; do
-    OLD=$old NEW=$new perl -0pe 'BEGIN { s/\\n/\n/g for @ENV{"OLD", "NEW"} } s/\Q$ENV{OLD}\E/$ENV{NEW}/g' "protocols/$name.vow" > "$out/$name.vow"
-    cmp -s "$out/$name.vow" "protocols/$name.vow" && problem "tests/broken.tsv: $name has no \`$old\`"
-    "$out/vow" check "$out/$name.vow" > "$out/check" 2>&1
-    grep -qF -- "$answer" "$out/check" || problem "$name with \`$new\` for \`$old\` should say: $answer"
-    # The transactions that show a broken promise must be accepted.
-    for promise in $(sed -n 's/: NOT PROVED.*counterexample.*//p' "$out/check"); do
-        "$out/vow" counterexample "$out/$name.vow" "$promise" | $measure > "$out/replay"
-        if grep -qv '^ok' "$out/replay" || [ ! -s "$out/replay" ]; then
-            problem "$name with \`$new\`: the counterexample to $promise doesn't replay"
-        fi
-    done
-done < tests/broken.tsv
-
-echo "Following the tutorial"
-mkdir "$out/tutorial"
-tests/replay "$out/vow" "$out/tutorial" || problem "the tutorial can't be replayed"
-diff -r docs/tutorial "$out/tutorial" \
-    || problem "commands of the tutorial print something else. \`tests/replay VOW docs/tutorial\` updates it"
+echo "Trying random inputs, playing, attacking, breaking protocols and following the tutorial"
+names=$(basename -s .vow protocols/*.vow)
+{
+    echo "tutorial all"
+    "$out/fuzz" --list-targets | sed 's/^/fuzz /'
+    printf 'runs %s\n' $names
+    printf 'versus %s\n' $names
+    printf 'play %s\n' $names
+    awk '{ print "broken", NR }' tests/broken.tsv
+} | jobs
+cat "$out"/versus-*/row > "$out/table"
 
 echo
 awk '

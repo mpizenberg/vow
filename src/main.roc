@@ -39,17 +39,12 @@ main! = |args| {
             source = read!(file)?
             counterexample(source, promise.display()).map_err(|e| (file.display(), e))
         }
-        ["play", file, story] => played!(file, story, [], report)?
+        ["play", file, story] => played!(file, story, [], |ours, _| report(ours))?
         # The same journey with scripts from an Aiken blueprint, whose validators are named after
-        # the kinds of states.
+        # the kinds of states. Every altered transaction must get the same verdict from both.
         ["versus", file, story, blueprint] => {
             text = blueprint!(blueprint, file)?
-            ours = played!(file, story, [], |scripts, done| costs(scripts, done))?
-            theirs = played!(file, story, [text], |scripts, done| costs(scripts, done))?
-            match (ours, theirs) {
-                (Ok(a), Ok(b)) => Ok(versus(a, b))
-                (Err(e), _) | (_, Err(e)) => Err(e)
-            }
+            played!(file, story, [text], |ours, others| others.map(|theirs| "${attack(ours, stem(file), text)}\n${versus(costs(ours), costs(theirs))}")->Str.join_with("\n"))?
         }
         # The scripts, with the parameters that a journey gives.
         ["build", file, story] => {
@@ -57,22 +52,16 @@ main! = |args| {
             journey_text = read!(story)?
             build(source, journey_text).map_err(|e| (file.display(), e))
         }
-        # Every altered transaction must get the same verdict from both versions.
-        ["attack", file, story, blueprint] => {
-            text = blueprint!(blueprint, file)?
-            played!(file, story, [], |scripts, done| attack(scripts, done, stem(file), text))?
-        }
         # What the scripts let an attacker change, to be reviewed by a person.
-        ["accepted", file, story] => played!(file, story, [], |_, done| {
-            done.map(|p| {
+        ["accepted", file, story] => played!(file, story, [], |ours, _| {
+            ours.done.map(|p| {
                 found = Attack.disagreements(p, |_, code| code)
                 "line ${p.at.line.to_str()}\n  ${found.accepted->Str.join_with("\n  ")}"
             })->Str.join_with("\n")
         })?
-        # Every script execution of a journey and of the attacks on it, in the input format of
-        # `measure`, and what `measure` should answer.
-        ["runs", file, story] => played!(file, story, [], |_, done| runs(attacked(done)))?
-        ["verdicts", file, story] => played!(file, story, [], |_, done| verdicts(attacked(done)))?
+        # Every script execution of a journey and of the attacks on it: what `measure` should answer,
+        # a tab, and its input.
+        ["runs", file, story] => played!(file, story, [], |ours, _| attacked(ours.done).join_map(executions).map(|r| "${answer(r.outcome)}\t${run(r)}")->Str.join_with("\n"))?
         _ => {
             Stderr.line!("Usage: vow check PROTOCOL, vow play PROTOCOL JOURNEY, vow build PROTOCOL JOURNEY. docs/reference.md lists all commands.") ? |_| Exit(2)
             return Err(Exit(2))
@@ -110,8 +99,12 @@ blueprint! = |path, file| {
     }
 }
 
-played! : OsStr, OsStr, List(Str), (List(Lower.Script), List(Play.Played) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
-played! = |file, story, blueprint, show| {
+# A journey with some scripts.
+Version : { scripts : List(Lower.Script), done : List(Play.Played) }
+
+# What to show of a journey with our scripts, and with those of each blueprint.
+played! : OsStr, OsStr, List(Str), (Version, List(Version) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
+played! = |file, story, blueprints, show| {
     source = read!(file)?
     journey_text = read!(story)?
     in_source = |r| r.map_err(|e| (file.display(), e))
@@ -122,9 +115,13 @@ played! = |file, story, blueprint, show| {
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
         compiled = in_source(Lower.scripts(in_source(Tighten.checked(protocol))?, params))?
-        scripts = blueprint.fold(compiled, |all, text| all.fold([], |before, s| before.append(replaced(s, stem(file), text, before))))
-        done = in_story(Play.play(syntax, protocol, params, scripts, journey))?
-        Ok(show(scripts, done))
+        version = |scripts| Ok({ scripts, done: in_story(Play.play(syntax, protocol, params, scripts, journey))? })
+        ours = version(compiled)?
+        var $others = []
+        for text in blueprints {
+            $others = $others.append(version(compiled.fold([], |before, s| before.append(replaced(s, stem(file), text, before))))?)
+        }
+        Ok(show(ours, $others))
     }
     Ok(go())
 }
@@ -181,7 +178,7 @@ counterexample = |source, promise| {
     at = { line: 1, col: 1 }
     judged = Promise.judge(syntax, checked)?.find_first(|v| v.name == promise) ? |_| { at, message: "There is no promise `${promise}`." }
     match judged.verdict {
-        Broken(_, [_, ..] as numbers, Ok(rule)) | Recounted(_, numbers, rule) => breaking(syntax, checked, rule, numbers).map_ok(|p| runs([p]))
+        Broken(_, [_, ..] as numbers, Ok(rule)) | Recounted(_, numbers, rule) => breaking(syntax, checked, rule, numbers).map_ok(|p| executions(p).map(run)->Str.join_with("\n"))
         _ => Err(NoExample)
     }.map_err(|_| { at, message: "I have no transaction that breaks `${promise}`." })
 }
@@ -320,8 +317,8 @@ show_rule = |protocol, r| {
 # A person who must get the rest is part of what a script checks.
 expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")
 
-report : List(Lower.Script), List(Play.Played) -> Str
-report = |scripts, done| {
+report : Version -> Str
+report = |{ scripts, done }| {
     sizes = scripts.map(|s| "${s.kind.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
@@ -372,20 +369,22 @@ attacked = |done| done.join_map(|p| [p].concat(Attack.variants(p.tx).map(|v| {
     { ..p, tx: v.tx, tests: [], runs: Play.judge(p, v.tx, |_, code| code) }
 })))
 
-executions : Play.Played -> List({ code : List(U8), context : Data, outcome : Cek.Outcome })
+Execution : { code : List(U8), context : Data, outcome : Cek.Outcome }
+
+executions : Play.Played -> List(Execution)
 executions = |p| p.runs.map(|{ code, context, outcome, .. }| { code, context, outcome }).concat(p.tests.map(|{ code, context, outcome, .. }| { code, context, outcome }))
 
-runs : List(Play.Played) -> Str
-runs = |done| done.join_map(|p| executions(p).map(|r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"))->Str.join_with("\n")
+run : Execution -> Str
+run = |r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"
 
-verdicts : List(Play.Played) -> Str
-verdicts = |done| done.join_map(|p| executions(p).map(|r| match r.outcome.result {
-    Ok(_) => "ok ${r.outcome.cost.cpu.to_str()} ${r.outcome.cost.mem.to_str()}"
+answer : Cek.Outcome -> Str
+answer = |outcome| match outcome.result {
+    Ok(_) => "ok ${outcome.cost.cpu.to_str()} ${outcome.cost.mem.to_str()}"
     Err(_) => "fail"
-}))->Str.join_with("\n")
+}
 
-attack : List(Lower.Script), List(Play.Played), Str, Str -> Str
-attack = |scripts, done, name, blueprint| {
+attack : Version, Str, Str -> Str
+attack = |{ scripts, done }, name, blueprint| {
     # The other scripts believe they are ours, so that both see the same transactions.
     other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| replaced(s, name, blueprint, scripts.drop_if(|t| t.kind.name == s.kind.name)).code) ?? code
     results = done.map(|p| { line: p.at.line, found: Attack.disagreements(p, other) })
@@ -432,8 +431,8 @@ Cost : { line : U64, ok : Bool, fee : U64, cpu : U64, mem : U64 }
 # What each transaction of a journey costs, and the size of all scripts.
 Costs : { steps : List(Cost), bytes : U64 }
 
-costs : List(Lower.Script), List(Play.Played) -> Costs
-costs = |scripts, done| {
+costs : Version -> Costs
+costs = |{ scripts, done }| {
     steps: done.map(|p| {
         paid = if p.rejected { [] } else { p.runs }
         {

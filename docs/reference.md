@@ -265,5 +265,4 @@ which nobody else can do for them.
 | `vow play F J` | runs a journey and shows what each transaction costs |
 | `vow counterexample F P` | gives a transaction that breaks promise `P` |
 | `vow build F J` | gives the scripts, what their redeemers hold, the tests, and the status of every promise |
-| `vow versus F J B` | compares with an Aiken blueprint |
-| `vow attack F J B` | alters every transaction of a journey, and compares the verdicts |
+| `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |

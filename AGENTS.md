@@ -27,6 +27,12 @@ Removing is as valuable as adding.
 Before finishing any task, ask: *what did this change make obsolete, and did I
 delete it?*
 
+## Check quickly, then completely
+
+- While working, build with `roc build src/main.roc --opt=dev`, which takes a second, and run only the
+  module tests, protocols and rows of `tests/broken.tsv` that the change concerns.
+- Run `./verify` once, when the change is ready to commit. It checks everything, with every processor.
+
 ## Simplify on purpose
 
 Complexity also builds up between tasks, where no single change is responsible.

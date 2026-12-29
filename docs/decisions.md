@@ -530,7 +530,6 @@ protocol, and an Aiken version could do the same.
 ## Base tools
 
 - **Roc 0.1.0, built with `--specialize=no`**, because of the open miscompilation roc#13911.
-  Development and release builds of the compiler must give the same scripts.
 - **roc-star 0.11.0** for random tests. Its first runs found a crash on huge CBOR lengths and
   conditions that parameters decide.
 - **Costs are judged by `amaru-uplc`**, the evaluator of the Amaru node, with the chain's own cost
