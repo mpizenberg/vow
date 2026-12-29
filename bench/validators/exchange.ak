@@ -7,11 +7,8 @@ use vow.{
 }
 
 pub type Redeemer {
-  Sell(Data, Data, Int, Int)
-  Add
-  Remove
+  Use(Data, Data, Int, Int)
   Close
-  Unknown
 }
 
 fn as_redeemer(d: Data) -> Redeemer {
@@ -80,8 +77,8 @@ validator pool {
           |> both(
               when as_redeemer(redeemer) is {
                 Close -> held_in(un_value_data(mint)) + supply() == 0
-                _ -> {
-                  let next = at(outputs, second(redeemer))
+                Use(_, position, sold_a, sold_b) -> {
+                  let next = at(outputs, position)
                   let value = un_value_data(second(out))
                   let next_value = un_value_data(second(next))
                   let held = held_in(value)
@@ -90,6 +87,20 @@ validator pool {
                   let next_b = b_in(next_value)
                   let next_held = held_in(next_value)
                   let next_lp = supply() - next_held
+                  // All that is on the table once liquidity has moved, times `lp`.
+                  let brought_a = sold_a * lp
+                  let brought_b = sold_b * lp
+                  let all_a = a_in(value) * next_lp + brought_a
+                  let all_b = b_in(value) * next_lp + brought_b
+                  // What leaves is sold at one price for all, less the fee.
+                  let fair = fn(all, next_amount, other, sold) {
+                    (
+                      ( all - next_amount * lp ) * ( whole * other ) <= sold * (
+                        kept * all
+                      )
+                    )
+                      |> both(sold >= 0)
+                  }
                   // The pool stays with what it says it holds.
                   (
                     next == with_value(
@@ -109,35 +120,10 @@ validator pool {
                   )
                     // Only the genuine state keeps most claims.
                     |> both(lp <= held)
-                    |> both(
-                        when as_redeemer(redeemer) is {
-                          Sell(_, _, sold_a, sold_b) -> {
-                            // What leaves is sold at one price for all, less the fee.
-                            let fair = fn(sold, all, other, next_other) {
-                              (
-                                ( other - next_other ) * ( whole * all ) <= sold * (
-                                  kept * other
-                                )
-                              )
-                                |> both(sold >= 0)
-                            }
-                            let all_a = a_in(value) + sold_a
-                            let all_b = b_in(value) + sold_b
-                            ( next_lp == lp )
-                              |> both(fair(sold_a, all_a, all_b, next_b))
-                              |> both(fair(sold_b, all_b, all_a, next_a))
-                          }
-                          _ ->
-                            when as_redeemer(redeemer) is {
-                              Add ->
-                                ( next_lp > lp ) |> both(next_lp <= next_held)
-                              Remove -> ( next_lp < lp ) |> both(next_lp >= 1)
-                              _ -> fail
-                            }
-                              |> both(next_lp * a_in(value) <= next_a * lp)
-                              |> both(next_lp * b_in(value) <= next_b * lp)
-                        },
-                      )
+                    |> both(next_lp >= 1)
+                    |> both(next_lp <= next_held)
+                    |> both(fair(all_a, next_a, all_b, brought_b))
+                    |> both(fair(all_b, next_b, all_a, brought_a))
                 }
               },
             )

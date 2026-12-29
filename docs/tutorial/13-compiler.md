@@ -32,7 +32,7 @@ flowchart TD
     script -->|"Play, Attack"| tests["Journeys and attacks"]
 ```
 
-All of it is about 13,200 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
+All of it is about 13,500 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
 includes big integers, an evaluator for UPLC, a model of the ledger, and curve arithmetic for `Stealth`.
 
 ## 1. What an action moves

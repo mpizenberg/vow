@@ -15,7 +15,7 @@ insurance	, pool.asset >= locked		covered: NOT PROVED
 insurance	expire by anyone, after	expire by policy.owner, after	release: NOT PROVED
 account	2 of owners can control	agent can control	owned: NOT PROVED
 account	by agent, before renews	by agent	calm: NOT PROVED
-exchange	remove(n) by anyone, alone	remove(n) by anyone	solvent: NOT PROVED
+exchange	(pool.b * size + total sell_b.n) / (pool.a * size + total sell_a.n)	(pool.b + total sell_b.n) / (pool.a + total sell_a.n)	solvent: NOT PROVED for sell_a + sell_b + add + remove, for example
 account	start >= renews	start >= 1	paced: NOT PROVED
 fund	anywhere -> basket : s stock	anywhere -> new basket : s stock	`new basket` would create a second `Basket`. To put more in the first one, write `-> basket`.
 vault	never lowers pool.asset / share.supply	only deposit lowers pool.asset	fair: NOT PROVED
@@ -119,7 +119,7 @@ dutch	seller: Party	anywhere: Party	`anywhere` already means something else here
 option	claim call of Written	claim call of Written as "CALL"	Another state can become a `Written` any number of times, so `call` can't have one name.
 vault	as share_name	as share.name	The name of `share` should be a text
 vault	promise fair	let share = 3\npromise fair	`share` is declared twice.
-vault	s * pool.asset / share.supply asset	s * pool.asset / (total redeem.s - share.supply) asset	`redeem` is never possible
-exchange	remove(n) by anyone, alone	remove(n) by anyone	exit: proved
-exchange	(pool.b + total sell_b.n) / (pool.a + total sell_a.n)	total sell_b.n / total sell_a.n	`sell_a` uses `total sell_b.n`, which is always zero, because `sell_a` and `sell_b` can't share a transaction
+exchange	 - total remove.n		solvent: NOT PROVED for sell_a + sell_b + add + remove, for example
+exchange	(pool.b * size + total sell_b.n) / (pool.a * size + total sell_a.n)	total sell_b.n / total sell_a.n	`sell_a` uses `total sell_b.n`, which is always zero, because `sell_a` and `sell_b` can't share a transaction
 exchange	sell_b(n) by anyone	sell_b(n) by anyone, before 100	can't share a transaction: only `sell_b` needs 100 - now >= 0.
+vault	s * pool.asset / share.supply asset	s * pool.asset / (total redeem.s - share.supply) asset	`redeem` is never possible

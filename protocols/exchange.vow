@@ -3,7 +3,8 @@ protocol Exchange(a: Asset, b: Asset, fee: Fraction)
 state Pool holds a, b
 claim lp of Pool
 
-let price = (pool.b + total sell_b.n) / (pool.a + total sell_a.n)
+let size = (lp.supply + total add.n - total remove.n) / lp.supply
+let price = (pool.b * size + total sell_b.n) / (pool.a * size + total sell_a.n)
 
 open(x, y, n) by anyone
   anywhere -> new pool : x a
@@ -18,12 +19,12 @@ sell_b(n) by anyone
   anywhere -> pool : n b
   pool -> anywhere : n / price * (1 - fee) a, rounding for pool
 
-add(n) by anyone, alone
+add(n) by anyone
   anywhere -> pool : n * pool.a / lp.supply a, rounding for pool
   anywhere -> pool : n * pool.b / lp.supply b, rounding for pool
   pool -> anywhere : n lp
 
-remove(n) by anyone, alone
+remove(n) by anyone
   anywhere -> pool : n lp
   pool -> anywhere : n * pool.a / lp.supply a, rounding for pool
   pool -> anywhere : n * pool.b / lp.supply b, rounding for pool

@@ -137,6 +137,38 @@ withdrawals reduces to one inequality: `final supply * asset <= final asset * su
 settles the question of proving promises for any number of simultaneous actions, because the script
 accepts exactly the transactions the net check accepts, however many people take part.
 
+## Liquidity and trades share a transaction
+
+*Rejected: keeping them apart with `alone`, as `exchange` did, and a prover that knows about squares.*
+
+`remove` pays a part of what the pool held before the transaction. Next to a trade priced on the whole pool, this is a
+[theft](tutorial/06-together.md#when-a-mix-is-a-theft). With a price that counts the liquidity that moves, no mix lowers
+`pool.a * pool.b` for each claim. Three limits of the compiler were in the way, and none was the prover's search:
+
+- *Rounded amounts stayed in the redeemer* as soon as any two unknown amounts were multiplied. Each is now eliminated if its
+  own factors allow it, with signs read from what the state holds afterwards, which is never negative. What is left
+  for the prover is two inequalities, and `solvent` is their product: a proof in two steps.
+- *A minus sign separated the trades.* `lp.supply - total remove.n` looks as if it could be negative, so each trade
+  checked its own divisor and they had different conditions. But claims that return exist, so this is at least zero, and
+  only zero when the state ends. An action that divides by it needs some claims to be left, and takes no part in the
+  transaction that returns the last ones.
+- *`anyone can` left the amounts of absent actions open*, so true promises failed.
+
+One rule instead of three also makes the script smaller, 905 bytes instead of 986. A trade costs 328 lovelace less than before,
+and someone who only adds liquidity pays 31 more.
+
+An action can still be kept from others without `alone`, by a condition that only one of them has. Where a formula counts on the
+other one with `total`, this is now an error that names the condition.
+
+*Not done:*
+
+- With the old price, mixing in `add` alone is safe too, but the proof needs `(b * n - a * m)^2 >= 0`. The better price
+  needs no squares, and no other protocol does.
+- If only `add` can meet trades, the better price isn't proved, because the prover doesn't see that a supply that only
+  grows stays at least one. Nine lines fix it, for a contract that nobody needs.
+- `final lp.supply` in a flow, for the claims that are left. It would be shorter, but for other amounts a flow would then
+  depend on itself.
+
 ## Claims that are not issued stay in their state
 
 *Rejected: minting and burning claims on every action.*

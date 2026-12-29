@@ -7,5 +7,11 @@ bob sell_a(1_000) on pool
 carol sell_b(5_000) on pool
 bob sell_a(1_000) on pool, carol sell_b(3_000) on pool, dan sell_a(200) on pool
 bob add(100_000) on pool
-bob remove(100_000) on pool
+bob remove(50_000) on pool
+# Liquidity and trades in both directions, at one price.
+bob sell_a(1_000) on pool, carol sell_b(3_000) on pool, dan add(20_000) on pool, bob remove(50_000) on pool
+# Someone who sells and leaves at once only gets a part of what the trade left.
+dan sell_a(500_000) on pool, dan remove(20_000) on pool
+# The last provider takes everything, and nobody can trade with a pool that ends.
+rejected: alice remove(2_000_000) on pool, bob sell_a(1_000) on pool
 alice remove(2_000_000) on pool

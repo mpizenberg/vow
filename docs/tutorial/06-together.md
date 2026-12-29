@@ -108,7 +108,7 @@ People also want to add and remove liquidity. Someone who has a hundredth of the
 hundredth of both assets:
 
 ```vow
-# exchange.vow
+# liquid.vow
 protocol Exchange(a: Asset, b: Asset)
 
 state Pool holds a, b
@@ -129,12 +129,12 @@ sell_b(n) by anyone
   anywhere -> pool : n b
   pool -> anywhere : n / price a, rounding for pool
 
-add(n) by anyone, alone
+add(n) by anyone
   anywhere -> pool : n * pool.a / lp.supply a, rounding for pool
   anywhere -> pool : n * pool.b / lp.supply b, rounding for pool
   pool -> anywhere : n lp
 
-remove(n) by anyone, alone
+remove(n) by anyone
   anywhere -> pool : n lp
   pool -> anywhere : n * pool.a / lp.supply a, rounding for pool
   pool -> anywhere : n * pool.b / lp.supply b, rounding for pool
@@ -143,25 +143,12 @@ promise solvent: never lowers pool.a * pool.b / (lp.supply * lp.supply)
 promise exit: anyone can remove(n)
 ```
 
-`alone` is new. It means that nobody else uses the pool in the same transaction, so liquidity never moves next
-to a trade. That is a real restriction in a chapter about doing things together, so is it needed? Take it away
-from `remove` and ask:
+The trades are those of `fair.vow`, which were proved. `add` and `remove` are fair too. But all four can meet in
+one transaction:
 
 ```console
-$ vow check exchange.vow
-solvent: proved
-exit: proved
-```
-
-```diff
-# wrong.vow, from exchange.vow
--remove(n) by anyone, alone
-+remove(n) by anyone
-```
-
-```console
-$ vow check wrong.vow | grep solvent
-solvent: NOT PROVED for sell_a + sell_b + remove, for example with lp.supply going from 2 to 1, pool.b going from 1 to 2, pool.a going from 9 to 1, sell_a.n = 0, sell_b.n = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+$ vow check liquid.vow | grep solvent
+solvent: NOT PROVED for sell_a + sell_b + add + remove, for example with lp.supply going from 96220990261985441 to 48110437997608737, pool.b going from 5 to 1, pool.a going from 1 to 1, sell_a.n = 1, sell_b.n = 2, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 ```
 
 Here is how someone would use it. Alice and Mallory each own half of a pool with 100 Gold and 400 Usd. Mallory
@@ -179,47 +166,103 @@ Each action is harmless by itself, and the mix is a theft. This is what makes co
 action tells you nothing about pairs. So a promise in Vow is proved for every mix that the script accepts, never
 for one action.
 
-There are two ways out:
+The mistake is in the price. It counts on a pool of 400 Usd, while half of them leave. So resize the pool first,
+then price the trades on what stays:
 
-- **Keep them apart**, with `alone`. This is what `exchange.vow` does. The cost is a wait: whoever moves liquidity
-  needs a transaction without trades.
-- **Make the price know about the liquidity.** Resize the pool first, then price the trades on what stays:
+```diff
+# exchange.vow, from liquid.vow
+-let price = (pool.b + total sell_b.n) / (pool.a + total sell_a.n)
++let size = (lp.supply + total add.n - total remove.n) / lp.supply
++let price = (pool.b * size + total sell_b.n) / (pool.a * size + total sell_a.n)
+```
 
-  ```vow
-  let size = (lp.supply + total add.n - total remove.n) / lp.supply
-  let price = (pool.b * size + total sell_b.n) / (pool.a * size + total sell_a.n)
-  ```
+```console
+$ vow check exchange.vow
+solvent: proved
+exit: proved
+```
 
-  When Mallory removes half, `size` is 1/2, and her 99 Gold only get 132 Usd. The theft is gone, and everyone
-  could act together.
+When Mallory removes half, `size` is 1/2, and her 99 Gold only get 132 Usd. The theft is gone, and everyone can
+act together: providers no longer wait for a transaction without trades. In a transaction where no liquidity moves,
+`size` is 1 and the price is the one you know.
 
-The second is the better exchange, but Vow isn't ready for it. The minus sign hides from the compiler that the
-price never divides by zero, so it adds a check to each kind of trade, and then no longer lets `sell_a` and
-`sell_b` share a transaction. That would lose the single price for everyone, so this chapter keeps them apart.
+What if everyone leaves? Then `size` is zero, and so is the price's divisor unless someone sells. Nobody can trade with a
+pool that ends, so `vow rules` shows two ways to use this one:
 
-`add` is `alone` for a weaker reason. Next to a trade it takes nothing from the others, but Vow doesn't find the
-proof, and it only promises what it can prove.
+```console
+$ vow rules exchange.vow | grep Pool
+Pool: sell_a + sell_b + add + remove
+Pool: last add + remove
+Pool: open
+```
 
-You don't have to mark everything `alone`. The compiler knows which actions add up:
+> **"Proved" is about the mixes that exist.** If two actions can't share a transaction, a promise says nothing about
+> doing both at once. `vow rules` joins with `+` the names of those that can.
+
+## What adds up, and what doesn't
+
+The compiler knows which actions add up:
 
 - Actions that only move amounts, in proportion to what each chooses, can be used by any number of people,
-  if they ask for the same approvals, times and conditions. `vow rules` joins their names with `+`.
-- An action that sets a field, pays someone, or creates or ends a state is used once, with no other. The compiler
-  refuses `alone` there, because it would change nothing.
-- If the effect of an action is not proportional to its amounts, the compiler asks you to mark it:
+  if they ask for the same approvals, times and conditions.
+- An action that sets a field, pays someone, or creates or ends a state is used once, with no other.
+
+Suppose that you close one kind of trade before the other. Then they never meet, and each would have a price that
+counts on trades that can't come. The compiler refuses that:
 
 ```diff
 # wrong.vow, from fair.vow
+-sell_b(n) by anyone
++sell_b(n) by anyone, before 1_000
+```
+
+```console
+$ vow check wrong.vow
+wrong.vow:14:1: `sell_a` uses `total sell_b.n`, which is always zero, because `sell_a` and `sell_b` can't share a transaction: only `sell_b` needs 1000 - now >= 0.
+```
+
+If the effect of an action is not proportional to its amounts, there is no total to check. The usual price of
+`x * y = k` is like this, because it depends on the size of the trade:
+
+```diff
+# wrong.vow, from swap.vow
  sell_a(n) by anyone
    anywhere -> pool : n a
 -  pool -> anywhere : n * price b, rounding for pool
-+  pool -> anywhere : n * n * price b, rounding for pool
++  pool -> anywhere : n * pool.b / (pool.a + n) b, rounding for pool
 ```
 
 ```console
 $ vow check wrong.vow
 wrong.vow:14:1: The effect of `sell_a` is not proportional to its amounts, so several uses would not add up. Mark it `alone`.
 ```
+
+`alone` means that nobody else uses the state in the same transaction. With it, the usual formula is right, for one
+trade at a time:
+
+```diff
+# single.vow, from swap.vow
+-sell_a(n) by anyone
++sell_a(n) by anyone, alone
+   anywhere -> pool : n a
+-  pool -> anywhere : n * price b, rounding for pool
++  pool -> anywhere : n * pool.b / (pool.a + n) b, rounding for pool
+
+-sell_b(n) by anyone
++sell_b(n) by anyone, alone
+   anywhere -> pool : n b
+-  pool -> anywhere : n / price a, rounding for pool
++  pool -> anywhere : n * pool.a / (pool.b + n) a, rounding for pool
+```
+
+```console
+$ vow check single.vow
+solvent: proved
+```
+
+This exchange is as safe as the other one, but everyone waits for their turn. `alone` is also the simple way out
+when a mix is a theft and you find no formula that makes it fair. On an action that is used once anyway, the
+compiler refuses it, because it would change nothing.
 
 ## A promise that was wrong
 
@@ -233,7 +276,7 @@ The first design of Vow promised that no trade lowers `pool.a * pool.b` per clai
 
 ```console
 $ vow check wrong.vow
-solvent: NOT PROVED for remove, for example with lp.supply going from 2 to 1, pool.a going from 2 to 1, pool.b going from 2 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sell_a + sell_b + add + remove, for example with sell_a.n = 0, sell_b.n = 1, lp.supply going from 2 to 1, pool.b going from 1 to 2, pool.a going from 5 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 
@@ -294,7 +337,7 @@ exit: proved
 
 ```console
 $ vow check wrong.vow
-solvent: NOT PROVED for sell_a + sell_b, for example with fee.num = 1, sell_b.n = 1, fee.den = 1, lp.supply = 1, pool.b going from 1 to 1, pool.a going from 2 to 1, sell_a.n = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+solvent: NOT PROVED for sell_a + sell_b + add + remove, for example with fee.den = 1, lp.supply going from 288376917820082 to 60004305420001, pool.a going from 51 to 1, pool.b going from 1 to 1, sell_a.n = 1, sell_b.n = 1, fee.num = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
 ```
 
@@ -308,14 +351,12 @@ The proof covers every allowed fee. Set the actual 0.3% in the journey as 3/1000
 
 ```console
 $ vow play fee.vow fee.journey
-Pool 982 bytes
-line 6: fee 204_052, 697 bytes, cpu 14_557_754, mem 38_524
-line 7: fee 226_109, 1_181 bytes, cpu 20_502_936, mem 44_282
-line 8: fee 204_504, 690 bytes, cpu 20_497_065, mem 44_282
-  NEVER USED: Pool add
-  NEVER USED: Pool remove
-  NEVER USED: Pool last remove
-total fee 634_665
+Pool 905 bytes
+line 6: fee 202_897, 697 bytes, cpu 14_557_754, mem 38_524
+line 7: fee 225_792, 1_181 bytes, cpu 24_542_981, mem 53_752
+line 8: fee 204_187, 690 bytes, cpu 24_542_429, mem 53_752
+  NEVER USED: Pool last add + remove
+total fee 632_876
 ```
 
 The [repository journey](../../protocols/exchange.journey) also exercises `add` and `remove`.

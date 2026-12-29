@@ -107,8 +107,9 @@ only pay someone whom the old state names.
 - **When:** `before t`, `after t`. The transaction's validity must lie entirely on that side.
 - **Parameters:** `n` is a whole number above zero. Others have a type: `until: Time`. `t in menu` picks an
   element of a list.
-- `alone`: nobody else uses the state in this transaction. It is refused on an action that is used once and with no
-  other anyway, see [One moment](#one-moment).
+- `alone`: nobody else uses the state in this transaction. An action whose effect is not proportional to its amounts, as
+  in `n * pool.b / (pool.a + n)`, needs it. It is refused on an action that is used once and with no other anyway, see
+  [One moment](#one-moment).
 
 A name means one thing in an action, so a parameter can't be called like a field of the state, another
 state or an action.

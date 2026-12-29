@@ -126,7 +126,7 @@ An attacker who bought just before a victim made 4,751 in sequence. The same att
 
 **Limits of this result.** An executor can still leave orders out, or trade before and after the batch in separate transactions. [Research on batch exchanges](https://arxiv.org/pdf/2610.36635) also shows that one price does not remove every incentive to misreport an order.
 
-**Combinations need their own proof.** Suppose a provider could also withdraw at the old reserves in the same transaction as a large trade. In the model, this could take most of what other providers owned. The compiler therefore proves each promise for every mix of actions. In the exchange, adding and removing liquidity are `alone`.
+**Combinations need their own proof.** Suppose a provider could also withdraw at the old reserves in the same transaction as a large trade. In the model, this could take most of what other providers owned. The compiler therefore proves each promise for every mix of actions. In the exchange, the price of trades therefore counts the liquidity that moves beside them, and all four actions can share a transaction.
 
 ## Promises and proofs
 
