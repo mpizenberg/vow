@@ -186,8 +186,9 @@ When Mallory removes half, `size` is 1/2, and her 99 Gold only get 132 Usd. The 
 act together: providers no longer wait for a transaction without trades. In a transaction where no liquidity moves,
 `size` is 1 and the price is the one you know.
 
-What if everyone leaves? Then `size` is zero, and so is the price's divisor unless someone sells. Nobody can trade with a
-pool that ends, so `vow rules` shows two ways to use this one:
+What if everyone leaves? Then `size` is zero, and so is the price's divisor unless someone sells. So nobody can trade
+in the transaction that ends the pool, and `vow rules` lists it apart. You don't write `last`: the compiler puts it
+before the actions that can return all the claims and end the state.
 
 ```console
 $ vow rules exchange.vow | grep Pool

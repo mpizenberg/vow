@@ -313,24 +313,24 @@ Whoever is last can't return their last share. One way out is an action of their
 
 ```vow
 # fee.vow, continued
-last(s) by anyone
+close(s) by anyone
   require s == share.supply
   anywhere -> pool : s share
   pool -> anywhere : rest
 
-promise out: anyone can last(s) when s == share.supply
+promise out: anyone can close(s) when s == share.supply
 ```
 
 ```console
 $ vow check fee.vow
 fair: proved
 exit: NOT PROVED for deposit + redeem, for example with `redeem` moving 0, share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
-steady: NOT PROVED for last, for example with share.supply = 1, pool.asset = 1, last.s = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+steady: NOT PROVED for close, for example with share.supply = 1, pool.asset = 1, close.s = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 out: proved
 ```
 
 `exit` still fails, as it should: it speaks of every withdrawal, also of the last. Add `when s <
-share.supply` to it. And `steady` fails now, because `last` changes the supply too. It has done its job: it
+share.supply` to it. And `steady` fails now, because `close` changes the supply too. It has done its job: it
 told you that the list of ways in and out has grown.
 
 ```diff
@@ -338,7 +338,7 @@ told you that the list of ways in and out has grown.
 -promise exit: anyone can redeem(s)
 -promise steady: only deposit, redeem move share.supply
 +promise exit: anyone can redeem(s) when s < share.supply
-+promise steady: only deposit, redeem, last move share.supply
++promise steady: only deposit, redeem, close move share.supply
 ```
 
 ```console
