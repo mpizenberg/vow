@@ -1,4 +1,4 @@
-# Plays a journey: builds each transaction from the manual, as a wallet would, runs the scripts, adds up the fees.
+# Plays a journey: builds each transaction from the interface, as a wallet would, runs the scripts, adds up the fees.
 
 import Blake2b
 import Cek
@@ -7,9 +7,9 @@ import G1
 import Gen
 import Hex
 import Int
+import Interface
 import Ledger
 import Lower
-import Manual
 import Model
 import Poly
 import Rule
@@ -35,9 +35,9 @@ Play :: [].{
     }).map_ok(|given| given.join().concat(seeds(source)))
 
     ## `source` only says how to read what the journey gives.
-    play : Syntax.Protocol, Manual.File, Syntax.Journey -> Try(List(Play.Played), Syntax.Error)
-    play = |source, manual, journey| {
-        journey.events.fold_try((start(source, manual), []), |(w, done), e| {
+    play : Syntax.Protocol, Interface.File, Syntax.Journey -> Try(List(Play.Played), Syntax.Error)
+    play = |source, iface, journey| {
+        journey.events.fold_try((start(source, iface), []), |(w, done), e| {
             (next, played) = event(w, e)?
             Ok((next, done.append(played)))
         }).map_ok(|(_, done)| done)
@@ -51,8 +51,8 @@ Play :: [].{
         nowhere = { line: 1, col: 1 }
         value = |name| numbers.find_first(|(n, _)| n == name).map_ok(|(_, n)| n) ?? Int.zero
         given = source.params.join_map(|p| filled(source, p.type, p.name, "each", value)).concat(seeds(source))
-        w = start(source, Manual.of(source, checked.protocol, given, Lower.scripts(checked, given, Gen.draft)?)?)
-        actions = w.manual.actions.keep_if(|a| r.actions.contains(a.name))
+        w = start(source, Interface.of(source, checked.protocol, given, Lower.scripts(checked, given, Gen.draft)?)?)
+        actions = w.iface.actions.keep_if(|a| r.actions.contains(a.name))
         choice_name = actions.join_map(|a| a.choose).first().map_ok(|c| c.name) ?? "each"
         fill = |type, path| filled(source, type, path, choice_name, value)
         find = |kind| Ok({ kind, input: existing(w, state_of(w, kind) ? |_| { at: nowhere, message: "There is no state called `${kind}`." }, fill, value) })
@@ -116,7 +116,7 @@ Play :: [].{
 
 World : {
     source : Syntax.Protocol,
-    manual : Manual.File,
+    iface : Interface.File,
     params : List(Known),
     live : List({ label : Str, kind : Str, input : Ledger.Input }),
     spent : List(Ledger.Ref),
@@ -124,9 +124,9 @@ World : {
     count : U64,
 }
 
-start : Syntax.Protocol, Manual.File -> World
-start = |source, manual| {
-    { source, manual, params: known(manual, manual.parameters, manual.given.map(decoded)).0, live: [], spent: [], count: 0 }
+start : Syntax.Protocol, Interface.File -> World
+start = |source, iface| {
+    { source, iface, params: known(iface, iface.parameters, iface.given.map(decoded)).0, live: [], spent: [], count: 0 }
 }
 
 decoded : Str -> Data
@@ -202,12 +202,12 @@ slots = |source, type, value, at| {
 
 # ---- names ----
 
-# What a name of the manual stands for.
+# What a name of the interface stands for.
 Known : { name : Str, type : Str, data : Data }
 
 # The names in the slots that store some fields, and the slots that follow.
-known : Manual.File, List(Manual.Field), List(Data) -> (List(Known), List(Data))
-known = |manual, fields, stored_in| fields.fold(([], stored_in), |(all, left), { name, type }| {
+known : Interface.File, List(Interface.Field), List(Data) -> (List(Known), List(Data))
+known = |iface, fields, stored_in| fields.fold(([], stored_in), |(all, left), { name, type }| {
     parts = |suffixes| (all.concat(List.map2(suffixes, left, |s, data| { name: "${name}${s}", type, data })), left.drop_first(suffixes.len()))
     match type {
         "Asset" => parts([".policy", ".name"])
@@ -215,9 +215,9 @@ known = |manual, fields, stored_in| fields.fold(([], stored_in), |(all, left), {
         "Price" => parts([".asset.policy", ".asset.name", ".num", ".den"])
         "Fraction" | "Ratio" => parts([".num", ".den"])
         "Stealth" => parts([".g", ".u"])
-        _ => match manual.types.find_first(|t| t.name == type) {
+        _ => match iface.types.find_first(|t| t.name == type) {
             Ok(t) => {
-                (inner, rest) = known(manual, within(name, t.fields), left)
+                (inner, rest) = known(iface, within(name, t.fields), left)
                 (all.concat(inner), rest)
             }
             Err(_) => parts([""])
@@ -225,32 +225,32 @@ known = |manual, fields, stored_in| fields.fold(([], stored_in), |(all, left), {
     }
 })
 
-within : Str, List(Manual.Field) -> List(Manual.Field)
+within : Str, List(Interface.Field) -> List(Interface.Field)
 within = |path, fields| fields.map(|f| { ..f, name: "${path}.${f.name}" })
 
 # The names in an element of a list, whose type is `list`.
-element : Manual.File, Str, Str, Data -> List(Known)
-element = |manual, list, name, data| {
+element : Interface.File, Str, Str, Data -> List(Known)
+element = |iface, list, name, data| {
     type = list.drop_prefix("List<").drop_suffix(">")
     parts = match data {
         Array(items) if !Syntax.Type.is_plain(Named(type)) and !type.starts_with("List<") => items
         _ => [data]
     }
-    known(manual, [{ name, type }], parts).0
+    known(iface, [{ name, type }], parts).0
 }
 
 # The fields that the datum of a state stores.
-in_datum : Manual.State -> List(Manual.Field)
+in_datum : Interface.State -> List(Interface.Field)
 in_datum = |s| s.fields.drop_if(|f| s.staking == Owner(f.name))
 
 # The fields of a state, under the name that `path` gives it.
-fields_of : Manual.File, Manual.State, Str, Ledger.Output -> List(Known)
-fields_of = |manual, s, path, output| {
+fields_of : Interface.File, Interface.State, Str, Ledger.Output -> List(Known)
+fields_of = |iface, s, path, output| {
     owner = match (s.staking, output.address.stake) {
         (Owner(f), Ok(c)) => [{ name: "${path}.${f}", type: "Owner", data: Ledger.Cred.to_data(c) }]
         _ => []
     }
-    known(manual, within(path, in_datum(s)), datum_slots(output).drop_first(s.head.len())).0.concat(owner)
+    known(iface, within(path, in_datum(s)), datum_slots(output).drop_first(s.head.len())).0.concat(owner)
 }
 
 # A state that a transaction finds.
@@ -263,12 +263,12 @@ Scene : { world : World, live : Try(Found, [Nothing]), beside : Try(Found, [Noth
 scene_of : World, Try(Found, [Nothing]), Try(Found, [Nothing]), List(U8) -> Scene
 scene_of = |w, live, beside, next_id| {
     fields = |found| match found {
-        Ok({ kind, input }) => state_of(w, kind).map_ok(|s| fields_of(w.manual, s, Model.variable(kind), input.output)) ?? []
+        Ok({ kind, input }) => state_of(w, kind).map_ok(|s| fields_of(w.iface, s, Model.variable(kind), input.output)) ?? []
         Err(_) => []
     }
     bare = { world: w, live, beside, known: fields(live).concat(fields(beside)).concat(w.params), picked: Err(NoStake), next_id }
     asset = |name, policy, token| [(".policy", policy), (".name", token)].map(|(part, b)| { name: "${name}${part}", type: "Bytes", data: Data.B(b) })
-    informed(bare, asset("ada", [], []).concat(w.manual.states.join_map(|s| {
+    informed(bare, asset("ada", [], []).concat(w.iface.states.join_map(|s| {
         (policy, id) = (hash_of(w, s.name), id_of(bare, s.name))
         asset("seal of ${s.name}", policy, [0].concat(id)).concat(s.claim.map_ok(|c| asset(c, policy, id)) ?? [])
     })))
@@ -283,11 +283,11 @@ datum_slots = |o| match o.datum {
     _ => []
 }
 
-state_of : World, Str -> Try(Manual.State, [Missing])
-state_of = |w, kind| w.manual.states.find_first(|s| s.name == kind).map_err(|_| Missing)
+state_of : World, Str -> Try(Interface.State, [Missing])
+state_of = |w, kind| w.iface.states.find_first(|s| s.name == kind).map_err(|_| Missing)
 
-script_of : World, Str -> Manual.Script
-script_of = |w, kind| match w.manual.scripts.find_first(|x| Ok(x.name) == state_of(w, kind).map_ok(|s| s.script)) {
+script_of : World, Str -> Interface.Script
+script_of = |w, kind| match w.iface.scripts.find_first(|x| Ok(x.name) == state_of(w, kind).map_ok(|s| s.script)) {
     Ok(s) => s
     Err(_) => {
         crash "no script"
@@ -372,7 +372,7 @@ number_at = |scene, given, name| match given.find_first(|(n, _)| n == name) {
 
 Numbers : Str -> Try(Int, [Absent])
 
-sum_at : Manual.Sum, Numbers -> Try(Int, [Absent])
+sum_at : Interface.Sum, Numbers -> Try(Int, [Absent])
 sum_at = |sum, number| sum.fold_try(Int.zero, |total, factors| {
     product = factors.fold_try(Int.one, |n, f| Ok(Int.times(n, match Int.from_digits(f) {
         Ok(x) => x
@@ -381,7 +381,7 @@ sum_at = |sum, number| sum.fold_try(Int.zero, |total, factors| {
     Ok(Int.plus(total, product))
 })
 
-round : Manual.Amount, Numbers -> Try(Int, [Absent])
+round : Interface.Amount, Numbers -> Try(Int, [Absent])
 round = |r, number| {
     num = sum_at(r.num, number)?
     den = sum_at(r.den, number)?
@@ -407,14 +407,14 @@ Draft : {
     # Those who must be paid something, because a new state names them.
     shown : List(Ledger.Address),
     timed : { from : Bool, until : Bool },
-    # What the manual says against it.
+    # What the interface says against it.
     objections : List(Str),
     # The states among the outputs, and the input that each comes from, if it is a state.
     live : List({ label : Str, kind : Str, output : Str, from : Try(Ledger.Ref, [Nobody]) }),
 }
 
 # What to write in a redeemer.
-Hints : List((Manual.Part, Hint))
+Hints : List((Interface.Part, Hint))
 
 # `Position` of an output of the draft, by name, or of an input, or of the reference input that publishes a
 # fact, or of the redeemer for an input. `Shown` is any output for someone.
@@ -512,7 +512,7 @@ labelled = |w, label, at| w.live.find_first(|l| l.label == label).map_err(|_| { 
 # A state that nobody's script has to approve.
 create : World, Draft, Syntax.Use, Str, List(Syntax.Literal), Syntax.Pos -> Try(Draft, Syntax.Error)
 create = |w, d, u, variable, holding, at| {
-    s = w.manual.states.find_first(|x| Model.variable(x.name) == variable) ? |_| { at, message: "There is no state called `${variable}`." }
+    s = w.iface.states.find_first(|x| Model.variable(x.name) == variable) ? |_| { at, message: "There is no state called `${variable}`." }
     declared = w.source.states.keep_if(|x| x.name == s.name).join_map(|x| x.fields)
     if declared.len() != u.args.len() {
         return error(at, "`${s.name}` has ${declared.len().to_str()} fields.")
@@ -546,9 +546,9 @@ create = |w, d, u, variable, holding, at| {
 
 # A state with its identity and the slots of its fields. `owner` is who decides on its staking, if the fields
 # don't say it. Its tag is only known once all inputs are.
-output_of : World, Manual.State, List(U8), List(Data), Try(Ledger.Cred, [NoStake]), Ledger.Value -> Ledger.Output
+output_of : World, Interface.State, List(U8), List(Data), Try(Ledger.Cred, [NoStake]), Ledger.Value -> Ledger.Output
 output_of = |w, s, id, fields, owner, value| {
-    field = |name| known(w.manual, in_datum(s), fields).0.find_first(|k| k.name == name).map_ok(|k| k.data) ?? Data.B([])
+    field = |name| known(w.iface, in_datum(s), fields).0.find_first(|k| k.name == name).map_ok(|k| k.data) ?? Data.B([])
     stake = match s.staking {
         Nobody => Err(NoStake)
         Anyone | Owner(_) => owner
@@ -606,18 +606,18 @@ publish = |scene, name, asset, fields| {
 # The names in a published fact.
 seen : World, { name : Str, type : Str, .. }, Ledger.Input -> List(Known)
 seen = |w, fact, input| match state_of(w, fact.type) {
-    Ok(s) => fields_of(w.manual, s, fact.name, input.output)
-    Err(_) => known(w.manual, [{ name: fact.name, type: fact.type }], datum_slots(input.output)).0
+    Ok(s) => fields_of(w.iface, s, fact.name, input.output)
+    Err(_) => known(w.iface, [{ name: fact.name, type: fact.type }], datum_slots(input.output)).0
 }
 
 # The names in an argument that is not a number, and its parts in a redeemer.
-argument : World, Str, Manual.Field, List(Data) -> { known : List(Known), hints : Hints }
+argument : World, Str, Interface.Field, List(Data) -> { known : List(Known), hints : Hints }
 argument = |w, action, input, parts| {
-    known: known(w.manual, [{ ..input, name: "${action}.${input.name}" }], parts).0,
+    known: known(w.iface, [{ ..input, name: "${action}.${input.name}" }], parts).0,
     hints: parts.map_with_index(|x, k| (Argument(input.name, k), Exactly(x))),
 }
 
-arguments : Scene, Manual.Action, Syntax.Use, Syntax.Pos -> Try(Arguments, Syntax.Error)
+arguments : Scene, Interface.Action, Syntax.Use, Syntax.Pos -> Try(Arguments, Syntax.Error)
 arguments = |scene, action, u, at| {
     w = scene.world
     expected = action.asks.len() + action.choose.len()
@@ -664,7 +664,7 @@ arguments = |scene, action, u, at| {
 choice : Scene, { name : Str, from : Str }, U64 -> { known : List(Known), hints : Hints }
 choice = |scene, { name, from }, index| {
     found = match scene.known.find_first(|k| k.name == from) {
-        Ok({ type, data: Array(items), .. }) => items.get(index).map_ok(|x| element(scene.world.manual, type, name, x)) ?? []
+        Ok({ type, data: Array(items), .. }) => items.get(index).map_ok(|x| element(scene.world.iface, type, name, x)) ?? []
         _ => []
     }
     { known: found, hints: [(Choice(name), Exactly(Data.I(Int.of_u64(index))))] }
@@ -677,7 +677,7 @@ add_number = |all, name, n| match all.find_first_index(|(x, _)| x == name) {
 }
 
 # The value of moves into and out of a state, and the amounts in their order.
-moved : Scene, Str, List(Manual.Move), Numbers, Syntax.Event -> Try({ value : Ledger.Value, amounts : List(Int) }, Syntax.Error)
+moved : Scene, Str, List(Interface.Move), Numbers, Syntax.Event -> Try({ value : Ledger.Value, amounts : List(Int) }, Syntax.Error)
 moved = |scene, action, moves, number, e| moves.fold_try({ value: [], amounts: [] }, |acc, m| {
     n = due(m.amount, m.into, number, e) ? |_| { at: e.at, message: "I can't compute an amount of `${action}`." }
     Ok({ value: Ledger.add(acc.value, worth(scene, m.asset, if m.into { n } else { n.negate() })), amounts: acc.amounts.append(n) })
@@ -692,7 +692,7 @@ timely = |number, e, side| |name| match e.window {
 
 # Time counts against whoever submits: they owe the most that is due in the interval, and are owed
 # the least.
-due : Manual.Amount, Bool, Numbers, Syntax.Event -> Try(Int, [Absent])
+due : Interface.Amount, Bool, Numbers, Syntax.Event -> Try(Int, [Absent])
 due = |amount, owes, number, e| {
     from = round(amount, timely(number, e, Start))?
     until = round(amount, timely(number, e, End))?
@@ -707,7 +707,7 @@ actors_of : Syntax.Event -> Actors
 actors_of = |e| Only(e.uses.join_map(|u| [u.who].concat(u.others)))
 
 # Signatures, address witnesses and interval bounds that a way through a script needs.
-witnesses : Scene, Draft, Actors, Manual.Case -> { draft : Draft, hints : Hints }
+witnesses : Scene, Draft, Actors, Interface.Case -> { draft : Draft, hints : Hints }
 witnesses = |scene, d, actors, case| {
     timed = { from: d.timed.from or case.reads.from, until: d.timed.until or case.reads.until }
     number = |n| Exactly(Data.I(n))
@@ -731,7 +731,7 @@ witnesses = |scene, d, actors, case| {
 }
 
 # Those who act and can approve, with the key that signs, and their position if they are in a group.
-able : Scene, Actors, Manual.Approver -> List({ position : U64, key : List(U8) })
+able : Scene, Actors, Interface.Approver -> List({ position : U64, key : List(U8) })
 able = |scene, actors, who| {
     acts = |h| match actors {
         Anyone => Bool.True
@@ -753,8 +753,8 @@ able = |scene, actors, who| {
     }
 }
 
-# What the manual says against an action: who doesn't approve it, and the conditions that don't hold.
-objections : Scene, Actors, Manual.Action, Numbers, Syntax.Event -> List(Str)
+# What the interface says against an action: who doesn't approve it, and the conditions that don't hold.
+objections : Scene, Actors, Interface.Action, Numbers, Syntax.Event -> List(Str)
 objections = |scene, actors, action, number, e| {
     missing = action.by.drop_if(|who| match who {
         One(_) => !able(scene, actors, who).is_empty()
@@ -766,9 +766,9 @@ objections = |scene, actors, action, number, e| {
 
 # The conditions that don't hold in the whole interval in which a transaction is valid. Nobody can tell what
 # all the states that belong to another one add up to.
-unmet : Scene, List(Manual.Condition), Numbers, Syntax.Event -> List(Str)
+unmet : Scene, List(Interface.Condition), Numbers, Syntax.Event -> List(Str)
 unmet = |scene, conditions, number, e| {
-    adds_up = |sum| sum.any(|factors| factors.any(|f| f.starts_with("total ") and scene.world.manual.states.any(|s| f.starts_with("total ${Model.variable(s.name)}."))))
+    adds_up = |sum| sum.any(|factors| factors.any(|f| f.starts_with("total ") and scene.world.iface.states.any(|s| f.starts_with("total ${Model.variable(s.name)}."))))
     always = |sum, holds| adds_up(sum) or [Start, End].all(|side| sum_at(sum, timely(number, e, side)).map_ok(holds) ?? Bool.False)
     conditions.drop_if(|c| match c {
         AtLeastZero(sum) => always(sum, |n| !n.is_negative())
@@ -810,11 +810,11 @@ proof = |scene, actors, name| {
 }
 
 # The first case that allows some actions, in a certain way.
-case_for : List(Manual.Case), List(Str), [Acts, Closes, Guided, Seals] -> Try((U64, Manual.Case), [Impossible])
+case_for : List(Interface.Case), List(Str), [Acts, Closes, Guided, Seals] -> Try((U64, Interface.Case), [Impossible])
 case_for = |cases, names, way| cases.map_with_index(|c, i| (i, c)).find_first(|(_, c)| c.way == way and names.all(|n| c.actions.contains(n))).map_err(|_| Impossible)
 
-action_of : World, Str, Syntax.Pos -> Try(Manual.Action, Syntax.Error)
-action_of = |w, name, at| w.manual.actions.find_first(|a| a.name == name).map_err(|_| { at, message: "There is no action `${name}`." })
+action_of : World, Str, Syntax.Pos -> Try(Interface.Action, Syntax.Error)
+action_of = |w, name, at| w.iface.actions.find_first(|a| a.name == name).map_err(|_| { at, message: "There is no action `${name}`." })
 
 # What to do with the last claims of a state: they are burned, with its seals.
 burnt : Scene, Str, Ledger.Value -> { mints : List({ kind : Str, name : List(U8), amount : Int, case : U64, hints : Hints }), left : Ledger.Value }
@@ -846,7 +846,7 @@ spend = |w, d, live, uses, e| {
 }
 
 # One or several actions on a state. `label` names the state that they create, or else the one they lead to.
-act : Scene, Draft, { label : Str, kind : Str, input : Ledger.Input }, List({ who : Str, action : Manual.Action, args : Arguments }), Try(Str, [NoLabel]), Syntax.Event -> Try(Draft, Syntax.Error)
+act : Scene, Draft, { label : Str, kind : Str, input : Ledger.Input }, List({ who : Str, action : Interface.Action, args : Arguments }), Try(Str, [NoLabel]), Syntax.Event -> Try(Draft, Syntax.Error)
 act = |scene, d, live, planned, label, e| {
     w = scene.world
     at = e.at
@@ -985,7 +985,7 @@ filled = |source, type, path, chosen, value| {
 }
 
 # A state with the numbers of a counterexample.
-existing : World, Manual.State, (Syntax.Type, Str -> List(Data)), (Str -> Int) -> Ledger.Input
+existing : World, Interface.State, (Syntax.Type, Str -> List(Data)), (Str -> Int) -> Ledger.Input
 existing = |w, s, fill, value| {
     own = Model.variable(s.name)
     identity = Blake2b.hash224("the state".to_utf8())
@@ -1011,7 +1011,7 @@ by_rule : Scene, Model.Protocol, Ledger.Input, Rule.Rule, List(Ledger.Input), Hi
 by_rule = |scene, protocol, input, r, published, given, value, e| {
     w = scene.world
     kind = protocol.kinds.find_first(|k| k.name == r.kind) ? |_| { at: e.at, message: "There is no state called `${r.kind}`." }
-    names = Manual.names_for(protocol, r.actions)
+    names = Interface.names_for(protocol, r.actions)
     person = |expr| address_of(data_at(scene, Model.called(names, expr)) ?? Data.B([]))
     # A promise may break in a part of what a case allows. The amounts of the other actions are zero.
     cases = script_of(w, r.kind).spend
@@ -1022,7 +1022,7 @@ by_rule = |scene, protocol, input, r, published, given, value, e| {
     tag = Ledger.ref_data(input.ref)
     next = match r.next {
         Stays => Ok({ ..input.output, value: after })
-        Turns(c) if c.claim.is_err() or c.kind == r.kind => Ok(born(scene, Manual.created(protocol, names, { ..c, holds: [] }), number, after, e)?.output)
+        Turns(c) if c.claim.is_err() or c.kind == r.kind => Ok(born(scene, Interface.created(protocol, names, { ..c, holds: [] }), number, after, e)?.output)
         Ends(_) | Closes => Err(Gone)
         _ => return error(e.at, "I can't build a transaction that uses `${r.name}`.")
     }
@@ -1037,7 +1037,7 @@ by_rule = |scene, protocol, input, r, published, given, value, e| {
             Ledger.set(v, policy, name, value(Rule.paid(k, l.asset)))
         })
         match p.made {
-            Ok(c) => created_beside(scene, r.kind, input.ref, Manual.created(protocol, names, c), number, lines, e)
+            Ok(c) => created_beside(scene, r.kind, input.ref, Interface.created(protocol, names, c), number, lines, e)
             Err(_) => Ok({ address: person(p.to), value: lines, datum: Ok(tag), script: Err(NoScript) })
         }
     })?.concat(rest)
@@ -1077,7 +1077,7 @@ issued = |scene, kind| {
 }
 
 # Mints what a new state holds of its own tokens. `position` is the output where it is.
-minting : Scene, Draft, Manual.Created, Ledger.Output, List(Str), Hints, Ledger.Ref, Str, Syntax.Event -> Try(Draft, Syntax.Error)
+minting : Scene, Draft, Interface.Created, Ledger.Output, List(Str), Hints, Ledger.Ref, Str, Syntax.Event -> Try(Draft, Syntax.Error)
 minting = |scene, draft, c, output, names, chosen, seed, position, e| {
     w = scene.world
     s = state_of(w, c.state) ? |_| { at: e.at, message: "There is no state `${c.state}`." }
@@ -1087,7 +1087,7 @@ minting = |scene, draft, c, output, names, chosen, seed, position, e| {
     cases = script_of(w, c.state).mint
     (index, case) = case_for(cases, names, Acts) ? |_| { at: e.at, message: "Nothing creates a `${c.state}` like this." }
     (sealing, _) = case_for(cases, [], Seals) ?? (0, case)
-    signed = witnesses(informed(scene, fields_of(w.manual, s, Model.variable(s.name), output)), draft, actors_of(e), case)
+    signed = witnesses(informed(scene, fields_of(w.iface, s, Model.variable(s.name), output)), draft, actors_of(e), case)
     hints = signed.hints.concat(chosen).concat([(SeedInput, Input(seed)), (Output("next"), Position(position))])
     id = id_of(scene, c.state)
     mints = issued(scene, c.state).map(|name| { kind: c.state, name, amount: Int.of(Model.whole_supply), case: if name == id { index } else { sealing }, hints })
@@ -1095,7 +1095,7 @@ minting = |scene, draft, c, output, names, chosen, seed, position, e| {
 }
 
 # The slots for the fields of a new state, and who decides on its staking.
-stored : Scene, Manual.Created, Numbers, Syntax.Event -> Try({ state : Manual.State, fields : List(Data), owner : Try(Ledger.Cred, [NoStake]) }, Syntax.Error)
+stored : Scene, Interface.Created, Numbers, Syntax.Event -> Try({ state : Interface.State, fields : List(Data), owner : Try(Ledger.Cred, [NoStake]) }, Syntax.Error)
 stored = |scene, c, number, e| {
     broken = { at: e.at, message: "I can't build the new `${c.state}`." }
     state = state_of(scene.world, c.state) ? |_| broken
@@ -1112,15 +1112,15 @@ stored = |scene, c, number, e| {
 
 # An output for everyone in the lists that some actions pay. `owed` tells how much one gets, from the scene
 # where `each` is them.
-each_paid : Scene, Try(Data, [NoDatum]), List(Str), (Scene, Manual.Amount -> Try(Int, [Absent])) -> Try(List(Ledger.Output), [Absent])
-each_paid = |scene, datum, names, owed| scene.world.manual.actions.keep_if(|a| names.contains(a.name)).join_map(|a| a.pays_each).map_try(|p| {
+each_paid : Scene, Try(Data, [NoDatum]), List(Str), (Scene, Interface.Amount -> Try(Int, [Absent])) -> Try(List(Ledger.Output), [Absent])
+each_paid = |scene, datum, names, owed| scene.world.iface.actions.keep_if(|a| names.contains(a.name)).join_map(|a| a.pays_each).map_try(|p| {
     list = scene.known.find_first(|k| k.name == p.each) ? |_| Absent
     items = match list.data {
         Array(found) => found
         _ => []
     }
     items.map_try(|x| {
-        one = informed(scene, element(scene.world.manual, list.type, "each", x))
+        one = informed(scene, element(scene.world.iface, list.type, "each", x))
         (output, _) = fund({ address: address_of(data_at(one, p.to)?), value: worth(one, p.asset, owed(one, p.amount)?), datum, script: Err(NoScript) })
         Ok(output)
     })
@@ -1128,7 +1128,7 @@ each_paid = |scene, datum, names, owed| scene.world.manual.actions.keep_if(|a| n
 
 # A state that one of a certain kind creates beside it. If its datum doesn't start with something that tells
 # it from others, it ends with the input that the state comes from.
-created_beside : Scene, Str, Ledger.Ref, Manual.Created, Numbers, Ledger.Value, Syntax.Event -> Try(Ledger.Output, Syntax.Error)
+created_beside : Scene, Str, Ledger.Ref, Interface.Created, Numbers, Ledger.Value, Syntax.Event -> Try(Ledger.Output, Syntax.Error)
 created_beside = |scene, kind, ref, c, number, value, e| {
     { state, fields, owner } = stored(scene, c, number, e)?
     origin = Ledger.ref_data(ref)
@@ -1137,7 +1137,7 @@ created_beside = |scene, kind, ref, c, number, value, e| {
 }
 
 # The output of a new state that starts from `value`, and what its creator gains.
-born : Scene, Manual.Created, Numbers, Ledger.Value, Syntax.Event -> Try({ output : Ledger.Output, gained : Ledger.Value }, Syntax.Error)
+born : Scene, Interface.Created, Numbers, Ledger.Value, Syntax.Event -> Try({ output : Ledger.Output, gained : Ledger.Value }, Syntax.Error)
 born = |scene, c, number, value, e| {
     { state, fields, owner } = stored(scene, c, number, e)?
     holds = moved(scene, c.state, c.holds, number, e)?.value
@@ -1171,7 +1171,7 @@ open = |w, d, u, name, e| {
         made = born(scene, c, number, [], e)?
         label = u.label ?? "unnamed"
         once = match state_of(w, c.state).map_ok(|s| s.once) {
-            Ok(Ok(index)) => w.manual.given.get(index).map_ok(|x| [ref_of(decoded(x))]) ?? []
+            Ok(Ok(index)) => w.iface.given.get(index).map_ok(|x| [ref_of(decoded(x))]) ?? []
             _ => []
         }
         needed = once.drop_if(|seed| w.spent.contains(seed))
@@ -1267,9 +1267,9 @@ assemble = |w, d, e| {
         Shown(address) => named_outputs.find_first_index(|(_, o)| o.address == address) ?? 0
         Signer(key) => signers.find_first_index(|k| k == key) ?? 0
     })
-    fill : Manual.Case, Hints -> List(Data)
+    fill : Interface.Case, Hints -> List(Data)
     fill = |case, hints| {
-        found : Manual.Part -> Try(Hint, [NotFound])
+        found : Interface.Part -> Try(Hint, [NotFound])
         found = |part| hints.find_first(|(p, _)| p == part).map_ok(|(_, h)| h)
         place = |name| found(Output(name)).map_ok(position) ?? Int.zero
         case.redeemer.map(|part| match (part, found(part)) {
@@ -1297,7 +1297,7 @@ run : World, Draft, Ledger.Tx, Syntax.Event -> Play.Played
 run = |w, d, tx, e| {
     kind_of = |purpose| match purpose {
         Spend(ref) => d.states.find_first(|s| s.input.ref == ref).map_ok(|s| s.kind) ?? ""
-        Mint(policy) => w.manual.states.find_first(|s| hash_of(w, s.name) == policy).map_ok(|s| s.name) ?? ""
+        Mint(policy) => w.iface.states.find_first(|s| hash_of(w, s.name) == policy).map_ok(|s| s.name) ?? ""
         Withdraw(_) => ""
     }
     runs = |t| t.redeemers.map(|(purpose, _)| {

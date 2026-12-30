@@ -10,28 +10,28 @@ import Ratio
 import Rule
 import Syntax
 
-Manual :: [].{
+Interface :: [].{
     # Names say where a value comes from, as the source writes it: `order.seller` is a field of the state,
     # `buy.amount` what an action asks for, and `each.to` a part of an element of a list.
     File : {
         format : Str,
         protocol : Str,
-        parameters : List(Manual.Field),
+        parameters : List(Interface.Field),
         # The slots of all parameters in CBOR, then the references that states can require to be spent `once`.
         given : List(Str),
-        types : List({ name : Str, fields : List(Manual.Field) }),
-        scripts : List(Manual.Script),
-        states : List(Manual.State),
-        actions : List(Manual.Action),
+        types : List({ name : Str, fields : List(Interface.Field) }),
+        scripts : List(Interface.Script),
+        states : List(Interface.State),
+        actions : List(Interface.Action),
     }
 
     Field : { name : Str, type : Str }
 
-    Script : { name : Str, hash : Str, code : Str, spend : List(Manual.Case), mint : List(Manual.Case) }
+    Script : { name : Str, hash : Str, code : Str, spend : List(Interface.Case), mint : List(Interface.Case) }
 
     # A redeemer has the parts of one case, inside a constructor with its position if there are several.
     # `reads` tells which ends of the interval of validity the script looks at.
-    Case : { actions : List(Str), way : [Acts, Closes, Guided, Seals], reads : { from : Bool, until : Bool }, redeemer : List(Manual.Part) }
+    Case : { actions : List(Str), way : [Acts, Closes, Guided, Seals], reads : { from : Bool, until : Bool }, redeemer : List(Interface.Part) }
 
     # Positions of inputs, outputs, signers and so on, and values. `After` counts the outputs between two others.
     # `Signer` and `Member` are about the first, second... of those who approve.
@@ -44,8 +44,8 @@ Manual :: [].{
         Output(Str),
         After(Str, Str),
         Someone(Str),
-        Signer(Manual.Approver, U64),
-        Member(Manual.Approver, U64),
+        Signer(Interface.Approver, U64),
+        Member(Interface.Approver, U64),
         Challenge(Str),
         Answer(Str),
         Reference(Str),
@@ -67,12 +67,12 @@ Manual :: [].{
     State : {
         name : Str,
         script : Str,
-        fields : List(Manual.Field),
+        fields : List(Interface.Field),
         staking : [Nobody, Anyone, Owner(Str), Key(Str), Like(Str)],
         head : List([Id, Tag]),
         constructor : Try(U64, [Missing]),
         holds : List({ name : Str, asset : Str }),
-        always : List(Manual.Condition),
+        always : List(Interface.Condition),
         well_formed : Try(Str, [Missing]),
         claim : Try(Str, [Missing]),
         # The parameter that names its tokens, instead of a hash.
@@ -85,34 +85,34 @@ Manual :: [].{
     # A sum of products, whose factors are numbers and names.
     Sum : List(List(Str))
 
-    Amount : { num : Manual.Sum, den : Manual.Sum, round : Model.Rounding }
+    Amount : { num : Interface.Sum, den : Interface.Sum, round : Model.Rounding }
 
-    Move : { asset : Str, into : Bool, amount : Manual.Amount }
+    Move : { asset : Str, into : Bool, amount : Interface.Amount }
 
     # `owner` is for a state whose datum leaves it out.
-    Created : { state : Str, slots : List([Value(Str), Sum(Manual.Sum)]), holds : List(Manual.Move), assets : List(Str), owner : Try(Str, [Missing]) }
+    Created : { state : Str, slots : List([Value(Str), Sum(Interface.Sum)]), holds : List(Interface.Move), assets : List(Str), owner : Try(Str, [Missing]) }
 
-    Condition : [AtLeastZero(Manual.Sum), Zero(Manual.Sum), Same(Str, Str), Before(Str, Str), Different(Str, Str), Counts(U64, Str)]
+    Condition : [AtLeastZero(Interface.Sum), Zero(Interface.Sum), Same(Str, Str), Before(Str, Str), Different(Str, Str), Counts(U64, Str)]
 
     Action : {
         name : Str,
         on : Try(Str, [Missing]),
         beside : Try(Str, [Missing]),
-        asks : List(Manual.Field),
+        asks : List(Interface.Field),
         # A fact is in the datum of an output that holds an asset, or most of the claims of a state.
         given : List({ name : Str, type : Str, asset : Str }),
         choose : List({ name : Str, from : Str }),
-        by : List(Manual.Approver),
-        needs : List(Manual.Condition),
-        moves : List(Manual.Move),
-        pays : List({ to : [Someone(Str), New(Manual.Created)], asset : Str, amount : Manual.Amount }),
-        pays_each : List({ each : Str, to : Str, asset : Str, amount : Manual.Amount }),
-        creates : List(Manual.Created),
-        then : [Stays, Becomes(Manual.Created), Ends(Str), EndsAnywhere],
+        by : List(Interface.Approver),
+        needs : List(Interface.Condition),
+        moves : List(Interface.Move),
+        pays : List({ to : [Someone(Str), New(Interface.Created)], asset : Str, amount : Interface.Amount }),
+        pays_each : List({ each : Str, to : Str, asset : Str, amount : Interface.Amount }),
+        creates : List(Interface.Created),
+        then : [Stays, Becomes(Interface.Created), Ends(Str), EndsAnywhere],
     }
 
     ## Read back from its text, so that nobody uses more than what it says.
-    of : Syntax.Protocol, Model.Protocol, List(Data), List(Lower.Script) -> Try(Manual.File, Syntax.Error)
+    of : Syntax.Protocol, Model.Protocol, List(Data), List(Lower.Script) -> Try(Interface.File, Syntax.Error)
     of = |syntax, protocol, given, scripts| {
         file = {
             format: "vow/1",
@@ -135,7 +135,7 @@ Manual :: [].{
         if text.contains("a computed value") { Err(unclear) } else { Json.parse(text).map_err(|_| unclear) }
     }
 
-    created : Model.Protocol, List(Model.Read), Model.Creation -> Manual.Created
+    created : Model.Protocol, List(Model.Read), Model.Creation -> Interface.Created
     created = |protocol, names, c| {
         state: c.kind,
         slots: c.slots.map(|s| match s {
@@ -155,19 +155,19 @@ Manual :: [].{
     names_for = |protocol, actions| protocol.names.concat(protocol.deals.keep_if(|d| actions.contains(d.action)).join_map(|d| d.names))
 }
 
-field : Syntax.Param -> Manual.Field
+field : Syntax.Param -> Interface.Field
 field = |p| { name: p.name, type: Syntax.Type.to_str(p.type) }
 
-sum : Poly -> Manual.Sum
+sum : Poly -> Interface.Sum
 sum = |p| p.terms.map(|t| [t.factor.to_str()].concat(t.vars))
 
-amount : Ratio, Model.Rounding -> Manual.Amount
+amount : Ratio, Model.Rounding -> Interface.Amount
 amount = |r, round| { num: sum(r.num), den: sum(r.den), round }
 
-move : Model.Move -> Manual.Move
+move : Model.Move -> Interface.Move
 move = |m| { asset: m.asset.key, into: m.into, amount: amount(m.amount, m.round) }
 
-approver : List(Model.Read), Model.Approval -> Manual.Approver
+approver : List(Model.Read), Model.Approval -> Interface.Approver
 approver = |names, a| match a {
     Signature(e) | Credential(e) => One(Model.called(names, e))
     Secret(_, u) => Secret(Model.called(names, u).drop_suffix(".u"))
@@ -177,7 +177,7 @@ approver = |names, a| match a {
     }
 }
 
-case : Model.Protocol, Lower.Case -> Manual.Case
+case : Model.Protocol, Lower.Case -> Interface.Case
 case = |protocol, { rule, hints }| {
     mentions = |name| rule.facts.any(|f| Model.Fact.bounds(f).any(|p| Poly.mentions(p, name)))
     {
@@ -189,9 +189,9 @@ case = |protocol, { rule, hints }| {
 }
 
 # What a hint of `Lower.Case` stands for.
-part : Model.Protocol, Rule.Rule, Str -> Manual.Part
+part : Model.Protocol, Rule.Rule, Str -> Interface.Part
 part = |protocol, rule, hint| {
-    names = Manual.names_for(protocol, rule.actions)
+    names = Interface.names_for(protocol, rule.actions)
     index = |k| U64.from_str(k) ?? 0
     fact = |i| rule.facts.get(index(i)) ?? Model.Fact.IsZero(Poly.zero)
     approved = |i| match fact(i) {
@@ -231,7 +231,7 @@ part = |protocol, rule, hint| {
     }
 }
 
-condition : List(Model.Read), Model.Fact -> List(Manual.Condition)
+condition : List(Model.Read), Model.Fact -> List(Interface.Condition)
 condition = |names, f| {
     called = |e| Model.called(names, e)
     match f {
@@ -246,7 +246,7 @@ condition = |names, f| {
     }
 }
 
-state : Syntax.Protocol, Model.Protocol, Lower.Script -> Manual.State
+state : Syntax.Protocol, Model.Protocol, Lower.Script -> Interface.State
 state = |syntax, protocol, { kind, well_formed, .. }| {
     seals = protocol.kinds.keep_if(|k| k.name == kind.of ?? kind.name).join_map(|k| k.seal.map_ok(|a| [a]) ?? [])
     {
@@ -277,11 +277,11 @@ state = |syntax, protocol, { kind, well_formed, .. }| {
     }
 }
 
-action : Syntax.Protocol, Model.Protocol, Model.Deal -> Manual.Action
+action : Syntax.Protocol, Model.Protocol, Model.Deal -> Interface.Action
 action = |syntax, protocol, d| {
-    names = Manual.names_for(protocol, [d.action])
+    names = Interface.names_for(protocol, [d.action])
     called = |e| Model.called(names, e)
-    new = |c| Manual.created(protocol, names, c)
+    new = |c| Interface.created(protocol, names, c)
     kind = protocol.kinds.find_first(|k| Ok(k.name) == d.state)
     # A field of the state can go without the name of the state.
     full = |name| if kind.map_ok(|k| k.fields.any(|f| f.name == name)) ?? Bool.False { "${Model.variable(d.state ?? "")}.${name}" } else { name }
