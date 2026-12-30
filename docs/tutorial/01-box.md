@@ -35,7 +35,8 @@ approve it, and `after day` says when. Inside an action, you refer to the state 
 is the `Box` that Bob is opening.
 
 A **flow** says where value goes, as in `from -> to : amount`. The amount here is `rest`, which means everything
-that is left. Once everything has left, there is no box any more, so `rest` also ends the state.
+that is left in the box. And a box can't stay on the chain with nothing in it, because every UTxO on Cardano has to
+hold some ada. So when the `rest` leaves, the box is gone: `rest` always ends the state.
 
 But why does the ada go to `anywhere`, and not to Bob? Because Bob has to sign this transaction, and he won't sign
 one that sends his gift to someone he doesn't like. He may want it in his wallet, or he may send it straight to a
