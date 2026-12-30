@@ -118,10 +118,10 @@ Expr := [
     within = |e, f| match e {
         Context | Free(_) | Lit(_) => e
         Call(g, args) => Expr.call(g, args.map(f))
-        Item(x, k) => Expr.Item(f(x), k)
-        Rest(x, k) => Expr.Rest(f(x), k)
-        Fst(x) => Expr.Fst(f(x))
-        Snd(x) => Expr.Snd(f(x))
+        Item(x, k) => reduced(Expr.Item(f(x), k))
+        Rest(x, k) => reduced(Expr.Rest(f(x), k))
+        Fst(x) => reduced(Expr.Fst(f(x)))
+        Snd(x) => reduced(Expr.Snd(f(x)))
     }
 
     ## The value of an expression, given the free values and the script context.
@@ -291,6 +291,13 @@ Expr := [
 
     empty_list : Expr -> Expr.Formula
     empty_list = |list| Expr.Formula.Check(Expr.Call(Prim.null_list, [list]))
+}
+
+# A part of something, or what it is when the whole is known already.
+reduced : Expr -> Expr
+reduced = |part| match Expr.children(part) {
+    [Lit(_)] => Expr.compute(part, |_| Err(Absent)).map_ok(|c| Expr.Lit(c)) ?? part
+    _ => part
 }
 
 # Conversions that cancel each other.

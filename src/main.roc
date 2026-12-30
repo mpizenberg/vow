@@ -243,6 +243,18 @@ show_rule = |protocol, r| {
         ->Str.join_with("\n")
 }
 
+# Plays a journey with scripts that nothing makes cheaper.
+replayed : Str, Str -> Try(List(Play.Played), Syntax.Error)
+replayed = |source, events| {
+    syntax = Parser.parse(source)?
+    checked = Tighten.checked(Elab.protocol(syntax)?)?
+    journey = Parser.journey(events)?
+    params = Play.params(syntax, journey)?
+    scripts = Lower.scripts(checked, params, Gen.draft)?
+    text = Interface.of(syntax, checked.protocol, params, scripts)?
+    Play.play(text, journey)
+}
+
 # A person who must get the rest is part of what a script checks.
 expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")
 
@@ -274,16 +286,28 @@ expect {
         \\alice add(2000000) on b
         \\bob buy([2 Silver, 3 Iron], 0, 1) on b
 
-    replay = || {
-        syntax = Parser.parse(source)?
-        checked = Tighten.checked(Elab.protocol(syntax)?)?
-        journey = Parser.journey(events)?
-        params = Play.params(syntax, journey)?
-        scripts = Lower.scripts(checked, params, Gen.draft)?
-        text = Interface.of(syntax, checked.protocol, params, scripts)?
-        Play.play(text, journey)
-    }
-    replay().map_ok(|done| done.len() == 4 and done.all(|p| Play.accepted(p) != p.rejected and p.objections.is_empty() != p.rejected)) == Ok(Bool.True)
+    replayed(source, events).map_ok(|done| done.len() == 4 and done.all(|p| Play.accepted(p) != p.rejected and p.objections.is_empty() != p.rejected)) == Ok(Bool.True)
+}
+
+# Parts of a parameter are known.
+expect {
+    source =
+        \\protocol Stamp(boss: Owner)
+        \\
+        \\state Box(seller: Party, stamp: Bytes)
+        \\  holds ada
+        \\
+        \\approve() by boss
+        \\  anywhere -> seller : 2000000 ada
+        \\  box becomes box(stamp: boss.hash)
+
+    events =
+        \\given boss = zed
+        \\zed creates box(zed, "") holding 4000000 ada as b
+        \\rejected: alice approve() on b
+        \\zed approve() on b
+
+    replayed(source, events).map_ok(|done| done.len() == 3 and done.all(|p| Play.accepted(p) != p.rejected)) == Ok(Bool.True)
 }
 
 report : Version -> Str
