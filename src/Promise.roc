@@ -570,3 +570,21 @@ expect {
         _ => Bool.False
     }
 }
+
+# What a state says about its data is checked on new data, and holds as long as nobody changes it.
+expect {
+    source = "protocol P(good: Bytes)\n\nstate Old(coin: Asset) holds coin\n\nstate Box(token: Asset) holds token, where token.policy == good\n\nturn by anyone\n  old becomes box(coin)\n\nput(n) by anyone\n  anywhere -> box : n token\n\nswap(other: Asset) by anyone\n  box becomes box(token: other)\n\npromise open: anyone can put(n)\n"
+    judged = || {
+        syntax = Parser.parse(source)?
+        checked = Tighten.checked(Elab.protocol(syntax)?)?
+        asked = checked.spends.map(|r| (r.name, r.facts.keep_if(|f| match f {
+            SameData(_, _) => Bool.True
+            _ => Bool.False
+        }).map(|f| Model.Fact.to_str(f, checked.protocol.names))))
+        Promise.judge(syntax, checked).map_ok(|all| (asked, all.map(|p| p.verdict)))
+    }
+    match judged() {
+        Ok((asked, [ProvedFor("Box")])) => asked == [("turn", ["old.coin.policy == good"]), ("put", []), ("swap", ["a computed value == good"])]
+        _ => Bool.False
+    }
+}

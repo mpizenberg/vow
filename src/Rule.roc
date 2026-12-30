@@ -252,6 +252,13 @@ Rule :: [].{
         }
     }
 
+    ## Where a new state shows the data in its fields, with what an action puts there.
+    shown_data : Model.Creation -> List({ shown : Expr, value : Expr })
+    shown_data = |c| c.slots.map_with_index(|s, i| match s {
+        Stored(e) => [{ shown: Expr.Item(Expr.Free("${Model.variable(c.kind)}.slots"), i + c.head.len()), value: e }]
+        Computed(_, _) => []
+    }).join()
+
     ## Claims handed out when one state becomes another.
     issued : Model.Creation -> Poly
     issued = |c| c.holds.fold(Poly.zero, |sum, m| if m.into { Poly.minus(sum, m.amount.num) } else { Poly.plus(sum, m.amount.num) })
@@ -324,10 +331,7 @@ restated = |protocol, kind, d, c| {
     visible_number = |v| outside.contains(v) or numbers_kept.any(|n| n.name == v)
     number = |p| Poly.replace(p, numbers_kept)
     owner = Model.staker(Model.staking_of(own))
-    parts_kept = c.slots.map_with_index(|s, i| match s {
-        Stored(e) => [{ old: e, new: Expr.Item(Expr.Free("${own}.slots"), i + c.head.len()) }]
-        Computed(_, _) => []
-    }).join().concat(d.facts.join_map(|f| match f {
+    parts_kept = Rule.shown_data(c).map(|x| { old: x.value, new: x.shown }).concat(d.facts.join_map(|f| match f {
         Approved(Credential(e)) if c.stake == Model.staked_by(e) => [{ old: e, new: owner }]
         _ => []
     }))

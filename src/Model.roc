@@ -74,6 +74,14 @@ Model :: [].{
             _ => fact
         }
 
+        ## The same condition on other data.
+        renamed : Model.Fact, List({ old : Expr, new : Expr }) -> Model.Fact
+        renamed = |fact, data| match fact {
+            SameData(a, b) => Model.Fact.SameData(Expr.renamed(a, data), Expr.renamed(b, data))
+            Before(a, b) => Model.Fact.Before(Expr.renamed(a, data), Expr.renamed(b, data))
+            _ => fact
+        }
+
         ## `names` says what the source calls the data in it.
         to_str : Model.Fact, List(Model.Read) -> Str
         to_str = |fact, names| match fact {

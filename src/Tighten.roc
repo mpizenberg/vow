@@ -142,7 +142,9 @@ spending = |protocol, kind| {
             return refused(protocol, r, "`${r.name}` is never possible: its conditions can't all hold during a whole interval.")
         }
         kept = after(protocol, kind, r)
-        missing = kept.drop_if(|f| Tighten.follows(Tighten.known(protocol, kind, r), f))
+        # A condition on data only follows from the same one.
+        given = r.facts.concat(kind.invariants)
+        missing = kept.drop_if(|f| given.contains(f) or Tighten.follows(Tighten.known(protocol, kind, r), f))
         match missing.find_first(|f| Tighten.hypotheses([f]).any(|p| Poly.vars(p).any(is_total))) {
             # No transaction shows all states, so no script can check their sum.
             Ok(f) => refused(protocol, r, "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f, protocol.names)}.")
@@ -224,6 +226,13 @@ members = |protocol, kind| match (kind.seal, protocol.kinds.keep_if(|k| k.of == 
     _ => []
 }
 
+# A condition on the data of a new state, in terms of what the action puts there.
+of_new : Model.Fact, Model.Creation -> Model.Fact
+of_new = |f, c| {
+    staking = { old: Model.staking_of(Model.variable(c.kind)), new: c.stake }
+    Model.Fact.renamed(f, Rule.shown_data(c).map(|x| { old: x.shown, new: x.value }).append(staking))
+}
+
 # What must hold for a state that a rule creates beside the one it changes.
 new_beside : Model.Protocol, Model.Kind, Rule.Rule -> List(Model.Fact)
 new_beside = |protocol, kind, r| r.payments.map_with_index(|p, i| (p, i)).join_map(|(p, i)| match p.made {
@@ -234,7 +243,7 @@ new_beside = |protocol, kind, r| r.payments.map_with_index(|p, i| (p, i)).join_m
                 Computed(name, value) => [{ name, value: Rule.through_finals(kind, r, value) }]
                 Stored(_) => []
             })
-            Unique.of(k.invariants.concat(natural(k))).map(|f| Model.Fact.map(f, |q| Poly.replace(q, amounts.concat(numbers))))
+            Unique.of(k.invariants.concat(natural(k))).map(|f| of_new(Model.Fact.map(f, |q| Poly.replace(q, amounts.concat(numbers))), c))
         }
         Err(_) => []
     }
@@ -257,9 +266,9 @@ after = |protocol, kind, r| {
     stated = |facts, values| facts.map(|f| Model.Fact.map(f, |p| Poly.replace(p, values)))
     next = match r.next {
         Stays => stated(kind.invariants.concat(kind.genuine), Rule.finals(kind, r))
-        Turns(c) if c.kind == kind.name => stated(Unique.of(kind.invariants.concat(kind.genuine).concat(natural(kind))), Rule.finals(kind, r))
+        Turns(c) if c.kind == kind.name => stated(Unique.of(kind.invariants.concat(kind.genuine).concat(natural(kind))), Rule.finals(kind, r)).map(|f| of_new(f, c))
         Turns(c) if c.claim.is_err() => match protocol.kinds.find_first(|k| k.name == c.kind) {
-            Ok(k) => stated(Unique.of(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| Model.Fact.map(f, Tighten.none_yet))
+            Ok(k) => stated(Unique.of(k.invariants.concat(natural(k))), Rule.becoming(kind, r, c)).map(|f| of_new(Model.Fact.map(f, Tighten.none_yet), c))
             Err(_) => []
         }
         _ => []
