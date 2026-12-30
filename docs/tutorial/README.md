@@ -82,3 +82,4 @@ Chapter 13 includes an optional independent replay. Build its evaluator with
 `(cd ../measure && cargo build --release)` from `play` if you want to run it.
 
 From the repository root, `./verify` replays the numbered chapters and compares every console transcript.
+To write or change a chapter, read [how to write one](STYLE.md) first.
