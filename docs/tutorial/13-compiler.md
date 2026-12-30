@@ -221,12 +221,14 @@ both versions have to give the same answer. You can do this for your own contrac
 test, but it isn't a proof.
 
 So if you want to audit the compiler, you now know where to look. Read `Elab.roc`, `Rule.roc`, `Tighten.roc` and
-`Lower.roc`. They are about a quarter of its 13,500 lines. Vow uses no other libraries, so there is nothing else to
+`Lower.roc`. They are about a quarter of its 13,800 lines. Vow uses no other libraries, so there is nothing else to
 read, except for the Roc compiler and its platform.
 
 ## What a wallet gets
 
-At last, `vow build` writes everything that someone needs to use the contract:
+The wallet of someone who uses the contract knows nothing about Vow. It needs the script, and it has to know what goes
+in the datum and in the redeemer. `vow build` writes this down as a blueprint, which is a standard format
+([CIP-57](https://cips.cardano.org/cip/CIP-57)) that Aiken and other tools use too:
 
 ```
 # short.journey
@@ -234,35 +236,63 @@ given asset = Gold
 ```
 
 ```console
-$ vow build short.vow short.journey | cut -c 1-160
+$ vow build short.vow short.journey | head -43 | cut -c 1-160
 {
-  "protocol": "Vault",
-  "plutus": "V3, protocol version 11",
-  "scripts": [
-    { "states": ["Pool"], "hash": "b1ab41f86efd24e04449a260fed15abd76f618ada4bea43741dfc45c", "code": "59028b010100232323293754009229001914800c8a40064526ea800a4
-        { "action": "redeem", "tag": 0, "redeemer": ["position of the input of the state", "position of the output that continues the state"] },
-        { "action": "last redeem", "tag": 1, "redeemer": ["position of the input of the state"] }
-      ], "mint": [
-        { "action": "open", "tag": null, "redeemer": ["position of the input that makes the new state unique", "position of the output of the new state"] }
-      ] }
-  ],
-  "well_formed": [],
-  "promises": [
-    { "name": "fair", "status": "proved" }
-  ],
-  "assumptions": [
-    "The issuers of the assets don't freeze or seize them"
-  ]
-}
+  "preamble": { "title": "Vault", "description": "Needs protocol version 11", "version": "0.0.0", "plutusVersion": "v3" },
+  "validators": [
+    {
+      "title": "vault.pool.spend",
+      "datum": {
+        "title": "Pool",
+        "purpose": "spend",
+        "schema": {
+          "dataType": "list",
+          "items": [
+            {
+              "title": "id",
+              "description": "the name of its tokens: blake2b_224 of the output index (one byte) and transaction id of the input that makes it unique",
+              "$ref": "#/definitions/ByteArray"
+            }
+          ]
+        }
+      },
+      "redeemer": {
+        "purpose": "spend",
+        "schema": {
+          "anyOf": [
+            {
+              "title": "redeem",
+              "dataType": "constructor",
+              "index": 0,
+              "fields": [
+                { "title": "input", "description": "position of the input of the state", "$ref": "#/definitions/Int" },
+                { "title": "output", "description": "position of the output that continues the state", "$ref": "#/definitions/Int" }
+              ]
+            },
+            {
+              "title": "last redeem",
+              "dataType": "constructor",
+              "index": 1,
+              "fields": [{ "title": "input", "description": "position of the input of the state", "$ref": "#/definitions/Int" }]
+            }
+          ]
+        }
+      },
+      "compiledCode": "59028b010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd8375a0046ead400e4520052293375e004015699
+      "hash": "b1ab41f86efd24e04449a260fed15abd76f618ada4bea43741dfc45c"
 ```
 
-First come the scripts, and for each action what its redeemer has to contain. For `redeem`, this is two positions:
-where the pool is among the inputs, and where it is among the outputs. `mint` lists the actions that create a pool.
-(The [reference](../reference.md#commands) says how to put these numbers together.) Then there are the programs that
-tell whether a state is well-formed (this contract doesn't need any, because each pool has shares), the promises, and
-what the contract assumes.
+First comes the datum of a `Pool`. It is a list with one item, the hash that its shares are named after, and the
+description says how to compute it. Then comes the redeemer, with one alternative for each way to spend a pool. For `redeem`, the
+wallet has to give two positions: where the pool is among the inputs, and where it is among the outputs.
 
-The wallet has to do the rest. It builds the transaction, finds the positions and the signatures, and computes the
-rounded amounts. There is no library for this yet.
+The rest of the file describes how to create a pool, which mints its shares, and defines names like `Int`. It ends
+with what you know from the other chapters: the promises, and what the contract assumes. If someone could create a
+state without any script, the program that tells whether it is well-formed is there too, next to the script. This
+contract doesn't need one, because each pool has shares.
+
+The wallet has to do the rest. A blueprint describes the data, but it doesn't say which outputs a transaction needs, nor
+how much each of them holds. For this, you read the contract, or `vow rules`. The wallet then builds the transaction,
+finds the positions and the signatures, and computes the rounded amounts. There is no library for this yet.
 
 Next: [Decisions to question](14-questions.md)

@@ -191,9 +191,13 @@ Gold and once as claims, and every rule about the two would be wrong.
 `Listed` and `Written` each have a script of their own:
 
 ```console
-$ vow build option.vow option.journey | grep '"states"' | cut -c 1-100
-    { "states": ["Written"], "hash": "1860ac1cacb3c69292cbfb02d011f7811c263a93feda1611ad2b039f", "co
-    { "states": ["Listed"], "hash": "f3d81721a49382caffe25da7603ee241b503670cec66cca91867b01c", "cod
+$ vow build option.vow option.journey | grep '\.spend"\|\.mint"\|"hash": "'
+      "title": "call.written.spend",
+      "hash": "1860ac1cacb3c69292cbfb02d011f7811c263a93feda1611ad2b039f"
+      "title": "call.listed.spend",
+      "hash": "f3d81721a49382caffe25da7603ee241b503670cec66cca91867b01c",
+      "title": "call.written.mint",
+      "hash": "1860ac1cacb3c69292cbfb02d011f7811c263a93feda1611ad2b039f"
 ```
 
 > **Decision: one script for each kind of state.** Whoever uses a script pays 15 lovelace for each of its bytes,
@@ -202,7 +206,10 @@ $ vow build option.vow option.journey | grep '"states"' | cut -c 1-100
 > share a script. Otherwise each script would have to contain the hash of the other. The states in the next chapter
 > also share one.
 
-This makes the scripts cheaper, but it has a consequence that is easy to miss. When Bob buys, the script of
+`Written` appears twice with the same hash, because its script has two jobs: it runs when someone spends the state,
+and when someone mints its claims.
+
+Separate scripts are cheaper, but they have a consequence that is easy to miss. When Bob buys, the script of
 `Written` runs because claims are minted. It sees the new state, but it can't tell whether there really was a
 `Listed` before. Anyone could mint claims without buying anything. So it checks again all that it can see: the Gold
 is there, the claims match, the time is right. The one thing that it can't check is the premium, because the premium

@@ -79,8 +79,8 @@ all of them together.
 something. Since then, we have found three more thefts by ourselves, one of them while we wrote this tutorial. You
 should expect that there are others.
 
-**Wallets have to do a lot by themselves.** `vow build` tells them what a transaction needs. But somebody still has
-to write the library that builds it, checks the states, and computes the rounding.
+**Wallets have to do a lot by themselves.** `vow build` tells them what goes in datums and redeemers. But somebody still
+has to write the library that builds the transactions, checks the states, and computes the rounding.
 
 **The step from the source to the formula is only tested** (chapter 13). Once, we had an interpreter of the language
 written from the [reference](../reference.md) alone, and compared it with the scripts of 731 generated protocols. It

@@ -5,6 +5,7 @@ import pf.Path
 import pf.Stderr
 import pf.Stdout
 import Attack
+import Blueprint
 import Cache
 import Cek
 import Const
@@ -101,7 +102,7 @@ blueprint! = |path, file| {
 }
 
 # A journey with some scripts.
-Version : { scripts : List(Lower.Script), done : List(Play.Played) }
+Version : { scripts : List(Lower.Script), validators : List(Blueprint.Validator), done : List(Play.Played) }
 
 # What to show of a journey with our scripts, and with those of each blueprint.
 played! : OsStr, OsStr, List(Str), (Version, List(Version) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
@@ -115,8 +116,9 @@ played! = |file, story, blueprints, show| {
         protocol = in_source(Elab.protocol(syntax))?
         journey = in_story(Parser.journey(journey_text))?
         params = in_story(Play.params(syntax, journey))?
-        compiled = in_source(Cache.scripts!(in_source(Tighten.checked(protocol))?, params))?
-        version = |scripts| Ok({ scripts, done: in_story(Play.play(syntax, protocol, params, scripts, journey))? })
+        checked = in_source(Tighten.checked(protocol))?
+        compiled = in_source(Cache.scripts!(checked, params))?
+        version = |scripts| Ok({ scripts, validators: Blueprint.validators(syntax, checked, scripts), done: in_story(Play.play(syntax, protocol, params, scripts, journey))? })
         ours = version(compiled)?
         var $others = []
         for text in blueprints {
@@ -197,7 +199,7 @@ build! = |source, journey_text| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
     params = Play.params(syntax, Parser.journey(journey_text)?)?
-    manifest(syntax, checked, Cache.scripts!(checked, params)?)
+    Blueprint.show(syntax, checked, Cache.scripts!(checked, params)?)
 }
 
 rules : Str -> Try(Str, Syntax.Error)
@@ -206,96 +208,9 @@ rules = |source| {
     Ok(checked.spends.concat(checked.creates).map(|r| show_rule(checked.protocol, r))->Str.join_with("\n\n"))
 }
 
-# Everything a transaction builder needs, and what is known about the protocol.
-manifest : Syntax.Protocol, Tighten.Checked, List(Lower.Script) -> Try(Str, Syntax.Error)
-manifest = |syntax, checked, scripts| {
-    judged = Promise.judge(syntax, checked)?
-    text = |t| "\"${t.replace_each("\\", "\\\\").replace_each("\"", "\\\"")}\""
-    object = |fields| "{ ${fields.map(|(k, v)| "${text(k)}: ${v}")->Str.join_with(", ")} }"
-    cases = |list| list_of(list.map_with_index(|c, i| object([
-        ("action", text(c.rule.name)),
-        ("tag", if list.len() == 1 { "null" } else { i.to_str() }),
-        ("redeemer", list_of(c.hints.map(|h| text(hint_meaning(checked.protocol, c, h))), 0)),
-    ])), 8)
-    script = |s| object([
-        ("states", list_of(scripts.keep_if(|t| t.hash == s.hash).map(|t| text(t.kind.name)), 0)),
-        ("hash", text(Hex.encode(s.hash))),
-        ("code", text(Hex.encode(s.code))),
-        ("spend", cases(s.spends)),
-        ("mint", cases(s.mints)),
-    ])
-    # Programs to run on an output, as a script sees it, before using it.
-    well_formed = scripts.join_map(|s| s.well_formed.map_ok(|code| [object([("state", text(s.kind.name)), ("code", text(Hex.encode(code)))])]) ?? [])
-    promise = |v| object(match v.verdict {
-        Proved => [("name", text(v.name)), ("status", text("proved"))]
-        ProvedFor(kind) => [("name", text(v.name)), ("status", text("proved")), ("for", text("every well-formed `${kind}`"))]
-        Assumed(why) => [("name", text(v.name)), ("status", text("assumed")), ("because", text(why))]
-        Broken(place, _, _) | Recounted(place, _, _) => [("name", text(v.name)), ("status", text("not proved")), ("breaks", text(place))]
-    })
-    Ok(
-        \\{
-        \\  "protocol": ${text(syntax.name)},
-        \\  "plutus": "V3, protocol version 11",
-        \\  "scripts": ${list_of(distinct(scripts).map(script), 4)},
-        \\  "well_formed": ${list_of(well_formed, 4)},
-        \\  "promises": ${list_of(judged.map(promise), 4)},
-        \\  "assumptions": ${list_of(assumptions(syntax, checked).map(text), 4)}
-        \\}
-    )
-}
-
 # States that belong to another one share its script.
 distinct : List(Lower.Script) -> List(Lower.Script)
 distinct = |scripts| scripts.fold([], |all, s| if all.any(|t| t.hash == s.hash) { all } else { all.append(s) })
-
-list_of : List(Str), U64 -> Str
-list_of = |items, indent| {
-    line = "\n${Str.repeat(" ", indent)}"
-    if indent == 0 or items.is_empty() { "[${items->Str.join_with(", ")}]" } else { "[${line}${items->Str.join_with(",${line}")}\n${Str.repeat(" ", indent - 2)}]" }
-}
-
-# What no script of the protocol can check.
-assumptions : Syntax.Protocol, Tighten.Checked -> List(Str)
-assumptions = |syntax, checked| {
-    pays = checked.spends.any(|r| !r.payments.is_empty())
-    facts = syntax.actions.join_map(|a| a.body.join_map(|s| match s.what {
-        Given(name, _, from) => ["`${a.name}` believes what the holder of `${from.show()}` publishes as `${name}`"]
-        _ => []
-    }))
-    shared = if pays { ["Another contract in the same transaction may count a payment of this protocol as its own"] } else { [] }
-    # No script runs when these are created.
-    unchecked = checked.protocol.kinds.drop_if(Tighten.is_checked).map(|k| if Tighten.well_formed(checked.protocol, k).is_ok() {
-        "Anyone can lock assets in a new `${k.name}` with any fields, so whoever uses one checks first that it is well-formed"
-    } else {
-        "Whoever locks assets in a new `${k.name}` makes it well-formed, because nothing checks it"
-    })
-    shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(unchecked).concat(facts)
-}
-
-# What to write in a redeemer.
-hint_meaning : Model.Protocol, Lower.Case, Str -> Str
-hint_meaning = |protocol, case, hint| match hint.split_on(":") {
-    ["own"] => "position of the input of the state"
-    ["next"] => "position of the output that continues the state"
-    ["side"] => "position of the input of the other state that ends"
-    ["whole"] => "position of the input of the state it belongs to"
-    ["turn"] => "position of the redeemer of the state it belongs to"
-    ["seed"] => "position of the input that makes the new state unique"
-    ["new"] => "position of the output of the new state"
-    ["sign", _, "who", _] => "position of the member in the group"
-    ["sign", _, "challenge"] => "challenge of the proof, a hash of the points, the nonce and the signer"
-    ["sign", _, "answer"] => "answer of the proof: the nonce minus the challenge times the secret"
-    ["sign", ..] => "position of the signer, or of the withdrawal if a script approves"
-    ["pay", "0"] if Lower.is_after_next(case.rule) => "number of outputs between the one that continues the state and payment 0"
-    ["pay", "0"] => "position of the output of payment 0"
-    ["pay", k] => "number of outputs between payment ${((U64.from_str(k) ?? 1) - 1).to_str()} and payment ${k}"
-    ["paid", _] => "position of any output for someone that a new state names"
-    ["ref", name] => "position of the reference input that states `${name}`"
-    ["arg", name, k] if case.hints.count_if(|h| h.starts_with("arg:${name}:")) > 1 => "part ${k} of the value of `${name}`"
-    ["arg", name, _] => "value of `${name}`"
-    [name] if protocol.deals.any(|d| d.choices.contains(name)) => "position of `${name}` in its list"
-    _ => "value of `${hint}`"
-}
 
 show_rule : Model.Protocol, Rule.Rule -> Str
 show_rule = |protocol, r| {
@@ -323,7 +238,7 @@ show_rule = |protocol, r| {
 expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")
 
 report : Version -> Str
-report = |{ scripts, done }| {
+report = |{ scripts, validators, done }| {
     sizes = scripts.map(|s| "${s.kind.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
@@ -342,8 +257,9 @@ report = |{ scripts, done }| {
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
         forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
+        surprising = if Play.accepted(p) { Blueprint.surprises(validators, p.tx).map(|what| "  UNEXPECTED: `vow build` describes ${what} differently")->Str.join_with("") } else { "" }
         stolen = if Play.accepted(p) { Attack.thefts(p).map(|what| "  UNEXPECTED: ${what} can be stolen")->Str.join_with("") } else { "" }
-        "line ${p.at.line.to_str()}: fee ${grouped(p.fee)}, ${grouped(p.size)} bytes, cpu ${grouped(cpu)}, mem ${grouped(mem)}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}"
+        "line ${p.at.line.to_str()}: fee ${grouped(p.fee)}, ${grouped(p.size)} bytes, cpu ${grouped(cpu)}, mem ${grouped(mem)}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}${surprising}"
     })
     # A case that no transaction takes may never have worked.
     unused = distinct(scripts).join_map(|s| {
@@ -391,7 +307,7 @@ answer = |outcome| match outcome.result {
 }
 
 attack : Version, Str, Str -> Str
-attack = |{ scripts, done }, name, blueprint| {
+attack = |{ scripts, done, .. }, name, blueprint| {
     # The other scripts believe they are ours, so that both see the same transactions.
     other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| replaced(s, name, blueprint, scripts.drop_if(|t| t.kind.name == s.kind.name)).code) ?? code
     results = done.map(|p| { line: p.at.line, found: Attack.disagreements(p, other) })
@@ -439,7 +355,7 @@ Cost : { line : U64, ok : Bool, fee : U64, cpu : U64, mem : U64 }
 Costs : { steps : List(Cost), bytes : U64 }
 
 costs : Version -> Costs
-costs = |{ scripts, done }| {
+costs = |{ scripts, done, .. }| {
     steps: done.map(|p| {
         paid = if p.rejected { [] } else { p.runs }
         {

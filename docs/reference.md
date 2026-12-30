@@ -268,14 +268,17 @@ which nobody else can do for them.
 | `vow rules F` | shows what each script checks, for any mix of actions |
 | `vow play F J` | runs a journey and shows what each transaction costs |
 | `vow counterexample F P` | gives a transaction that breaks promise `P`, with scripts that check the same as those of `vow build` but cost more |
-| `vow build F J` | gives the scripts, what their redeemers hold, the programs that tell whether a state is well-formed, and the status of every promise |
+| `vow build F J` | gives the scripts, what goes in their datums and redeemers, and the status of every promise |
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |
 
-`vow build` lists what goes in a redeemer, in order. Positions count from 0, in the transaction as scripts see it.
-Payments are in the order of `vow rules`, except that a payment of `rest` is the last one. With a `tag`, the entries
-are the fields of the constructor with that number. Without one, a single entry is the redeemer itself, and several
-are a list. The redeemer of a minting policy is a list: the position of the policy in what is minted, then one such
-redeemer for each of its tokens, in order, or anything for a token that is burned.
+`vow build` writes a blueprint ([CIP-57](https://cips.cardano.org/cip/CIP-57)), which other Cardano tools can read. It
+describes the datum and the redeemer of each kind of state, and the redeemer of each minting policy. Positions count
+from 0, in the transaction as scripts see it. Payments are in the order of `vow rules`, except that a payment of `rest`
+is the last one. It doesn't say which outputs a transaction needs, nor what they hold: `vow rules` does.
+
+Three entries are not in the standard. `wellFormed` is a program to apply to an output, as a script sees it, before
+using a state that no script made: it fails if the state isn't well-formed. `promises` and `assumptions` say what is
+known about the protocol.
 
 The first time that a script is compiled, the compiler looks for the cheapest one, which can take 10 seconds. It
 keeps the result in `vow` in the cache folder of the system (`$XDG_CACHE_HOME`, `~/Library/Caches` on macOS, or

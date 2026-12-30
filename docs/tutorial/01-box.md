@@ -111,13 +111,18 @@ How does the script know that Bob has signed, if several people have? It doesn't
 where to look, in the redeemer, and the script checks that it finds Bob there:
 
 ```console
-$ vow build box.vow box.journey | grep redeemer
-        { "action": "open", "tag": null, "redeemer": ["position of the signer, or of the withdrawal if a script approves"] }
+$ vow build box.vow box.journey | grep -A 4 redeemer
+      "redeemer": {
+        "title": "open",
+        "description": "position of the signer, or of the withdrawal if a script approves",
+        "purpose": "spend",
+        "schema": { "$ref": "#/definitions/Int" }
 ```
 
-`vow build` gives you all that you need to use the contract, and this line describes the redeemer of `open`. Bob signs
-with a key, so it is one number: the position of his key among those that have signed. (A script can't sign, and
-chapter 10 shows how it approves.) If someone gives a wrong position, their transaction fails, and that is all.
+`vow build` gives you the script and says how to use it, in the same format as the `plutus.json` of Aiken. These lines
+describe the redeemer of `open`. Bob signs with a key, so it is one number, an `Int`: the position of his key among
+those that have signed. (A script can't sign, and chapter 10 shows how it approves.) If someone gives a wrong
+position, their transaction fails, and that is all.
 
 > **Inside the compiler.** Reading at a position is cheaper than searching in a loop, and it has another advantage.
 > A script without loops has a finite number of paths, so the compiler can go through all of them and compare the

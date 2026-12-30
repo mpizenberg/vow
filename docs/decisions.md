@@ -487,6 +487,16 @@ shared one about 3,540 more per order, against 3,510 for our script, which gets 
 input for free. The work of filling eight orders cost 36,228 instead of 28,078, before counting the
 larger scripts.
 
+## Datums and redeemers are described like those of Aiken
+
+`vow build` writes a CIP-57 blueprint, so tools that read those of Aiken can use a Vow script. Titles, definitions and
+alternatives follow what these tools accept, which is less than what the standard allows.
+
+*Rejected: a format of our own*, which could also say what each action needs. Nothing would read it.
+
+*Rejected: datums as constructors.* Some tools, such as Evolution SDK 0.8, don't know the types of the items of a
+list. But this would change every script to suit them.
+
 ## A small prover for polynomials, not a SAT solver
 
 *Rejected: rocsat, Z3 and bit-vectors.*
