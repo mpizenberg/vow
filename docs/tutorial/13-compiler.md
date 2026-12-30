@@ -234,16 +234,16 @@ given asset = Gold
 ```
 
 ```console
-$ vow build short.vow short.journey | cut -c 1-150
+$ vow build short.vow short.journey | cut -c 1-160
 {
   "protocol": "Vault",
   "plutus": "V3, protocol version 11",
   "scripts": [
-    { "states": ["Pool"], "hash": "b1ab41f86efd24e04449a260fed15abd76f618ada4bea43741dfc45c", "code": "59028b010100232323293754009229001914800c8a40064
-        { "action": "redeem", "tag": 0, "redeemer": ["input of the state", "output that continues the state"] },
-        { "action": "last redeem", "tag": 1, "redeemer": ["input of the state"] }
+    { "states": ["Pool"], "hash": "b1ab41f86efd24e04449a260fed15abd76f618ada4bea43741dfc45c", "code": "59028b010100232323293754009229001914800c8a40064526ea800a4
+        { "action": "redeem", "tag": 0, "redeemer": ["position of the input of the state", "position of the output that continues the state"] },
+        { "action": "last redeem", "tag": 1, "redeemer": ["position of the input of the state"] }
       ], "mint": [
-        { "action": "open", "tag": null, "redeemer": ["input that makes the new state unique", "output of the new state"] }
+        { "action": "open", "tag": null, "redeemer": ["position of the input that makes the new state unique", "position of the output of the new state"] }
       ] }
   ],
   "well_formed": [],
@@ -257,9 +257,10 @@ $ vow build short.vow short.journey | cut -c 1-150
 ```
 
 First come the scripts, and for each action what its redeemer has to contain. For `redeem`, this is two positions:
-where the pool is among the inputs, and where it is among the outputs. `mint` is the same for actions that create a
-pool. Then there are the programs that tell whether a state is well-formed (this contract doesn't need any, because
-each pool has shares), the promises, and what the contract assumes.
+where the pool is among the inputs, and where it is among the outputs. `mint` lists the actions that create a pool.
+(The [reference](../reference.md#commands) says how to put these numbers together.) Then there are the programs that
+tell whether a state is well-formed (this contract doesn't need any, because each pool has shares), the promises, and
+what the contract assumes.
 
 The wallet has to do the rest. It builds the transaction, finds the positions and the signatures, and computes the
 rounded amounts. There is no library for this yet.

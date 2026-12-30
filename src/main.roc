@@ -215,7 +215,7 @@ manifest = |syntax, checked, scripts| {
     cases = |list| list_of(list.map_with_index(|c, i| object([
         ("action", text(c.rule.name)),
         ("tag", if list.len() == 1 { "null" } else { i.to_str() }),
-        ("redeemer", list_of(c.hints.map(|h| text(hint_meaning(h))), 0)),
+        ("redeemer", list_of(c.hints.map(|h| text(hint_meaning(checked.protocol, c, h))), 0)),
     ])), 8)
     script = |s| object([
         ("states", list_of(scripts.keep_if(|t| t.hash == s.hash).map(|t| text(t.kind.name)), 0)),
@@ -272,24 +272,28 @@ assumptions = |syntax, checked| {
     shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(unchecked).concat(facts)
 }
 
-hint_meaning : Str -> Str
-hint_meaning = |hint| match hint.split_on(":") {
-    ["own"] => "input of the state"
-    ["next"] => "output that continues the state"
-    ["side"] => "input of the other state that ends"
-    ["whole"] => "input of the state it belongs to"
-    ["turn"] => "redeemer of the state it belongs to"
-    ["seed"] => "input that makes the new state unique"
-    ["new"] => "output of the new state"
-    ["sign", _] => "signature, or withdrawal of the script that approves"
-    ["sign", _, "who", _] => "member of the group"
+# What to write in a redeemer.
+hint_meaning : Model.Protocol, Lower.Case, Str -> Str
+hint_meaning = |protocol, case, hint| match hint.split_on(":") {
+    ["own"] => "position of the input of the state"
+    ["next"] => "position of the output that continues the state"
+    ["side"] => "position of the input of the other state that ends"
+    ["whole"] => "position of the input of the state it belongs to"
+    ["turn"] => "position of the redeemer of the state it belongs to"
+    ["seed"] => "position of the input that makes the new state unique"
+    ["new"] => "position of the output of the new state"
+    ["sign", _, "who", _] => "position of the member in the group"
     ["sign", _, "challenge"] => "challenge of the proof, a hash of the points, the nonce and the signer"
     ["sign", _, "answer"] => "answer of the proof: the nonce minus the challenge times the secret"
-    ["sign", _, _] => "signature of the member"
-    ["pay", k] => "output of payment ${k}"
-    ["paid", _] => "any output for someone that a new state names"
-    ["ref", name] => "reference input that states `${name}`"
+    ["sign", ..] => "position of the signer, or of the withdrawal if a script approves"
+    ["pay", "0"] if Lower.is_after_next(case.rule) => "number of outputs between the one that continues the state and payment 0"
+    ["pay", "0"] => "position of the output of payment 0"
+    ["pay", k] => "number of outputs between payment ${((U64.from_str(k) ?? 1) - 1).to_str()} and payment ${k}"
+    ["paid", _] => "position of any output for someone that a new state names"
+    ["ref", name] => "position of the reference input that states `${name}`"
+    ["arg", name, k] if case.hints.count_if(|h| h.starts_with("arg:${name}:")) > 1 => "part ${k} of the value of `${name}`"
     ["arg", name, _] => "value of `${name}`"
+    [name] if protocol.deals.any(|d| d.choices.contains(name)) => "position of `${name}` in its list"
     _ => "value of `${hint}`"
 }
 

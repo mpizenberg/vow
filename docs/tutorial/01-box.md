@@ -107,17 +107,17 @@ explains what `no hints` means.)
 Nothing checks where the ada goes, as we said. Nothing checks the amount either, because the ledger already makes
 sure that no ada gets lost.
 
-How does the script find Bob's signature, if there are several? It doesn't search. The transaction says where to
-look, in the redeemer, and the script checks that the right signature is there:
+How does the script know that Bob has signed, if several people have? It doesn't search for him. The transaction says
+where to look, in the redeemer, and the script checks that it finds Bob there:
 
 ```console
 $ vow build box.vow box.journey | grep redeemer
-        { "action": "open", "tag": null, "redeemer": ["signature, or withdrawal of the script that approves"] }
+        { "action": "open", "tag": null, "redeemer": ["position of the signer, or of the withdrawal if a script approves"] }
 ```
 
-`vow build` gives you all that you need to use the contract, and this line describes the redeemer of `open`: it is
-one number, the position of the signature. If someone gives a wrong position, their transaction fails, and that is
-all.
+`vow build` gives you all that you need to use the contract, and this line describes the redeemer of `open`. Bob signs
+with a key, so it is one number: the position of his key among those that have signed. (A script can't sign, and
+chapter 10 shows how it approves.) If someone gives a wrong position, their transaction fails, and that is all.
 
 > **Inside the compiler.** Reading at a position is cheaper than searching in a loop, and it has another advantage.
 > A script without loops has a finite number of paths, so the compiler can go through all of them and compare the

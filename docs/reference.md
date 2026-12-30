@@ -271,6 +271,12 @@ which nobody else can do for them.
 | `vow build F J` | gives the scripts, what their redeemers hold, the programs that tell whether a state is well-formed, and the status of every promise |
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |
 
+`vow build` lists what goes in a redeemer, in order. Positions count from 0, in the transaction as scripts see it.
+Payments are in the order of `vow rules`, except that a payment of `rest` is the last one. With a `tag`, the entries
+are the fields of the constructor with that number. Without one, a single entry is the redeemer itself, and several
+are a list. The redeemer of a minting policy is a list: the position of the policy in what is minted, then one such
+redeemer for each of its tokens, in order, or anything for a token that is burned.
+
 The first time that a script is compiled, the compiler looks for the cheapest one, which can take 10 seconds. It
 keeps the result in `vow` in the cache folder of the system (`$XDG_CACHE_HOME`, `~/Library/Caches` on macOS, or
 `~/.cache`). You can delete this folder at any time.

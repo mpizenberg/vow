@@ -17,8 +17,9 @@ import Validate
 Lower :: [].{
     # A way through a script, with what its redeemer must supply, by name:
     # `own` is the position of the state's input, `side` of the one that ends beside it, `next` of the
-    # output that continues the state, `sign:k` of an approval, `pay:k` of a payment's output, `ref:q`
-    # of what publishes the fact `q`, `seed` of the input that makes a new state unique, `new` of its output.
+    # output that continues the state, `sign:k` of an approval, `pay:k` of a payment's output, counted from
+    # the one before it, `ref:q` of what publishes the fact `q`, `seed` of the input that makes a new state
+    # unique, `new` of its output.
     # Names that start with `arg:` are parts of typed parameters. A state that ends beside its whole
     # finds it at `whole`, and its redeemer at `turn`.
     Case : { rule : Rule.Rule, hints : List(Str) }
