@@ -15,6 +15,7 @@ import Hex
 import Int
 import Ledger
 import Lower
+import Manual
 import Model
 import Parser
 import Play
@@ -54,6 +55,8 @@ main! = |args| {
             journey_text = read!(story)?
             build!(source, journey_text).map_err(|e| (file.display(), e))
         }
+        # What people can do with the protocol, for programs that build transactions.
+        ["manual", file, story] => played!(file, story, [], |ours, _| Json.to_str(ours.manual))?
         # What the scripts let an attacker change, to be reviewed by a person.
         ["accepted", file, story] => played!(file, story, [], |ours, _| {
             ours.done.map(|p| {
@@ -102,7 +105,7 @@ blueprint! = |path, file| {
 }
 
 # A journey with some scripts.
-Version : { scripts : List(Lower.Script), validators : List(Blueprint.Validator), done : List(Play.Played) }
+Version : { scripts : List(Lower.Script), manual : Manual.File, validators : List(Blueprint.Validator), done : List(Play.Played) }
 
 # What to show of a journey with our scripts, and with those of each blueprint.
 played! : OsStr, OsStr, List(Str), (Version, List(Version) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
@@ -118,7 +121,10 @@ played! = |file, story, blueprints, show| {
         params = in_story(Play.params(syntax, journey))?
         checked = in_source(Tighten.checked(protocol))?
         compiled = in_source(Cache.scripts!(checked, params))?
-        version = |scripts| Ok({ scripts, validators: Blueprint.validators(syntax, checked, scripts), done: in_story(Play.play(syntax, protocol, params, scripts, journey))? })
+        version = |scripts| {
+            manual = in_source(Manual.of(syntax, checked.protocol, params, scripts))?
+            Ok({ scripts, manual, validators: Blueprint.validators(syntax, checked, scripts), done: in_story(Play.play(syntax, manual, journey))? })
+        }
         ours = version(compiled)?
         var $others = []
         for text in blueprints {
@@ -238,7 +244,7 @@ show_rule = |protocol, r| {
 expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")
 
 report : Version -> Str
-report = |{ scripts, validators, done }| {
+report = |{ scripts, validators, done, .. }| {
     sizes = scripts.map(|s| "${s.kind.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
@@ -258,8 +264,9 @@ report = |{ scripts, validators, done }| {
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
         forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
         surprising = if Play.accepted(p) { Blueprint.surprises(validators, p.tx).map(|what| "  UNEXPECTED: `vow build` describes ${what} differently")->Str.join_with("") } else { "" }
+        foreseen = if Play.accepted(p) == (p.objections.is_empty() and malformed.is_empty()) { "" } else { "  UNEXPECTED: `vow manual` tells another verdict (${p.objections->Str.join_with(", ")})" }
         stolen = if Play.accepted(p) { Attack.thefts(p).map(|what| "  UNEXPECTED: ${what} can be stolen")->Str.join_with("") } else { "" }
-        "line ${p.at.line.to_str()}: fee ${grouped(p.fee)}, ${grouped(p.size)} bytes, cpu ${grouped(cpu)}, mem ${grouped(mem)}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}${surprising}"
+        "line ${p.at.line.to_str()}: fee ${grouped(p.fee)}, ${grouped(p.size)} bytes, cpu ${grouped(cpu)}, mem ${grouped(mem)}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}${surprising}${foreseen}"
     })
     # A case that no transaction takes may never have worked.
     unused = distinct(scripts).join_map(|s| {

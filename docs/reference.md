@@ -269,6 +269,7 @@ which nobody else can do for them.
 | `vow play F J` | runs a journey and shows what each transaction costs |
 | `vow counterexample F P` | gives a transaction that breaks promise `P`, with scripts that check the same as those of `vow build` but cost more |
 | `vow build F J` | gives the scripts, what goes in their datums and redeemers, and the status of every promise |
+| `vow manual F J` | gives what each action needs, moves, pays and creates, for programs that build transactions |
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |
 
 `vow build` writes a blueprint ([CIP-57](https://cips.cardano.org/cip/CIP-57)), which other Cardano tools can read. It
@@ -280,6 +281,10 @@ does.
 Three entries are not in the standard. `wellFormed` is a program to apply to an output, as a script sees it, before
 using a state that no script made: it fails if the state isn't well-formed. `promises` and `assumptions` say what is
 known about the protocol.
+
+`vow manual` writes what a program needs to build transactions without the source, and the types in
+[`src/Manual.roc`](../src/Manual.roc) are its format. `vow play` builds from it and nothing else, and says so if it
+foresees another verdict than the scripts give.
 
 The first time that a script is compiled, the compiler looks for the cheapest one, which can take 10 seconds. It
 keeps the result in `vow` in the cache folder of the system (`$XDG_CACHE_HOME`, `~/Library/Caches` on macOS, or

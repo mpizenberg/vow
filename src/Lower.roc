@@ -86,9 +86,9 @@ Lower :: [].{
         }
     }
 
-    ## The redeemer that takes case `index` of `cases` with the given hints.
-    redeemer : List(Lower.Case), U64, List(Data) -> Data
-    redeemer = |cases, index, hints| match (cases.len(), hints) {
+    ## The redeemer that takes case `index` of `count` with the given hints.
+    redeemer : U64, U64, List(Data) -> Data
+    redeemer = |count, index, hints| match (count, hints) {
         (1, [one]) => one
         (1, _) => Data.Array(hints)
         _ => Data.Constr(index, hints)

@@ -38,6 +38,9 @@ Syntax :: [].{
             Named(x) => x
             ListOf(x) => "List<${Syntax.Type.to_str(x)}>"
         }
+
+        from_str : Str -> Syntax.Type
+        from_str = |text| if text.starts_with("List<") { ListOf(Syntax.Type.from_str(text.drop_prefix("List<").drop_suffix(">"))) } else { Named(text) }
     }
 
     Param : { name : Str, type : Syntax.Type, at : Syntax.Pos }

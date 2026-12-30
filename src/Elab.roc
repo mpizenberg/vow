@@ -235,7 +235,7 @@ each_in : Scope, Syntax.Pick, Syntax.Pos -> Try({ list : Expr, reads : List(Mode
 each_in = |scope, pick, at| match eval(scope, pick.from)? {
     Items(list, type) => {
         d = element(scope.source, type, Expr.Free("item"), "each", at)?
-        Ok({ list, reads: d.reads, scope: { ..scope, names: [(pick.name, d.val)].concat(scope.names) } })
+        Ok({ list, reads: d.reads.concat(data_in("", [("each", d.val)])), scope: { ..scope, names: [(pick.name, d.val)].concat(scope.names) } })
     }
     _ => error(at, "`${Syntax.Exp.show(pick.from)}` is not a list.")
 }

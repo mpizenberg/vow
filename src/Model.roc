@@ -305,15 +305,16 @@ Model :: [].{
             Lit(CBytes(b)) | Lit(CData(B(b))) => if b.is_empty() { "empty" } else { "#${Hex.encode(b)}" }
             # The credential of a key.
             Call(f, [_, Call(_, [key, _])]) if f == Prim.constr_data => Model.called(names, key)
-            Call(f, _) if f == Prim.mk_cons => "[${elements(e).map(|x| Model.called(names, x))->Str.join_with(", ")}]"
+            Call(f, _) if f == Prim.mk_cons => "[${Model.elements(e).map(|x| Model.called(names, x))->Str.join_with(", ")}]"
             Call(_, [x]) => Model.called(names, x)
             _ => "a computed value"
         }
     }
-}
 
-elements : Expr -> List(Expr)
-elements = |list| match list {
-    Call(f, [x, more]) if f == Prim.mk_cons => [x].concat(elements(more))
-    _ => []
+    ## The items of a list that an expression makes.
+    elements : Expr -> List(Expr)
+    elements = |list| match list {
+        Call(f, [x, more]) if f == Prim.mk_cons => [x].concat(Model.elements(more))
+        _ => []
+    }
 }
