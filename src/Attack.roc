@@ -117,12 +117,12 @@ Attack :: [].{
     }
 
     ## The output of a state with someone who can't be paid or approve, or with less than nothing.
-    ## The first `head` slots of its datum are not its own numbers.
+    ## The first `head` slots of its datum are not its own numbers. Without fields, it is only a reference.
     impostors : Data, U64 -> List({ what : Str, data : Data })
     impostors = |output, head| match output {
         Constr(tag, [address, value, datum, script]) => {
             own_numbers = match datum {
-                Constr(_, [Array(slots)]) | Constr(_, [Constr(_, slots)]) => Unique.of(slots.drop_first(head).join_map(numbers))
+                Constr(_, [Array(slots)]) | Constr(_, [Constr(_, slots)]) if !numbers(datum).is_empty() => Unique.of(slots.drop_first(head).join_map(numbers))
                 _ => []
             }
             altered = people(datum).join_map(|person| broken(person).map(|nobody| { what: "someone who is ${nobody.what}", data: replaced(datum, person, nobody.data) }))
@@ -310,6 +310,7 @@ inside = |items, wrap| items.map_with_index(|x, i| datum_variants(x).map(|v| {
 
 # A number that is already below zero needs no change to be wrong.
 expect {
-    altered = |n| Attack.impostors(Data.Constr(0, [Data.I(Int.zero), Data.I(Int.zero), Data.Constr(2, [Data.Array([Data.I(Int.of(n))])]), Data.I(Int.zero)]), 0).len()
-    altered(-1) == 0 and altered(1) == 1
+    altered = |fields| Attack.impostors(Data.Constr(0, [Data.I(Int.zero), Data.I(Int.zero), Data.Constr(2, [fields]), Data.I(Int.zero)]), 0).len()
+    altered(Data.Array([Data.I(Int.of(-1))])) == 0 and altered(Data.Array([Data.I(Int.one)])) == 1
+        and altered(Ledger.ref_data({ id: List.repeat(1, 32), index: 1 })) == 0
 }
