@@ -350,7 +350,7 @@ report = |{ scripts, validators, done }| {
         never = |cases, minting| cases.map_with_index(|c, i| (c, i)).keep_if(|(_, i)| !taken.any(|(m, data)| m == minting and (cases.len() == 1 or match data {
             Constr(tag, _) => tag == i
             _ => Bool.False
-        }))).map(|(c, _)| "  NEVER USED: ${s.kind.name} ${c.rule.name}")
+        }))).map(|(c, _)| "  NEVER USED: ${s.kind.name} ${Lower.label(c.origin)}")
         never(s.spends, Bool.False).concat(never(s.mints, Bool.True))
     })
     [sizes].concat(lines).concat(unused).append("total fee ${grouped(done.fold(0, |n, p| n + paid_fee(p)))}")->Str.join_with("\n")

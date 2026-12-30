@@ -238,24 +238,29 @@ approver = |scope, a| {
 }
 
 case : Model.Protocol, Lower.Case -> Try(Interface.Case, Syntax.Error)
-case = |protocol, { rule, hints }| {
-    mentions = |name| rule.facts.any(|f| Model.Fact.bounds(f).any(|p| Poly.mentions(p, name)))
-    scope = Interface.scope_for(protocol, rule.actions)
-    choices = protocol.deals.keep_if(|d| rule.actions.contains(d.action)).join_map(|d| d.choices.map(|c| c.name))
+case = |protocol, { origin, hints }| {
+    (way, actions, facts, after_next) = match origin {
+        Action(r) => (if Rule.is_closing(r) { Closes } else { Acts }, r.actions, r.facts, Lower.is_after_next(r))
+        Guided => (Guided, [], [], Bool.False)
+        Seals => (Seals, [], [], Bool.False)
+    }
+    mentions = |name| facts.any(|f| Model.Fact.bounds(f).any(|p| Poly.mentions(p, name)))
+    scope = Interface.scope_for(protocol, actions)
+    choices = protocol.deals.keep_if(|d| actions.contains(d.action)).join_map(|d| d.choices.map(|c| c.name))
     Ok({
-        actions: rule.actions,
-        way: if Rule.is_closing(rule) { Closes } else if rule.name == Lower.guided { Guided } else if rule.name == Lower.sealed { Seals } else { Acts },
+        actions,
+        way,
         reads: { from: mentions("now.from"), until: mentions("now.until") },
-        redeemer: hints.map_try(|h| part(scope, choices, rule, h))?,
+        redeemer: hints.map_try(|h| part(scope, choices, facts, after_next, h))?,
     })
 }
 
 # What a hint of `Lower.Case` stands for.
-part : Scope, List(Str), Rule.Rule, Str -> Try(Interface.Part, Syntax.Error)
-part = |scope, choices, rule, hint| {
+part : Scope, List(Str), List(Model.Fact), Bool, Str -> Try(Interface.Part, Syntax.Error)
+part = |scope, choices, facts, after_next, hint| {
     problem = failure(scope, "redeemer part `${hint}`")
     index = |k| U64.from_str(k).map_err(|_| problem)
-    fact = |i| rule.facts.get(index(i)?).map_err(|_| problem)
+    fact = |i| facts.get(index(i)?).map_err(|_| problem)
     approved = |i| match fact(i)? {
         Approved(a) => approver(scope, a)
         _ => Err(problem)
@@ -272,7 +277,7 @@ part = |scope, choices, rule, hint| {
         ["seed"] => SeedInput
         ["next"] | ["new"] => Output(Next)
         ["pay", k] => match index(k)? {
-            0 if Lower.is_after_next(rule) => After(Payment(0), Next)
+            0 if after_next => After(Payment(0), Next)
             0 => Output(Payment(0))
             i => After(Payment(i), Payment(i - 1))
         }

@@ -15,6 +15,15 @@ import Uplc
 import Validate
 
 Lower :: [].{
+    Origin : [Action(Rule.Rule), Guided, Seals]
+
+    label : Lower.Origin -> Str
+    label = |origin| match origin {
+        Action(rule) => rule.name
+        Guided => "beside its whole"
+        Seals => "minting seals"
+    }
+
     # A way through a script, with what its redeemer must supply, by name:
     # `own` is the position of the state's input, `side` of the one that ends beside it, `next` of the
     # output that continues the state, `sign:k` of an approval, `pay:k` of a payment's output, counted from
@@ -22,7 +31,7 @@ Lower :: [].{
     # unique, `new` of its output.
     # Names that start with `arg:` are parts of typed parameters. A state that ends beside its whole
     # finds it at `whole`, and its redeemer at `turn`.
-    Case : { rule : Rule.Rule, hints : List(Str) }
+    Case : { origin : Lower.Origin, hints : List(Str) }
 
     ## Whether the payments of a rule are counted from the output that continues the state. A state that it
     ## creates has the same tag and could look just like that one.
@@ -31,14 +40,6 @@ Lower :: [].{
         Stays | Turns(_) => Bool.True
         _ => Bool.False
     }
-
-    ## The case of a state that ends beside its whole, and the one that mints seals.
-    ## Their spaces keep them apart from all actions.
-    guided : Str
-    guided = "beside its whole"
-
-    sealed : Str
-    sealed = "minting seals"
 
     Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case), well_formed : Try(List(U8), [CannotTell]) }
 
@@ -282,13 +283,15 @@ script = |checked, params, done, group| {
         },
         formula,
     ])
-    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(k, r), k, r), expand(params, done, group, k, r, Spent)), r))
+    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(k, r), k, r), expand(params, done, group, k, r, Spent)), Action(r)))
     (joint, single) = (rules.keep_if(|(_, r)| r.side.is_ok()), rules.drop_if(|(_, r)| r.side.is_ok()))
     # What ends beside its whole only checks that the script of the whole looks after it.
-    guided = if joint.is_empty() { [] } else { [part(following(single.len()), guided_rule(whole.name))] }
+    guided = if joint.is_empty() { [] } else { [part(following(single.len()), Guided)] }
     spend_parts = lowered(single).concat(guided).concat(lowered(joint))
-    creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(params, done, group, whole, r, New)), r))
-    mint_parts = creating_parts.concat(if whole.seal.is_ok() and !mints.is_empty() { [part(Expr.map(sealing(whole), expand(params, done, group, whole, sealing_rule(whole.name), New)), sealing_rule(whole.name))] } else { [] })
+    creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(params, done, group, whole, r, New)), Action(r)))
+    mint_parts = if whole.seal.is_ok() and !mints.is_empty() {
+        creating_parts.append(part(sealing(whole, params), Seals))
+    } else { creating_parts }
     spend = choose(spend_parts, Expr.Item(Expr.fields(Expr.Context), 1))
     formula = Expr.settled(if whole.claim.is_ok() {
         # A purpose is numbered 0 for minting and 1 for spending.
@@ -296,7 +299,6 @@ script = |checked, params, done, group| {
     } else {
         spend
     })
-    cases = |parts| parts.map(|p| { rule: p.rule, hints: p.hints })
     checks = group.join_map(|kind| well_formed(checked.protocol, params, kind).map_ok(|f| [{ kind: kind.name, formula: f }]) ?? [])
     formulas = [formula].concat(checks.map(|w| w.formula))
     Ok(Compile(formulas, |codes| {
@@ -309,8 +311,8 @@ script = |checked, params, done, group| {
             kind,
             code,
             hash: Uplc.script_hash(code),
-            spends: cases(spend_parts),
-            mints: if kind.name == whole.name { cases(mint_parts) } else { [] },
+            spends: spend_parts.map(|p| p.case),
+            mints: if kind.name == whole.name { mint_parts.map(|p| p.case) } else { [] },
             well_formed: programs.find_first(|(name, _)| name == kind.name).map_ok(|(_, c)| c).map_err(|_| CannotTell),
         }))
     }))
@@ -341,12 +343,6 @@ well_formed = |protocol, params, kind| match Tighten.well_formed(protocol, kind)
         Ok(Expr.settled(Expr.map(formula, expand(params, [], [kind], kind, rule, Alone))))
     }
 }
-
-guided_rule : Str -> Rule.Rule
-guided_rule = |whole| { ..bare_rule(whole), name: Lower.guided }
-
-sealing_rule : Str -> Rule.Rule
-sealing_rule = |whole| { ..bare_rule(whole), name: Lower.sealed }
 
 bare_rule : Str -> Rule.Rule
 bare_rule = |kind| { name: "", kind, actions: [], hints: [], facts: [], changes: [], payments: [], side: Err(NoSide), next: Ends(Err(Anywhere)), reads: [] }
@@ -521,10 +517,10 @@ slot_exprs = |c, q| c.slots.map(|s| match s {
     Computed(_, p) => Expr.from_int(Lower.arrange(p, q.read))
 })
 
-Part : { rule : Rule.Rule, hints : List(Str), formula : Expr.Formula }
+Part : { case : Lower.Case, formula : Expr.Formula }
 
-part : Expr.Formula, Rule.Rule -> Part
-part = |formula, rule| {
+part : Expr.Formula, Lower.Origin -> Part
+part = |formula, origin| {
     found = Expr.exprs(formula).join_map(Expr.free).keep_if(|n| n.starts_with("hint:")).map(|n| n.drop_prefix("hint:"))
     unique = Unique.of(found)
     # The own position comes first in every case, so that all cases read it the same way.
@@ -533,14 +529,14 @@ part = |formula, rule| {
     hints = leading.concat(unique.drop_if(|n| leading.contains(n)))
     # An input proves to be the state being spent by its reference.
     itself = if !unique.contains("own") { [] } else { [Expr.same_data(Expr.field(Expr.at(inputs, hint("own")), 0), own_ref)] }
-    { rule, hints, formula: Expr.Formula.All(itself.append(formula)) }
+    { case: { origin, hints }, formula: Expr.Formula.All(itself.append(formula)) }
 }
 
 # Picks a case from a redeemer built by `Lower.redeemer`.
 choose : List(Part), Expr -> Expr.Formula
 choose = |parts, redeemer| {
     from = |list| |p| Expr.map(p.formula, |e| Expr.fill(e, |name| {
-        match p.hints.find_first_index(|h| name == "hint:${h}") {
+        match p.case.hints.find_first_index(|h| name == "hint:${h}") {
             Ok(i) => {
                 value = match list {
                     Whole => redeemer
@@ -553,7 +549,7 @@ choose = |parts, redeemer| {
     }))
     match parts {
         [] => Expr.Formula.Reject
-        [p] if p.hints.len() == 1 => from(Whole)(p)
+        [p] if p.case.hints.len() == 1 => from(Whole)(p)
         [p] => from(List(Expr.as_list(redeemer)))(p)
         _ => Expr.Formula.Switch(Expr.tag(redeemer), parts.map(from(List(Expr.fields(redeemer)))))
     }
@@ -929,11 +925,14 @@ creating = |kind, rule| {
 
 # Seals are minted with claims, whose own check finds all of them in the new state. The names of
 # seals start with a zero, so a token whose name is empty can't vouch for itself, nor for others.
-sealing : Model.Kind -> Expr.Formula
-sealing = |kind| {
+sealing : Model.Kind, List(Data) -> Expr.Formula
+sealing = |kind, params| {
     name = Expr.as_bytes(Expr.Fst(Expr.Free("item")))
     (id, named) = match kind.seed {
-        Ok(_) => (kind.id, Expr.same_bytes(name, Expr.Call(Prim.cons_bytes, [Expr.int(0), kind.id])))
+        Ok(_) => {
+            fixed = Expr.fill(kind.id, |n| Expr.data(parameter(params, n)))
+            (fixed, Expr.same_bytes(name, Expr.call(Prim.cons_bytes, [Expr.int(0), fixed])))
+        }
         Err(_) => (Expr.Call(Prim.slice_bytes, [Expr.int(1), Expr.int(28), name]), Expr.same_int(Expr.Call(Prim.index_bytes, [name, Expr.int(0)]), Expr.int(0)))
     }
     claims = Expr.Call(Prim.lookup_coin, [Expr.as_bytes(Expr.field(script_info, 0)), id, Expr.as_value(tx(4))])

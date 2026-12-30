@@ -19,7 +19,14 @@ Blueprint :: [].{
     validators : Syntax.Protocol, Tighten.Checked, List(Lower.Script) -> List(Blueprint.Validator)
     validators = |syntax, { protocol, .. }, scripts| {
         validator = |s, purpose, redeemer, use| { name: "${Model.variable(syntax.name)}.${Model.variable(s.kind.name)}.${purpose}", hash: s.hash, code: s.code, redeemer, use }
-        spend = |s| validator(s, "spend", redeemer_of(syntax, protocol, s.spends, |r| if r.name == Lower.guided { s.kind.of.is_ok() } else { r.kind == s.kind.name }), Spend({ datum: datum_of(syntax, protocol, s.kind), well_formed: s.well_formed }))
+        spend = |s| {
+            wanted = |origin| match origin {
+                Action(r) => r.kind == s.kind.name
+                Guided => s.kind.of.is_ok()
+                Seals => Bool.False
+            }
+            validator(s, "spend", redeemer_of(syntax, protocol, s.spends, wanted), Spend({ datum: datum_of(syntax, protocol, s.kind), well_formed: s.well_formed }))
+        }
         mint = |s| {
             plan = { ..redeemer_of(syntax, protocol, s.mints, |_| Bool.True), title: "${Model.variable(s.kind.name)}/Create" }
             about = "the position of this policy in what is minted, then for each of its tokens, in order, `${plan.title}`, or anything if it is burned"
@@ -195,9 +202,11 @@ staking = |source, kind| match source.states.find_first(|s| s.name == kind.name)
 
 # ---- redeemers ----
 
-redeemer_of : Syntax.Protocol, Model.Protocol, List(Lower.Case), (Rule.Rule -> Bool) -> Field
+redeemer_of : Syntax.Protocol, Model.Protocol, List(Lower.Case), (Lower.Origin -> Bool) -> Field
 redeemer_of = |source, protocol, cases, wanted| {
-    ways = cases.map_with_index(|c, index| (c.rule, { name: c.rule.name, index, fields: c.hints.map(|h| hint(source, protocol, c.rule, h)) })).keep_if(|(r, _)| wanted(r)).map(|(_, way)| way)
+    ways = cases.map_with_index(|{ origin, hints }, index| if wanted(origin) {
+        [{ name: Lower.label(origin), index, fields: hints.map(|h| hint(source, protocol, origin, h)) }]
+    } else { [] }).join()
     match ways {
         [] => { title: "", about: "nothing can spend it", schema: Refers("Data") }
         [{ name, fields: [only], .. }] if cases.len() == 1 => { ..only, title: name }
@@ -207,25 +216,25 @@ redeemer_of = |source, protocol, cases, wanted| {
 }
 
 # What to write in a redeemer for a hint of `Lower.Case`.
-hint : Syntax.Protocol, Model.Protocol, Rule.Rule, Str -> Field
-hint = |source, protocol, rule, name| {
+hint : Syntax.Protocol, Model.Protocol, Lower.Origin, Str -> Field
+hint = |source, protocol, origin, name| {
     int = |title, about| { ..field(title, "Int"), about }
-    match name.split_on(":") {
-        ["own"] => int("input", "position of the input of the state")
-        ["next"] => int("output", "position of the output that continues the state")
-        ["side"] => int("side_input", "position of the input of the other state that ends")
-        ["whole"] => int("whole_input", "position of the input of the state it belongs to")
-        ["turn"] => int("whole_redeemer", "position of the redeemer of the state it belongs to")
-        ["seed"] => int("seed_input", "position of the input that makes the new state unique")
-        ["new"] => int("new_output", "position of the output of the new state")
-        ["sign", i, "who", k] => int("member_${i}_${k}", "position of the member in the group")
-        ["sign", i, "challenge"] => int("challenge_${i}", "challenge of the proof, a hash of the points, the nonce and the signer")
-        ["sign", i, "answer"] => int("answer_${i}", "answer of the proof: the nonce minus the challenge times the secret")
-        ["sign", .. as i] => int("approval_${i->Str.join_with("_")}", "position of the signer, or of the withdrawal if a script approves")
-        ["pay", k] => int("payment_${k}", payment(rule, U64.from_str(k) ?? 0))
-        ["paid", i] => int("someone_${i}", "position of any output for someone that a new state names")
-        ["ref", fact] => int(fact, "position of the reference input that states `${fact}`")
-        ["arg", input, k] => {
+    match (origin, name.split_on(":")) {
+        (_, ["own"]) => int("input", "position of the input of the state")
+        (_, ["next"]) => int("output", "position of the output that continues the state")
+        (_, ["side"]) => int("side_input", "position of the input of the other state that ends")
+        (_, ["whole"]) => int("whole_input", "position of the input of the state it belongs to")
+        (_, ["turn"]) => int("whole_redeemer", "position of the redeemer of the state it belongs to")
+        (_, ["seed"]) => int("seed_input", "position of the input that makes the new state unique")
+        (_, ["new"]) => int("new_output", "position of the output of the new state")
+        (_, ["sign", i, "who", k]) => int("member_${i}_${k}", "position of the member in the group")
+        (_, ["sign", i, "challenge"]) => int("challenge_${i}", "challenge of the proof, a hash of the points, the nonce and the signer")
+        (_, ["sign", i, "answer"]) => int("answer_${i}", "answer of the proof: the nonce minus the challenge times the secret")
+        (_, ["sign", .. as i]) => int("approval_${i->Str.join_with("_")}", "position of the signer, or of the withdrawal if a script approves")
+        (Action(rule), ["pay", k]) => int("payment_${k}", payment(rule, U64.from_str(k) ?? 0))
+        (_, ["paid", i]) => int("someone_${i}", "position of any output for someone that a new state names")
+        (_, ["ref", fact]) => int(fact, "position of the reference input that states `${fact}`")
+        (Action(rule), ["arg", input, k]) => {
             parts = protocol.deals.keep_if(|d| rule.actions.contains(d.action)).join_map(|d| d.inputs).keep_if(|i| i.name == input).join_map(|i| slots(source, i.type, input))
             parts.get(U64.from_str(k) ?? 0) ?? field(input, "Data")
         }
