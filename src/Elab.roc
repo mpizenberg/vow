@@ -505,11 +505,14 @@ units = |path, values| values.join_map(|(field, v)| {
 data_in : Str, List((Str, Model.Val)) -> List(Model.Read)
 data_in = |prefix, values| values.join_map(|(field, v)| {
     path = "${prefix}${field}"
+    named = |expr| { name: path, expr }
     match v {
-        # Its credential is what approves.
-        Party(e) => [{ name: path, expr: e }, { name: path, expr: Expr.field(e, 0) }]
-        Owner(e) => [{ name: path, expr: e }, { name: "${path}.hash", expr: Expr.field(e, 0) }]
-        Key(e) | Raw(e) | Items(e, _) => [{ name: path, expr: e }]
+        # The same value may appear in a datum, an address or an approval.
+        Party(e) => [named(e), named(Expr.field(e, 0))]
+        Owner(e) => [named(e), named(Model.staked_by(e)), { name: "${path}.hash", expr: Expr.field(e, 0) }]
+        Key(e) => [named(e), named(Expr.constr(0, [e]))]
+        Items(e, _) => [named(e), named(Expr.Call(Prim.list_data, [e]))]
+        Raw(e) => [named(e)]
         Stealth(g, u) => [{ name: "${path}.g", expr: g }, { name: "${path}.u", expr: u }]
         AssetOf(a) | Money(a, _) | Price(a, _) => [{ name: "${a.key}.policy", expr: Expr.from_bytes(a.policy) }, { name: "${a.key}.name", expr: Expr.from_bytes(a.name) }]
         Group(fields) => data_in("${path}.", fields)
@@ -935,7 +938,7 @@ deal = |base, kinds, a| {
     chosen = a.choices.map_try(|c| match eval(informed, c.from)? {
         Items(list, type) => {
             d = element(base.source, type, Expr.at(list, Expr.Free("hint:${c.name}")), c.name, a.at)?
-            Ok({ name: c.name, val: d.val, reads: d.reads, facts: d.facts })
+            Ok({ name: c.name, list, val: d.val, reads: d.reads, facts: d.facts })
         }
         _ => error(a.at, "`${Syntax.Exp.show(c.from)}` is not a list.")
     })?
@@ -955,7 +958,7 @@ deal = |base, kinds, a| {
         state,
         inputs: a.params,
         params: amounts.map(|p| param_name(p.name)),
-        choices: a.choices.map(|c| c.name),
+        choices: chosen.map(|c| { name: c.name, from: c.list }),
         given: facts.map(|f| { name: f.name, type: f.type, holder: f.holder }),
         facts: genuine(own).concat(genuine(beside)).concat(approvals.map(|p| Model.Fact.Approved(p))).concat(before).concat(after).concat(given.join_map(|g| g.facts)).concat(facts.join_map(|f| f.facts)),
         window: before.concat(after),
@@ -966,7 +969,7 @@ deal = |base, kinds, a| {
         next: Stay,
         creates: [],
         side: beside.map_ok(|k| k.name).map_err(|_| NoSide),
-        reads: base_reads(own).concat(beside_reads).concat(chosen.concat(given).join_map(|c| c.reads)).concat(facts.join_map(|f| f.reads)),
+        reads: base_reads(own).concat(beside_reads).concat(chosen.join_map(|c| c.reads)).concat(given.join_map(|g| g.reads)).concat(facts.join_map(|f| f.reads)),
     }
     (told, _) = a.body.fold_try((start, scope), |(d, s), step| statement(s, kinds, d, step))?
     acted = match told.next {

@@ -2,6 +2,7 @@
 # transactions. The types here are the format: its JSON has the same names.
 
 import Data
+import Expr
 import Hex
 import Lower
 import Model
@@ -19,13 +20,16 @@ Interface :: [].{
         parameters : List(Interface.Field),
         # The slots of all parameters in CBOR, then the references that states can require to be spent `once`.
         given : List(Str),
-        types : List({ name : Str, fields : List(Interface.Field) }),
+        types : Interface.Types,
         scripts : List(Interface.Script),
         states : List(Interface.State),
         actions : List(Interface.Action),
     }
 
+    Types : List({ name : Str, fields : List(Interface.Field) })
     Field : { name : Str, type : Str }
+    Value : [Ref(Str), Bytes(Str)]
+    Output : [Next, Payment(U64)]
 
     Script : { name : Str, hash : Str, code : Str, spend : List(Interface.Case), mint : List(Interface.Case) }
 
@@ -41,8 +45,8 @@ Interface :: [].{
         WholeInput,
         WholeRedeemer,
         SeedInput,
-        Output(Str),
-        After(Str, Str),
+        Output(Interface.Output),
+        After(Interface.Output, Interface.Output),
         Someone(Str),
         Signer(Interface.Approver, U64),
         Member(Interface.Approver, U64),
@@ -75,24 +79,30 @@ Interface :: [].{
         always : List(Interface.Condition),
         well_formed : Try(Str, [Missing]),
         claim : Try(Str, [Missing]),
-        # The parameter that names its tokens, instead of a hash.
-        called : Try(Str, [Missing]),
+        # The value that names its tokens, instead of a hash.
+        called : Try(Interface.Value, [Missing]),
         once : Try(U64, [Missing]),
         of : Try(Str, [Missing]),
         sealed : Bool,
     }
 
-    # A sum of products, whose factors are numbers and names.
-    Sum : List(List(Str))
+    # Coefficients are signed decimal integers of arbitrary size.
+    Sum : List({ coefficient : Str, factors : List(Interface.Factor) })
+    Factor : [Ref(Str), Final(Str), Total(Str), Now]
 
     Amount : { num : Interface.Sum, den : Interface.Sum, round : Model.Rounding }
 
     Move : { asset : Str, into : Bool, amount : Interface.Amount }
 
-    # `owner` is for a state whose datum leaves it out.
-    Created : { state : Str, slots : List([Value(Str), Sum(Interface.Sum)]), holds : List(Interface.Move), assets : List(Str), owner : Try(Str, [Missing]) }
+    Created : {
+        state : Str,
+        slots : List([Value(Interface.Value), Sum(Interface.Sum)]),
+        holds : List(Interface.Move),
+        assets : List(Str),
+        stake : [Default, Credential(Str), Inherit, Pick],
+    }
 
-    Condition : [AtLeastZero(Interface.Sum), Zero(Interface.Sum), Same(Str, Str), Before(Str, Str), Different(Str, Str), Counts(U64, Str)]
+    Condition : [AtLeastZero(Interface.Sum), Zero(Interface.Sum), Same(Interface.Value, Interface.Value), Before(Interface.Value, Interface.Value), Different(Str, Str), Counts(U64, Str)]
 
     Action : {
         name : Str,
@@ -111,55 +121,102 @@ Interface :: [].{
         then : [Stays, Becomes(Interface.Created), Ends(Str), EndsAnywhere],
     }
 
-    ## Read back from its text, so that nobody uses more than what it says.
-    of : Syntax.Protocol, Model.Protocol, List(Data), List(Lower.Script) -> Try(Interface.File, Syntax.Error)
+    types : Syntax.Protocol -> Interface.Types
+    types = |syntax| syntax.types.map(|t| { name: t.name, fields: t.fields.map(field) })
+
+    format : Str
+    format = "vow/1"
+
+    of : Syntax.Protocol, Model.Protocol, List(Data), List(Lower.Script) -> Try(Str, Syntax.Error)
     of = |syntax, protocol, given, scripts| {
+        file : Interface.File
         file = {
-            format: "vow/1",
+            format: Interface.format,
             protocol: syntax.name,
             parameters: syntax.params.map(field),
             given: given.map(|d| Hex.encode(d.to_cbor())),
-            types: syntax.types.map(|t| { name: t.name, fields: t.fields.map(field) }),
-            scripts: scripts.keep_if(|s| s.kind.script == s.kind.name).map(|s| {
+            types: Interface.types(syntax),
+            scripts: scripts.keep_if(|s| s.kind.script == s.kind.name).map_try(|s| Ok({
                 name: s.kind.name,
                 hash: Hex.encode(s.hash),
                 code: Hex.encode(s.code),
-                spend: s.spends.map(|c| case(protocol, c)),
-                mint: s.mints.map(|c| case(protocol, c)),
-            }),
-            states: scripts.map(|s| state(syntax, protocol, s)),
-            actions: protocol.deals.map(|d| action(syntax, protocol, d)),
+                spend: s.spends.map_try(|c| case(protocol, c))?,
+                mint: s.mints.map_try(|c| case(protocol, c))?,
+            }))?,
+            states: scripts.map_try(|s| state(syntax, protocol, s))?,
+            actions: protocol.deals.map_try(|d| action(protocol, d))?,
         }
-        text = Json.to_str(file)
-        unclear = { at: { line: 1, col: 1 }, message: "I can't describe how to use this protocol." }
-        if text.contains("a computed value") { Err(unclear) } else { Json.parse(text).map_err(|_| unclear) }
+        Ok(Json.to_str(file))
     }
 
-    created : Model.Protocol, List(Model.Read), Model.Creation -> Interface.Created
-    created = |protocol, names, c| {
-        state: c.kind,
-        slots: c.slots.map(|s| match s {
-            Stored(e) => Value(Model.called(names, e))
-            Computed(_, p) => Sum(sum(p))
-        }),
-        holds: c.holds.map(move),
-        assets: c.assets.map(|a| a.asset.key),
-        owner: match protocol.kinds.find_first(|k| k.name == c.kind).map_ok(|k| k.owner.is_ok()) {
-            Ok(Bool.True) => Ok(Model.called(names, c.stake))
-            _ => Err(Missing)
-        },
+    read : Str -> Try(Interface.File, Syntax.Error)
+    read = |text| {
+        at = { line: 1, col: 1 }
+        file : Interface.File
+        file = Json.parse(text) ? |_| { at, message: "I can't read the transaction interface." }
+        if file.format == Interface.format { Ok(file) } else { Err({ at, message: "Expected `${Interface.format}`, got `${file.format}`." }) }
     }
 
-    ## The data that some actions can name.
-    names_for : Model.Protocol, List(Str) -> List(Model.Read)
-    names_for = |protocol, actions| protocol.names.concat(protocol.deals.keep_if(|d| actions.contains(d.action)).join_map(|d| d.names))
+    created : Model.Protocol, Scope, Model.Creation -> Try(Interface.Created, Syntax.Error)
+    created = |protocol, scope, c| {
+        kind = protocol.kinds.find_first(|k| k.name == c.kind) ? |_| failure(scope, "state `${c.kind}`")
+        stake = if kind.owner.is_ok() {
+            Credential(Interface.reference(scope, c.stake)?)
+        } else if c.stake == Model.picked_for(c.kind) {
+            Pick
+        } else if protocol.kinds.any(|k| c.stake == Model.staking_of(Model.variable(k.name))) {
+            Inherit
+        } else {
+            Default
+        }
+        Ok({
+            state: c.kind,
+            slots: c.slots.map_try(|s| match s {
+                Stored(e) => Ok(Value(value(scope, e)?))
+                Computed(_, p) => Ok(Sum(sum(p)))
+            })?,
+            holds: c.holds.map(move),
+            assets: c.assets.map(|a| a.asset.key),
+            stake,
+        })
+    }
+
+    scope_for : Model.Protocol, List(Str) -> Scope
+    scope_for = |protocol, actions| {
+        deals = protocol.deals.keep_if(|d| actions.contains(d.action))
+        { names: protocol.names.concat(deals.join_map(|d| d.names)), subject: actions->Str.join_with(" + "), at: deals.first().map_ok(|d| d.at) ?? { line: 1, col: 1 } }
+    }
+
+    reference : Scope, Expr -> Try(Str, Syntax.Error)
+    reference = |scope, e| scope.names.find_first(|n| n.expr == e).map_ok(|n| n.name).map_err(|_| failure(scope, "a reference to data"))
+}
+
+Scope : { names : List(Model.Read), subject : Str, at : Syntax.Pos }
+
+failure : Scope, Str -> Syntax.Error
+failure = |scope, what| { at: scope.at, message: "I can't describe ${what} in the interface for `${scope.subject}`." }
+
+value : Scope, Expr -> Try(Interface.Value, Syntax.Error)
+value = |scope, e| match e {
+    Lit(CBytes(b)) | Lit(CData(B(b))) => Ok(Bytes(Hex.encode(b)))
+    _ => Ok(Ref(Interface.reference(scope, e)?))
 }
 
 field : Syntax.Param -> Interface.Field
 field = |p| { name: p.name, type: Syntax.Type.to_str(p.type) }
 
 sum : Poly -> Interface.Sum
-sum = |p| p.terms.map(|t| [t.factor.to_str()].concat(t.vars))
+sum = |p| p.terms.map(|t| {
+    coefficient: t.factor.to_str(),
+    factors: t.vars.map(|v| {
+        match v.split_first(" ") {
+            Ok({ before: "total", after }) => Total(after)
+            Ok({ before: "final", after }) => Final(after)
+            _ if v == "now" => Now
+            _ => Ref(v)
+        }
+    }),
+})
 
 amount : Ratio, Model.Rounding -> Interface.Amount
 amount = |r, round| { num: sum(r.num), den: sum(r.den), round }
@@ -167,95 +224,103 @@ amount = |r, round| { num: sum(r.num), den: sum(r.den), round }
 move : Model.Move -> Interface.Move
 move = |m| { asset: m.asset.key, into: m.into, amount: amount(m.amount, m.round) }
 
-approver : List(Model.Read), Model.Approval -> Interface.Approver
-approver = |names, a| match a {
-    Signature(e) | Credential(e) => One(Model.called(names, e))
-    Secret(_, u) => Secret(Model.called(names, u).drop_suffix(".u"))
-    OutOf(n, list, _) => match Model.elements(list) {
-        [] => Among(n, Model.called(names, list))
-        people => Of(n, people.map(|e| Model.called(names, e)))
+approver : Scope, Model.Approval -> Try(Interface.Approver, Syntax.Error)
+approver = |scope, a| {
+    ref = |e| Interface.reference(scope, e)
+    match a {
+        Signature(e) | Credential(e) => Ok(One(ref(e)?))
+        Secret(_, u) => Ok(Secret(ref(u)?.drop_suffix(".u")))
+        OutOf(n, list, _) => match Model.elements(list) {
+            [] => Ok(Among(n, ref(list)?))
+            people => Ok(Of(n, people.map_try(ref)?))
+        }
     }
 }
 
-case : Model.Protocol, Lower.Case -> Interface.Case
+case : Model.Protocol, Lower.Case -> Try(Interface.Case, Syntax.Error)
 case = |protocol, { rule, hints }| {
     mentions = |name| rule.facts.any(|f| Model.Fact.bounds(f).any(|p| Poly.mentions(p, name)))
-    {
+    scope = Interface.scope_for(protocol, rule.actions)
+    choices = protocol.deals.keep_if(|d| rule.actions.contains(d.action)).join_map(|d| d.choices.map(|c| c.name))
+    Ok({
         actions: rule.actions,
         way: if Rule.is_closing(rule) { Closes } else if rule.name == Lower.guided { Guided } else if rule.name == Lower.sealed { Seals } else { Acts },
         reads: { from: mentions("now.from"), until: mentions("now.until") },
-        redeemer: hints.map(|h| part(protocol, rule, h)),
-    }
+        redeemer: hints.map_try(|h| part(scope, choices, rule, h))?,
+    })
 }
 
 # What a hint of `Lower.Case` stands for.
-part : Model.Protocol, Rule.Rule, Str -> Interface.Part
-part = |protocol, rule, hint| {
-    names = Interface.names_for(protocol, rule.actions)
-    index = |k| U64.from_str(k) ?? 0
-    fact = |i| rule.facts.get(index(i)) ?? Model.Fact.IsZero(Poly.zero)
-    approved = |i| match fact(i) {
-        Approved(a) => approver(names, a)
-        _ => One("a computed value")
+part : Scope, List(Str), Rule.Rule, Str -> Try(Interface.Part, Syntax.Error)
+part = |scope, choices, rule, hint| {
+    problem = failure(scope, "redeemer part `${hint}`")
+    index = |k| U64.from_str(k).map_err(|_| problem)
+    fact = |i| rule.facts.get(index(i)?).map_err(|_| problem)
+    approved = |i| match fact(i)? {
+        Approved(a) => approver(scope, a)
+        _ => Err(problem)
     }
-    secret = |i| match approved(i) {
-        Secret(name) => name
-        _ => "a computed value"
+    secret = |i| match approved(i)? {
+        Secret(name) => Ok(name)
+        _ => Err(problem)
     }
-    match hint.split_on(":") {
+    Ok(match hint.split_on(":") {
         ["own"] => OwnInput
         ["side"] => OtherInput
         ["whole"] => WholeInput
         ["turn"] => WholeRedeemer
         ["seed"] => SeedInput
-        ["next"] | ["new"] => Output("next")
-        ["pay", "0"] => if Lower.is_after_next(rule) { After("payment 0", "next") } else { Output("payment 0") }
-        ["pay", k] => After("payment ${k}", "payment ${(index(k) - 1).to_str()}")
-        ["sign", i] => Signer(approved(i), 0)
-        ["sign", i, "who", k] => Member(approved(i), index(k))
-        ["sign", i, "challenge"] => Challenge(secret(i))
-        ["sign", i, "answer"] => Answer(secret(i))
-        ["sign", i, k] => Signer(approved(i), index(k))
-        ["paid", i] => Someone(match fact(i) {
-            Real(e, _) => Model.called(names, e)
-            _ => "a computed value"
+        ["next"] | ["new"] => Output(Next)
+        ["pay", k] => match index(k)? {
+            0 if Lower.is_after_next(rule) => After(Payment(0), Next)
+            0 => Output(Payment(0))
+            i => After(Payment(i), Payment(i - 1))
+        }
+        ["sign", i] => Signer(approved(i)?, 0)
+        ["sign", i, "who", k] => Member(approved(i)?, index(k)?)
+        ["sign", i, "challenge"] => Challenge(secret(i)?)
+        ["sign", i, "answer"] => Answer(secret(i)?)
+        ["sign", i, k] => Signer(approved(i)?, index(k)?)
+        ["paid", i] => Someone(match fact(i)? {
+            Real(e, _) => Interface.reference(scope, e)?
+            _ => return Err(problem)
         })
         ["ref", name] => Reference(name)
-        ["arg", name, k] => Argument(name, index(k))
-        ["arg", name] => Staking(name.drop_prefix("staking of "))
-        _ => match hint.split_on("#") {
-            ["pay", k] => Paid(index(k))
-            [name, k] => Moved(name, index(k))
-            _ => if protocol.deals.any(|d| d.choices.contains(hint)) { Choice(hint) } else { Number(hint) }
+        ["arg", name, k] => Argument(name, index(k)?)
+        ["arg", name] if name.starts_with("staking of ") => Staking(name.drop_prefix("staking of "))
+        [name] => match name.split_on("#") {
+            ["pay", k] => Paid(index(k)?)
+            [action_name, k] => Moved(action_name, index(k)?)
+            [_] => if choices.contains(name) { Choice(name) } else { Number(name) }
+            _ => return Err(problem)
         }
-    }
+        _ => return Err(problem)
+    })
 }
 
-condition : List(Model.Read), Model.Fact -> List(Interface.Condition)
-condition = |names, f| {
-    called = |e| Model.called(names, e)
-    match f {
-        AtLeastZero(p) => [AtLeastZero(sum(p))]
-        IsZero(p) => [Zero(sum(p))]
-        SameData(a, b) => [Same(called(a), called(b))]
-        Before(a, b) => [Before(called(a), called(b))]
-        Different(a, b) => [Different(a.key, b.key)]
-        Real(e, AtLeast(n)) => [Counts(n, called(e))]
-        # The type of a value says what is real, and other parts of an action who approves or is paid.
-        Real(_, _) | Approved(_) | Every(_) => []
-    }
-}
+conditions : Scope, List(Model.Fact) -> Try(List(Interface.Condition), Syntax.Error)
+conditions = |scope, facts| facts.map_try(|f| Ok(match f {
+    AtLeastZero(p) => [AtLeastZero(sum(p))]
+    IsZero(p) => [Zero(sum(p))]
+    SameData(a, b) => [Same(value(scope, a)?, value(scope, b)?)]
+    Before(a, b) => [Before(value(scope, a)?, value(scope, b)?)]
+    Different(a, b) => [Different(a.key, b.key)]
+    Real(e, AtLeast(n)) => [Counts(n, Interface.reference(scope, e)?)]
+    Real(_, _) | Approved(_) | Every(_) => []
+})).map_ok(List.join)
 
-state : Syntax.Protocol, Model.Protocol, Lower.Script -> Interface.State
+state : Syntax.Protocol, Model.Protocol, Lower.Script -> Try(Interface.State, Syntax.Error)
 state = |syntax, protocol, { kind, well_formed, .. }| {
     seals = protocol.kinds.keep_if(|k| k.name == kind.of ?? kind.name).join_map(|k| k.seal.map_ok(|a| [a]) ?? [])
-    {
+    declaration = syntax.states.find_first(|s| s.name == kind.name) ? |_| { at: { line: 1, col: 1 }, message: "Missing state `${kind.name}`." }
+    scope = { names: protocol.names, subject: kind.name, at: declaration.at }
+    Ok({
         name: kind.name,
         script: kind.script,
         fields: kind.fields.map(field),
-        staking: match syntax.states.find_first(|s| s.name == kind.name).map_ok(|s| s.staked) {
-            Ok(Anyone) => Anyone
-            Ok(By(f)) => if Ok(f) == kind.owner { Owner(f) } else if kind.fields.any(|x| x.name == f and x.type == Named("Key")) { Key(f) } else { Like(f) }
+        staking: match declaration.staked {
+            Anyone => Anyone
+            By(f) => if Ok(f) == kind.owner { Owner(f) } else if kind.fields.any(|x| x.name == f and x.type == Named("Key")) { Key(f) } else { Like(f) }
             _ => Nobody
         },
         head: kind.head.map(|h| match h {
@@ -264,64 +329,62 @@ state = |syntax, protocol, { kind, well_formed, .. }| {
         }),
         constructor: kind.mark.map_err(|_| Missing),
         holds: kind.holds.map(|h| h.asset).concat(seals).map(|a| { name: Rule.quantity(kind, a), asset: a.key }),
-        always: kind.invariants.join_map(|f| condition(protocol.names, f)),
+        always: conditions(scope, kind.invariants)?,
         well_formed: well_formed.map_ok(Hex.encode).map_err(|_| Missing),
         claim: kind.claim.map_err(|_| Missing),
-        called: if (kind.claim.is_ok() or kind.of.is_ok()) and !kind.head.contains(Identity) { Ok(Model.called(protocol.names, kind.id)) } else { Err(Missing) },
+        called: if (kind.claim.is_ok() or kind.of.is_ok()) and !kind.head.contains(Identity) { Ok(value(scope, Expr.from_bytes(kind.id))?) } else { Err(Missing) },
         once: match kind.seed {
-            Ok(Free(name)) => U64.from_str(name.drop_prefix("param:")).map_err(|_| Missing)
-            _ => Err(Missing)
+            Err(Any) => Err(Missing)
+            Ok(Free(name)) if name.starts_with("param:") => Ok(U64.from_str(name.drop_prefix("param:")) ? |_| failure(scope, "the seed parameter"))
+            _ => return Err(failure(scope, "the seed parameter"))
         },
         of: kind.of.map_err(|_| Missing),
         sealed: kind.seal.is_ok(),
-    }
+    })
 }
 
-action : Syntax.Protocol, Model.Protocol, Model.Deal -> Interface.Action
-action = |syntax, protocol, d| {
-    names = Interface.names_for(protocol, [d.action])
-    called = |e| Model.called(names, e)
-    new = |c| Interface.created(protocol, names, c)
-    kind = protocol.kinds.find_first(|k| Ok(k.name) == d.state)
-    # A field of the state can go without the name of the state.
-    full = |name| if kind.map_ok(|k| k.fields.any(|f| f.name == name)) ?? Bool.False { "${Model.variable(d.state ?? "")}.${name}" } else { name }
+action : Model.Protocol, Model.Deal -> Try(Interface.Action, Syntax.Error)
+action = |protocol, d| {
+    scope = Interface.scope_for(protocol, [d.action])
+    ref = |e| Interface.reference(scope, e)
+    new = |c| Interface.created(protocol, scope, c)
     # Facts from outside are real because of who states them.
     stated = |f| Model.Fact.bounds(f).any(|p| Poly.vars(p).any(|v| v.starts_with("fact:")))
-    {
+    Ok({
         name: d.action,
         on: d.state.map_err(|_| Missing),
         beside: d.side.map_err(|_| Missing),
         asks: d.inputs.map(field),
         given: d.given.map(|g| { name: g.name, type: Syntax.Type.to_str(g.type), asset: g.holder.key }),
-        choose: syntax.actions.keep_if(|a| a.name == d.action).join_map(|a| a.choices).map(|p| { name: p.name, from: full(p.from.show()) }),
-        by: d.facts.join_map(|f| match f {
-            Approved(a) => [approver(names, a)]
-            _ => []
-        }),
-        needs: d.facts.drop_if(stated).join_map(|f| condition(names, f)),
+        choose: d.choices.map_try(|p| Ok({ name: p.name, from: ref(p.from)? }))?,
+        by: d.facts.map_try(|f| match f {
+            Approved(a) => Ok([approver(scope, a)?])
+            _ => Ok([])
+        })?.join(),
+        needs: conditions(scope, d.facts.drop_if(stated))?,
         moves: d.moves.map(move),
-        pays: d.payments.map(|p| {
+        pays: d.payments.map_try(|p| Ok({
             to: match p.made {
-                Ok(c) => New(new(c))
-                Err(_) => Someone(called(p.to))
+                Ok(c) => New(new(c)?)
+                Err(_) => Someone(ref(p.to)?)
             },
             asset: p.asset.key,
             amount: amount(p.amount, p.round),
-        }),
-        pays_each: d.facts.join_map(|f| match f {
+        }))?,
+        pays_each: d.facts.map_try(|f| Ok(match f {
             Every({ list, reads, facts: [AtLeastZero(enough)], paid: Ok({ to, asset }) }) => {
                 share = Poly.linear_in(enough, "each paid")
                 due = Ratio.over(Ratio.of(Poly.negate(share.rest)), Ratio.of(share.factor))
-                [{ each: called(list), to: Model.called(names.concat(reads), to), asset: asset.key, amount: amount(due, Up) }]
+                [{ each: ref(list)?, to: Interface.reference({ ..scope, names: scope.names.concat(reads) }, to)?, asset: asset.key, amount: amount(due, Up) }]
             }
             _ => []
-        }),
-        creates: d.creates.map(new),
+        }))?.join(),
+        creates: d.creates.map_try(new)?,
         then: match d.next {
             Stay => Stays
-            Become(c) => Becomes(new(c))
-            End(Ok(to)) => Ends(called(to))
+            Become(c) => Becomes(new(c)?)
+            End(Ok(to)) => Ends(ref(to)?)
             End(Err(_)) => EndsAnywhere
         },
-    }
+    })
 }

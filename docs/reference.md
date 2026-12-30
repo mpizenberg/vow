@@ -282,9 +282,25 @@ Three entries are not in the standard. `wellFormed` is a program to apply to an 
 using a state that no script made: it fails if the state isn't well-formed. `promises` and `assumptions` say what is
 known about the protocol.
 
-`vow interface` writes what a program needs to build transactions without the source, and the types in
-[`src/Interface.roc`](../src/Interface.roc) are its format. `vow play` builds from it and nothing else, and says so if it
-foresees another verdict than the scripts give.
+`vow interface` writes a JSON description of the protocol with the parameters supplied by the journey.
+The `given` lines alone suffice. It doesn't execute the transactions. `vow play` builds transactions from
+this JSON and the journey, and reports when its prediction differs from the scripts' verdict.
+
+The format is `vow/1`. [The types in Interface.roc](../src/Interface.roc) define the fields. Missing
+optional fields are omitted. Positions count from zero. Script bytes, hashes, byte literals and the CBOR
+of each parameter slot are hexadecimal.
+
+- A reference such as `{"Ref":"box.menu.prices"}` names a value by its full path. The path starts
+  with a parameter, state, action, fact, choice or `each`. A choice's `from` is always a path.
+  `{"Bytes":""}` is the empty byte string even if the protocol declares a parameter named `empty`.
+- A sum is a list of terms. Multiply each signed decimal `coefficient` by all its `factors`, then add
+  the results. An empty sum is zero. For example, `{"coefficient":"-2","factors":[{"Final":"pool.asset"}]}`
+  means minus twice the pool's closing balance. `Ref` reads the original value, `Total` sums uses of
+  an action or members of a state, and `"Now"` ranges over the validity interval.
+- A new output's `stake` says whether the state uses its declared staking rule (`Default`), a named
+  credential (`Credential`), the input's staking credential (`Inherit`), or the creator's choice (`Pick`).
+- In a redeemer, `{"Output":"Next"}` gives the successor's position.
+  `{"After":[{"Payment":1},{"Payment":0}]}` counts the outputs between the first two payments.
 
 The first time that a script is compiled, the compiler looks for the cheapest one, which can take 10 seconds. It
 keeps the result in `vow` in the cache folder of the system (`$XDG_CACHE_HOME`, `~/Library/Caches` on macOS, or

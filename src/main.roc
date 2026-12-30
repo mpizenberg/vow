@@ -11,6 +11,7 @@ import Cek
 import Const
 import Data
 import Elab
+import Gen
 import Hex
 import Int
 import Interface
@@ -50,13 +51,11 @@ main! = |args| {
             played!(file, story, [text], |ours, others| others.map(|theirs| "${attack(ours, stem(file), text)}\n${versus(costs(ours), costs(theirs))}")->Str.join_with("\n"))?
         }
         # The scripts, with the parameters that a journey gives.
-        ["build", file, story] => {
+        [command, file, story] if command == "build" or command == "interface" => {
             source = read!(file)?
             journey_text = read!(story)?
-            build!(source, journey_text).map_err(|e| (file.display(), e))
+            build!(source, journey_text, if command == "build" { Blueprint } else { Interface }).map_err(|e| (file.display(), e))
         }
-        # What people can do with the protocol, for programs that build transactions.
-        ["interface", file, story] => played!(file, story, [], |ours, _| Json.to_str(ours.iface))?
         # What the scripts let an attacker change, to be reviewed by a person.
         ["accepted", file, story] => played!(file, story, [], |ours, _| {
             ours.done.map(|p| {
@@ -105,7 +104,7 @@ blueprint! = |path, file| {
 }
 
 # A journey with some scripts.
-Version : { scripts : List(Lower.Script), iface : Interface.File, validators : List(Blueprint.Validator), done : List(Play.Played) }
+Version : { scripts : List(Lower.Script), validators : List(Blueprint.Validator), done : List(Play.Played) }
 
 # What to show of a journey with our scripts, and with those of each blueprint.
 played! : OsStr, OsStr, List(Str), (Version, List(Version) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
@@ -123,7 +122,7 @@ played! = |file, story, blueprints, show| {
         compiled = in_source(Cache.scripts!(checked, params))?
         version = |scripts| {
             iface = in_source(Interface.of(syntax, checked.protocol, params, scripts))?
-            Ok({ scripts, iface, validators: Blueprint.validators(syntax, checked, scripts), done: in_story(Play.play(syntax, iface, journey))? })
+            Ok({ scripts, validators: Blueprint.validators(syntax, checked, scripts), done: in_story(Play.play(iface, journey))? })
         }
         ours = version(compiled)?
         var $others = []
@@ -200,12 +199,16 @@ breaking = |syntax, checked, rule, numbers| match Play.example(syntax, checked, 
     _ => Err(NoExample)
 }
 
-build! : Str, Str => Try(Str, Syntax.Error)
-build! = |source, journey_text| {
+build! : Str, Str, [Blueprint, Interface] => Try(Str, Syntax.Error)
+build! = |source, journey_text, output| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
     params = Play.params(syntax, Parser.journey(journey_text)?)?
-    Blueprint.show(syntax, checked, Cache.scripts!(checked, params)?)
+    scripts = Cache.scripts!(checked, params)?
+    match output {
+        Blueprint => Blueprint.show(syntax, checked, scripts)
+        Interface => Interface.of(syntax, checked.protocol, params, scripts)
+    }
 }
 
 rules : Str -> Try(Str, Syntax.Error)
@@ -243,8 +246,48 @@ show_rule = |protocol, r| {
 # A person who must get the rest is part of what a script checks.
 expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")
 
+expect {
+    source =
+        \\protocol Shop(empty: Bytes)
+        \\
+        \\type Menu(prices: List<Money>)
+        \\
+        \\state Box(seller: Party, menu: Menu, label: Bytes, count: Int)
+        \\  holds ada, staked by anyone
+        \\
+        \\add(m) by anyone
+        \\  anywhere -> box : m ada
+        \\  box becomes box(label: "", count: count + m)
+        \\  require final box.ada <= 6000000
+        \\  require final count == count + m
+        \\
+        \\buy(options: List<Money>, p in menu.prices, q in options) by anyone
+        \\  require label == ""
+        \\  anywhere -> seller : p
+        \\  anywhere -> seller : q
+        \\  box -> anywhere : rest
+
+    events =
+        \\given empty = "x"
+        \\alice creates box(alice, Menu([5 Gold]), "start", 0) staked by bob holding 4000000 ada as b
+        \\rejected: alice add(2000001) on b
+        \\alice add(2000000) on b
+        \\bob buy([2 Silver, 3 Iron], 0, 1) on b
+
+    replay = || {
+        syntax = Parser.parse(source)?
+        checked = Tighten.checked(Elab.protocol(syntax)?)?
+        journey = Parser.journey(events)?
+        params = Play.params(syntax, journey)?
+        scripts = Lower.scripts(checked, params, Gen.draft)?
+        text = Interface.of(syntax, checked.protocol, params, scripts)?
+        Play.play(text, journey)
+    }
+    replay().map_ok(|done| done.len() == 4 and done.all(|p| Play.accepted(p) != p.rejected and p.objections.is_empty() != p.rejected)) == Ok(Bool.True)
+}
+
 report : Version -> Str
-report = |{ scripts, validators, done, .. }| {
+report = |{ scripts, validators, done }| {
     sizes = scripts.map(|s| "${s.kind.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)

@@ -190,7 +190,7 @@ Model :: [].{
         # Everything the source declares, and the names of the amounts among them.
         inputs : List(Syntax.Param),
         params : List(Str),
-        choices : List(Str),
+        choices : List({ name : Str, from : Expr }),
         # Statements from outside, published next to the asset `holder`.
         given : List({ name : Str, type : Syntax.Type, holder : Model.Asset }),
         facts : List(Model.Fact),

@@ -229,7 +229,7 @@ hint = |source, protocol, rule, name| {
             parts = protocol.deals.keep_if(|d| rule.actions.contains(d.action)).join_map(|d| d.inputs).keep_if(|i| i.name == input).join_map(|i| slots(source, i.type, input))
             parts.get(U64.from_str(k) ?? 0) ?? field(input, "Data")
         }
-        _ => int(name.replace_each(".", "_").replace_each("#", "_"), if protocol.deals.any(|d| d.choices.contains(name)) { "position of `${name}` in its list" } else { "value of `${name}`" })
+        _ => int(name.replace_each(".", "_").replace_each("#", "_"), if protocol.deals.any(|d| d.choices.any(|c| c.name == name)) { "position of `${name}` in its list" } else { "value of `${name}`" })
     }
 }
 

@@ -541,7 +541,7 @@ rule = |kind, all, deals| {
         name: deals.map(|d| d.action)->Str.join_with(" + "),
         kind: kind.name,
         actions: deals.map(|d| d.action),
-        hints: first.choices.concat(solved.unknown),
+        hints: first.choices.map(|c| c.name).concat(solved.unknown),
         facts: solved.facts,
         changes: solved.nets,
         payments: paid.map(|p| if p.made.map_ok(|c| !c.slots.is_empty()) == Ok(Bool.True) { { ..p, made: solved.beside } } else { p }),
