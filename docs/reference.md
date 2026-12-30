@@ -293,6 +293,11 @@ of each parameter slot are hexadecimal.
 - A reference such as `{"Ref":"box.menu.prices"}` names a value by its full path. The path starts
   with a parameter, state, action, fact, choice or `each`. A choice's `from` is always a path.
   `{"Bytes":""}` is the empty byte string even if the protocol declares a parameter named `empty`.
+- A value takes one slot or several, in this order, and a path can name each of them. An `Asset` has `.policy` and
+  `.name`, a `Money` has `.asset.policy`, `.asset.name` and `.amount`, and a `Price` has `.num` and `.den` in place of
+  `.amount`. A `Ratio` or a `Fraction` has `.num` and `.den`, a `Stealth` has `.g` and `.u`, and a type of the protocol
+  has the slots of its fields. Anything else is one slot, lists too: an element that takes several
+  slots is itself a list of them. `.hash` isn't a slot: it is the hash of the key or script in an `Owner`.
 - A sum is a list of terms. Multiply each signed decimal `coefficient` by all its `factors`, then add
   the results. An empty sum is zero. For example, `{"coefficient":"-2","factors":[{"Final":"pool.asset"}]}`
   means minus twice the pool's closing balance. `Ref` reads the original value, `Total` sums uses of
