@@ -151,10 +151,10 @@ thief : Ledger.Address
 thief = { pay: Ledger.Cred.Key(List.repeat(7, 28)), stake: Err(NoStake) }
 
 # All that tells a state that stays from a new one beside it is its tag. Anyone can prepare this by hand,
-# because no script runs when a state without claims is created.
+# because no script runs when a state without claims is created. A wallet's own money needs no such care.
 disguised : Ledger.Tx, U64 -> List(Ledger.Tx)
 disguised = |tx, p| tx.inputs.map_with_index(|input, i| tx.outputs.map_with_index(|next, q| match tx.outputs.get(p) {
-    Ok(new) if q != p and next.address == new.address and input.output.address == new.address => {
+    Ok({ address: { pay: Script(_), .. }, .. } as new) if q != p and next.address == new.address and input.output.address == new.address => {
         tag = Data.I(Int.of_u64(i))
         (new.datum.map_ok(|d| with_number(d, |_| [tag])) ?? []).map(|d| {
             ..tx,

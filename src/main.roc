@@ -289,7 +289,8 @@ expect {
     replayed(source, events).map_ok(|done| done.len() == 4 and done.all(|p| Play.accepted(p) != p.rejected and p.objections.is_empty() != p.rejected)) == Ok(Bool.True)
 }
 
-# Parts of a parameter are known.
+# Parts of a parameter are known. Those who pay themselves can't be robbed of their own change, even
+# where their wallet is the first input, as in the last transaction.
 expect {
     source =
         \\protocol Stamp(boss: Owner)
@@ -306,8 +307,9 @@ expect {
         \\zed creates box(zed, "") holding 4000000 ada as b
         \\rejected: alice approve() on b
         \\zed approve() on b
+        \\zed approve() on b
 
-    replayed(source, events).map_ok(|done| done.len() == 3 and done.all(|p| Play.accepted(p) != p.rejected)) == Ok(Bool.True)
+    replayed(source, events).map_ok(|done| done.len() == 4 and done.all(|p| Play.accepted(p) != p.rejected and (p.rejected or Attack.thefts(p).is_empty()))) == Ok(Bool.True)
 }
 
 report : Version -> Str
