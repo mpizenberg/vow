@@ -1,99 +1,103 @@
 # 14. Decisions to question
 
-You know the language now. This chapter goes through the choices that shape it the most, with what each one
-costs. Some follow from evidence. Others are a matter of taste, or of who you think will use Vow. The
-[decisions](../decisions.md) have the measurements.
+You know the language now. Would you put your own money in a contract written in it? And would you build your next
+protocol with it?
 
-## The foundations
+These are two different questions. For the first one, you need to know what could still go wrong. For the second
+one, you need to know what Vow can't do, and whether that matters to you. So this chapter goes through the choices
+that shape the language the most, and says what each of them costs. For some there is good evidence. Others are a
+matter of taste, and you may well decide differently. The [decisions](../decisions.md) have the measurements.
 
-**One moment.** Everything else rests on this: totals, netting, proofs for any number of people. Its cost is
-that some familiar designs have to be thought through again, as the price in chapter 6. The evidence is
-good: 25 protocols, and none needed steps. *What would change it:* a common protocol that can't be stated
-without an order.
+After that, there is a last contract for you to review.
 
-**No escape hatch.** You can't write a check that Vow has no words for. There is no inline UPLC, no builtin
-to call, no general recursion. This is what makes "proved" cover the whole contract. But a protocol that
-needs one unusual check can't use Vow at all. `Stealth` shows what happens then: the check had to become a
-part of the language. There is one side door: an `Owner` can be a script in another language, which approves
-by running (chapter 10). *Ask yourself* who decides what gets in, and whether a clearly marked "unproved"
-check would be better than no contract.
+## What everything else rests on
 
-**The compiler writes everything.** Datum layouts and redeemers are derived, and so are token names unless you
-choose one. It rules out whole classes of mistakes, and it means that a Vow contract can't follow a standard
-that fixes these things. A claim can't be a CIP-68 token, and a programmable token can't be in the CIP-113 registry. *Ask yourself*
-whether Vow should be able to speak other people's formats, and at what cost in simplicity.
+**A transaction is one moment.** This is why a hundred people can trade at one price, and why one proof covers all
+of them. In return, some designs that you know from elsewhere don't work, and you have to think again, as we did
+with the exchange in chapter 6. So far this has always been possible. Of the 25 protocols in this repository, none
+needed one thing to happen after another. A common protocol that can't be written without an order would show that
+this choice is wrong.
 
-## Choices that users will notice
+**There is no way around the language.** In some languages you can write a piece of low-level code when you need
+something special. In Vow you can't. That is why `proved` is about the whole contract, and not about the whole
+contract except for a few lines that nobody understands. But if your protocol needs a single check that Vow has no
+words for, you can't write it at all. Hidden owners were such a case, and we had to add `Stealth` to the language.
+The only side door is an `Owner` that is a script in another language, as in chapter 10. *Ask yourself:* who should
+decide what gets into the language? Would a check that is clearly marked as "unproved" be better than no contract?
 
-**Claims are minted once, all of them** (chapter 5). It is cheaper and proves that a state is genuine. But
-explorers show a supply of 2^63 - 1. For a claim that lives a day this is fine. For a share that people hold for
-years and trade, it may matter more than 70 bytes in each transaction.
+**The compiler writes everything.** You choose neither the datum nor the redeemer, and the names of tokens only
+sometimes. This rules out many mistakes. It also means that a contract can't follow a standard that prescribes these
+things. For example, wallets show a picture for a token that follows CIP-68, and a claim can't do that. *Ask
+yourself:* should Vow be able to speak the formats of others, even if it gets more complicated?
 
-**A name or a shared script** (chapter 8). A claim with a name belongs to the only state that its script will ever
-create. Without one, its name is a hash, and other contracts can recognize states that don't exist yet. *Ask
-yourself* who will build on your protocol, because you can't change this once it is in use.
+## What people will notice
 
-**Payments go straight to people** (chapter 2). It saves a transaction for each payment. It leaves a risk
-with careless contracts in the same transaction. Vow says so in the output of `vow build`, but will anyone
-read it?
+**A token with an enormous supply** (chapter 5). All shares are minted at the start, because this is cheaper, and
+proves that the pool is real. But if you look up `vGOLD` in an explorer, it says that there are 2^63 - 1 of them.
+For an option that ends in a month, nobody will care. For a share that people keep for years, somebody will ask
+about it every week.
 
-**States without claims may not be well-formed** (chapter 7). Of the promises in this repository, about a
-quarter hold only for those that are. A wallet that doesn't check it loses the guarantee, and nobody will
-notice. The alternative costs a script run for each new order. *Ask yourself* whether this should be the choice of each
-protocol: one word on a state, to pay for the check on chain.
+**A name that is a hash** (chapter 8). If you give a claim a name, its script creates only one state, and no other
+contract can know the next one in advance. If you don't, others can build on it, but people see a hash in their
+wallets. *Ask yourself:* who is going to build on your protocol? You can't change this later.
 
-**No beacon tokens.** The Fallen Icarus protocols can be found by a query for a token. For a Vow
-listing without a claim, an indexer searches the script address and filters by datum. If you already
-know a pool’s claim, you can also find the pool by its balance of that token.
+**Payments that go straight to people** (chapter 2). They save a transaction each time. But a careless contract in
+the same transaction can count such a payment as its own. Vow says so in the output of `vow build`. Will anyone read
+it?
 
-## Limits that protocols will meet
+**States that may not make sense** (chapter 7). A sale or a job is created without any script, so only a wallet can
+check that it is well-formed. About a quarter of the promises in this repository depend on this. If a wallet doesn't
+check, its users lose the guarantee, and nobody will notice until it is too late. *Ask yourself:* should each
+protocol be able to choose? One word could ask for a check on the chain, and every new order would pay for a script.
 
-**One state of a kind in an action** (chapter 12). It keeps scripts small and has prevented bugs. But a
-person with a hundred holdings can't join them. For tokens in wallets, this is serious.
+**States that are hard to find.** Some protocols on Cardano put a special token in each UTxO, a *beacon*, so that
+anyone can find all offers by looking for this token. A sale in Vow has none, so you have to look at everything at
+the address of the script, and read each datum. A pool is easier, because you can look for its shares.
 
-**A pool is one UTxO** (chapter 9). Many can act in one transaction, if someone collects their requests. Vow
-has no notion of such a request yet, nor a state that is spread over several UTxOs. The design document
-lists both as open.
+## Where you may get stuck
 
-**An `Int` has no asset.** You saw in chapter 2 that a promise notices when a `Money` changes its asset, and
-that it can't when the number and the asset are two fields. [`loans`](../../protocols/loans.vow) in this
-repository has `asset` and `due` side by side. No action changes `asset`, so it is right, but if one did, no
-promise would say so. *Ask yourself* whether the compiler should warn when a flow moves `n asset` and both
-are fields.
+**One state of each kind in an action** (chapter 12). This keeps scripts small, and has prevented several thefts.
+But whoever receives a hundred payments of a programmable token has a hundred UTxOs, and can't join them. For tokens
+that people use every day, this is a serious limit.
 
-**No proofs about sums over a list** (chapter 12), because the prover has no induction.
+**A pool is one UTxO** (chapter 9). Many people can use it in one transaction, but somebody has to collect their
+requests and build that transaction. Vow has nothing for this yet. A pool can't be split over several UTxOs either.
+The design document lists both as open questions.
 
-## What is not finished
+**A number doesn't know what it counts** (chapter 7). If you store a price as a `Money`, the compiler notices when
+its asset changes. If you store a number and an asset in two fields, it can't. Even
+[`loans`](../../protocols/loans.vow) in this repository does this, with `asset` and `due`. No action there changes
+the asset, so all is well, but no promise would tell you if one did. *Ask yourself:* should the compiler warn you
+about this?
 
-**Nobody outside has audited it.** Four adversaries attacked the compiler, and each found something. The
-last of them found one theft, the last protocol that was written showed another, and writing this tutorial a
-third. Expect more.
+**Nothing about the sum of a list** (chapter 12). You can promise something for each person in a list, but not for
+all of them together.
 
-**There is no library for wallets.** `vow build` says what goes in a redeemer. Someone still has to write
-the code that builds the transactions, runs the tests and computes the rounding.
+## What isn't finished
 
-**The step from source to formula is only tested** (chapter 13). An interpreter of the language, written
-from the reference alone, was compared with the scripts once, on 731 generated protocols, and found a theft.
-It could become a permanent part of `./verify`.
+**Nobody outside the project has audited it.** We asked four attackers to break the compiler, and each of them found
+something. Since then, we have found three more thefts by ourselves, one of them while we wrote this tutorial. You
+should expect that there are others.
 
-**Contracts can't be upgraded.** The language has no word for it. A state can move to a new protocol only by
-an action that gives it back to someone, who then starts again.
+**Wallets have to do a lot by themselves.** `vow build` tells them what a transaction needs. But somebody still has
+to write the library that builds it, checks the states, and computes the rounding.
 
-## What this tutorial left out
+**The step from the source to the formula is only tested** (chapter 13). Once, we had an interpreter of the language
+written from the [reference](../reference.md) alone, and compared it with the scripts of 731 generated protocols. It
+found a theft. This could become a permanent part of our tests.
 
-The [reference](../reference.md) also has the parts of an asset (`asset.policy`, `asset.name`), `owner.hash`, `Duration`,
-`let` with parameters, and the exact limits of lists and stored bytes.
+**You can't upgrade a contract.** If you find a mistake after you deploy it, the only way is an action that gives
+everything back, and then people start again with the new version.
 
 ## The last lovelace
 
-Alice's gallery wants to buy the Monet from chapter 2 for a public museum. Visitors pledge ada.
-If the campaign reaches 100 ada, anyone can send the pot to the museum. Otherwise each holder can
-return their pledges for a refund. Paying the museum and buying the painting are separate transactions.
-The campaign can't guarantee the museum buys anything.
+One more contract, and this time you are the reviewer.
 
-You're reviewing a one-character change to the [crowdfunding protocol](../../protocols/crowdfunding.vow).
-A reviewer says the new version is safe because it never pays the wrong amount and nobody can both
-withdraw and refund. Are those the promises you need?
+Alice's gallery wants to buy a Monet for a public museum, and asks visitors for money. They put ada in a
+[crowdfunding contract](../../protocols/crowdfunding.vow) until a certain day. If there are 100 ada by then, anyone
+can send all of it to the museum. If not, everyone can take their money back.
+
+Somebody proposes to change a single character:
 
 ```diff
 # galleryfund.vow, from ../protocols/crowdfunding.vow
@@ -114,20 +118,26 @@ promise funded: withdraw -> owner : pledge.supply money
 promise sole: only withdraw, refund lower campaign.money
 ```
 
-Before you run the checker, write a three-row table for the last lovelace. Who can act after the
-deadline at 99,999,999, 100,000,000 and 100,000,001 lovelace? Which row would you put in a journey?
+They tell you: "It never pays the wrong amount, and nobody can both withdraw and get a refund. So it is safe." Both
+of these are true. Are they enough?
+
+Before you run anything, think about the deadline. Who can do something if there are 99,999,999 lovelace in the
+contract at that moment? And with 100,000,000? And with 100,000,001? Write down a small table.
 
 <details>
-<summary>Review and repair</summary>
+<summary>What goes wrong</summary>
 
-| Pledged at the deadline | Refund | Withdraw |
+| Lovelace at the deadline | Can people get a refund? | Can the museum get the money? |
 | ---: | --- | --- |
 | 99,999,999 | yes | no |
 | 100,000,000 | no | no |
 | 100,000,001 | no | yes |
 
-At exactly the goal the museum cannot collect and the holders cannot get a refund. No further
-contribution can rescue them. The deadline closed that route. See which promise spots the gap.
+If the campaign reaches its goal *exactly*, nobody can do anything. The museum gets nothing, the visitors get
+nothing back, and it is too late to add one more lovelace. The money is stuck forever. And 100 ada isn't an unlikely
+amount. The last visitor will probably give just what is missing.
+
+Do the promises notice it?
 
 ```console
 $ vow check galleryfund.vow
@@ -139,8 +149,11 @@ funded: proved
 sole: proved
 ```
 
-Now build it. Bob and Carol reach the goal together in the last interval. Dan has no special role.
-He should be able to trigger the payout, with the museum receiving every lovelace.
+`delivered` does. It says that anyone can withdraw when the goal is reached, and with this change, that is no longer
+true.
+
+Here is the same thing as a story. Bob and Carol bring the campaign to exactly 100 ada, and Dan tries to send the
+money to the museum:
 
 ```
 # galleryfund.journey
@@ -165,7 +178,7 @@ line 7: fee 203_378, 681 bytes, cpu 13_774_383, mem 51_977  UNEXPECTED: rejected
 total fee 638_879
 ```
 
-Restore the inclusive threshold. Keep the promises and the journey identical.
+Now take the original contract, with `>=`, and keep the promises and the journey as they are:
 
 ```console
 $ vow check ../protocols/crowdfunding.vow
@@ -187,9 +200,8 @@ line 7: fee 204_729, 681 bytes, cpu 21_906_021, mem 65_227
 total fee 640_231
 ```
 
-The two unused rules suggest your next test. Take one lovelace off Carol's pledge. Bob can then
-refund, and Alice and Carol can return the remaining claims together. Try it without changing the
-protocol.
+Dan's transaction works, and the museum gets the money. `NEVER USED` tells us what we haven't tried yet: the
+refunds. So let Carol give one lovelace less:
 
 ```
 # shortfall.journey
@@ -214,17 +226,27 @@ line 8: fee 207_521, 771 bytes, cpu 14_863_567, mem 53_799
 total fee 849_732
 ```
 
-The reviewer's two claims were true. `exclusive` ruled out **both** exits at once. Only the two
-`can` promises together ruled out **neither**. When you review your next contract, draw the same
-table for each boundary and ask who can still get out.
+This time Dan can't withdraw, and everybody gets their money back.
+
+What was wrong with the reviewer's argument? "Nobody can both withdraw and get a refund" is the promise `exclusive`.
+It rules out that *both* are possible. Nobody asked whether *neither* is. Only the two promises with `can` say this,
+`refundable` and `delivered`, and only together: whatever the amount is, one of them applies.
+
+So when you review a contract, find the places where one rule ends and the next one begins. Then try the number just
+below, the number itself, and the one just above. For each of them, ask who can still get out.
 
 </details>
 
 ## If you have an hour
 
-Read three protocols, in this order: [vesting](../../protocols/vesting.vow),
-[loans](../../protocols/loans.vow), [programmable](../../protocols/programmable.vow). For each, write down
-who can lose what *before* you read the promises. Then compare.
+You have learned the most important part if you read a contract and first ask who could lose something. So here is
+an exercise for that. Read three protocols: first [vesting](../../protocols/vesting.vow), then
+[loans](../../protocols/loans.vow), and then [programmable](../../protocols/programmable.vow). Before you look at
+the promises, write down for each person what they could lose. Then compare your list with the promises.
 
-Where your list is longer than the promises, you have found something: a missing promise, or something that
-Vow can't say. Both are worth knowing.
+If there is something on your list that no promise mentions, you have found a promise that is missing, or something
+that Vow can't express. We would like to know about both.
+
+This tutorial doesn't cover every word of the language. The [reference](../reference.md) has the rest, for example
+how to compare the parts of an asset, how a `let` can take parameters, and the exact limits of what a state can
+store.

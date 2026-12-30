@@ -1,6 +1,13 @@
 # 13. From source to script
 
-You have seen the compiler in pieces. Here it is as a whole, on one action:
+You have written a contract, and all promises are proved. Now you deploy it. But what goes on the chain isn't your
+source. It is a few hundred bytes that no human can read, and they are the only thing that protects people's money.
+How do you know that these bytes do what you wrote?
+
+This chapter follows one action through the whole compiler, from the source to the bytes. At each step, ask: what if
+there is a mistake *here*? At the end, you'll know which steps are checked, and which one you still have to trust.
+
+Our example is a small version of the pool from chapter 5:
 
 ```vow
 # short.vow
@@ -20,6 +27,8 @@ redeem(s) by anyone
 promise fair: never lowers pool.asset / share.supply
 ```
 
+Here is the way that it takes. The names on the arrows are the files in [`src`](../../src):
+
 ```mermaid
 flowchart TD
     source["Source"] -->|"Parser, Elab"| deals["What each action moves"]
@@ -32,24 +41,24 @@ flowchart TD
     script -->|"Play, Attack"| tests["Journeys and attacks"]
 ```
 
-All of it is about 13,500 lines of Roc in [`src`](../../src), with no dependency besides the platform. That
-includes big integers, an evaluator for UPLC, a model of the ledger, and curve arithmetic for `Stealth`.
+## 1. What does the action move?
 
-## 1. What an action moves
-
-`Elab` gives each name its meaning. An action becomes a list of moves and conditions. No division is left,
-only a numerator, a denominator, and who gains the rest:
+First, the compiler finds out what each name means, and writes down what the action moves. For `redeem`, this is:
 
     s share into the pool
     r asset out of the pool, where  r * share.supply <= s * pool.asset
 
-Because whoever acts signs the transaction and can refuse to, only the other side needs protection. So one
-inequality is enough, and it isn't an equation.
+The division has disappeared. As in chapter 3, both sides were multiplied by what we divided by.
 
-## 2. Adding up and eliminating
+Why does it say "at most", and not "exactly"? Because the person who redeems signs the transaction. If they want to
+take less than they could, that is up to them. Only the pool can't refuse a bad deal, so only the pool needs
+protection.
 
-`Rule` sums all actions that can be combined, then removes every amount that the transaction doesn't show.
-The pool shows its net changes, so `s` is `net:share` and `r` is `-net:asset`.
+## 2. What can the script see?
+
+The script doesn't know `s` and `r`. It sees how the pool has changed. So the compiler adds up all actions that can
+be used together, and replaces what the script can't see by what it can. The shares that come in are `net:share`,
+and the Gold that goes out is `-net:asset`:
 
 ```console
 $ vow rules short.vow
@@ -74,26 +83,34 @@ Pool: open
   fact 4611686018427387903 - share.supply >= 0
 ```
 
-There are three ways to use this pool, though you wrote two actions. `last redeem` is for when all shares
-return. It burns them, and the state ends. The compiler made this case because otherwise the last ada could
-never leave.
+You know these rules from chapter 5. But we wrote two actions, and there are three rules. `last redeem` is for the
+transaction in which all shares come back. Then the pool ends, and its tokens are burned. The compiler has made this
+case by itself. Without it, the pool would have to go on forever with no shares, and the ada in its UTxO would be
+lost.
 
-## 3. Adding checks, and proving them away
+## 3. What is missing?
 
-`Tighten` adds everything that keeps a state well-formed: `where` conditions, nonnegative fields, divisors above
-zero. It also adds that the state is genuine. Then it tries to prove each one from the others, and drops those that follow. In
-`last redeem` there is no check that the pool is genuine. Whoever returns *all* shares in circulation shows
-by that that no other pool has them.
+These rules contain more than you wrote. Where does `4611686018427387903 - share.supply >= 0` come from, which
+proves that the pool is real?
 
-## 4. Proofs and examples
+In this step, the compiler adds everything that it takes to keep a state well-formed and genuine: the conditions of
+a `where`, numbers that can't be negative, divisors above zero, a pool that holds most of its shares. Then it tries
+to prove each of these checks from the others. If one can be proved, the script doesn't need it.
 
-Promises are judged against the lean rules, so against what the script checks and not what you wrote. For
-`fair`, the goal after multiplying out is the third fact of `redeem`.
+For example, `last redeem` doesn't check that the pool is real. Can you see why? A fake pool holds very few shares,
+so nearly all of them seem to be out. To return *all* of these, a thief would need the shares that the real pool
+never gives out.
 
-If no proof is found within a few steps, the compiler looks for numbers. In practice it does this *early*:
-most false goals fall to a small example in no time, while a long search for a proof that doesn't exist is
-slow. This made checking up to five times faster. `vow check` takes less than a second on every protocol
-here.
+## 4. Are the promises true?
+
+Now the compiler has a list of what the script will check. It uses this list to prove the promises. So it judges
+what the script *does*, and not what you wanted.
+
+In chapter 7, we saw how a proof works, and that a small checker verifies each one. If a promise is false, there is
+no proof, and the compiler looks for numbers that break it. In fact, it looks for them first. Most false promises
+fail with very small numbers, and trying a few is much faster than searching for a proof that doesn't exist.
+
+Let's round in favor of the wrong person again, and see what we get:
 
 ```diff
 # wrong.vow, from short.vow
@@ -111,41 +128,43 @@ $ vow counterexample wrong.vow fair | cut -c 1-100
 5902b0010100232323293754009229001914800c8a40064526ea800a4526ea8022452007229006c9bac00a914802c8a40064
 ```
 
-Here `cut` shows only the first 100 characters. Take it off to get both hex strings on each line,
-the script followed by its context. This script checks the same as the one you would deploy, but the compiler
-hasn't looked for a cheaper one yet, which is step 6 below. With the Rust evaluator built by `./verify`, try an independent
-replay from the `play` directory.
+There were two shares for 1 Gold. Somebody returned one and took the whole Gold.
+
+Do you have to believe this? No. The second command prints the script and the transaction that breaks the promise,
+as two long hexadecimal numbers. (`cut` only shows the beginning.) You can give them to any other program that runs
+Cardano scripts. For example, the Amaru node has one, which other people wrote in Rust, and the folder `measure`
+makes a command of it. The [README](README.md#before-you-start) says how to build it:
 
 ```console
 $ vow counterexample wrong.vow fair | ../measure/target/release/measure
 ok 15515054 34473
 ```
 
-`ok` means the evaluator saw the script accept. The property failed precisely because that transaction
-was allowed.
+`ok` means that the script accepts the transaction, and that is exactly the problem.
 
-## 5. A formula, not a program
+## 5. Which transactions are accepted?
 
-`Lower` says where in the transaction each quantity is, and gives a formula: this must equal that, this must
-be at most that. There is no order of evaluation in it. That is left to the next step.
+Next, the compiler says where each number is found in the transaction, and writes one large formula: this must equal
+that, this must be at most that. It is still not a program. Nothing in it is computed first or last.
 
-The state after the transaction is not checked field by field. The script *builds* the output that it
-expects, from the old one and the new amounts, and compares the two once. The redeemer says where this
-output is. Two states can't share a continuation, because its datum says which one it continues: by its
-identity if it has claims, or else by a tag, the index of its input. If the claims have a name of their own,
-there is only one such state, and nothing to tell apart.
+One thing is worth knowing here. How does the script check the pool after the transaction? It doesn't look at each
+field. It *builds* the output that it wants to see, from the old pool and the changes, and compares it with the one
+in the transaction. One comparison covers the address, the value and the datum, so no part of it can be forgotten.
 
-> **Decision: any order of outputs.** At first the continuation of input `i` had to be output `i`, which needs no tag.
-> But the ledger sorts the inputs. A wallet input that comes before the state then forces an output before its
-> continuation, sometimes one that nobody needs, with about 1 ada locked in it. And two contracts with such rules
-> may want the same output. A tag costs about 0.1% of the fees.
+But two states could then point at the same output, and each would believe that it is its own. This would be double
+satisfaction once more. So each output says which state it continues. A pool is recognized by its claims. A state
+without claims gets a tag in its datum, which is the position of the input that it comes from.
 
-## 6. The script
+> **Decision: outputs can be in any order.** At first we had a simpler rule, without a tag: what comes from input
+> number 3 has to be output number 3. But the ledger sorts the inputs, so nobody can choose these numbers. If two
+> inputs of a wallet came before the state, there had to be two other outputs before it as well, sometimes with 1
+> ada locked in each for no reason. And two contracts with this rule could both want the same place. The tag costs
+> about 0.1% of the fees, and solves both problems.
 
-`Gen` decides when to compute each value, and what to share. It tries. Two expressions that look alike
-suggest a function with holes. Actions with much in common suggest a common beginning. Each idea is
-compiled, and stays only if the estimated fee goes down. The estimate counts the bytes of the script and the
-most expensive path:
+## 6. What is the cheapest script?
+
+The same formula can become many different scripts. All of them are correct, but some cost less. So what does a
+transaction pay for?
 
 | | Lovelace |
 | --- | ---: |
@@ -154,43 +173,60 @@ most expensive path:
 | One byte of a referenced script | 15 |
 | One step of evaluation | 7 |
 
-This table explains most decisions in this tutorial. A script of 3,000 bytes costs 45,000 *before it runs*.
-Running a check costs around 3,000. So bytes matter more than speed, and avoiding a transaction matters more
-than everything else.
+Take a script of 3,000 bytes. It costs 45,000 lovelace *before it does anything*, while a typical check costs only
+about 3,000 to run. So a short script matters more than a fast one. And saving a whole transaction matters more than
+anything else. Most of the decisions in this tutorial come from this small table: direct payments, one script for
+each kind of state, and many people in one transaction.
 
-> **Decision: search instead of rules.** Clever rewriting (equality saturation) finds cheaper formulas, but
-> our losses to hand-written Aiken came from repeated code, not from poor arithmetic. The price is time: the
-> largest contract compiles in about 10 seconds. `vow check` doesn't do this step, so proving stays fast. And
-> the compiler remembers the script of each formula, so you wait again only after you change what a script
-> checks. A new name, comment, promise or journey amount costs nothing.
+To find a short script, the compiler tries things out. If two parts look alike, it makes a function of them. If two
+actions begin in the same way, it lets them share the beginning. Each time it compiles the result, and keeps the
+idea only if the estimated fee gets lower.
 
-## 7. Checking the compiler
+> **Decision: try it, instead of following rules.** There are clever methods to find cheaper formulas, such as
+> equality saturation. But when our scripts were more expensive than contracts written by hand in Aiken, the reason
+> was always code that was repeated, and not the arithmetic. The price is time. The largest contract here takes
+> about 10 seconds. You don't notice it much, because `vow check` doesn't need this step, and the compiler remembers
+> each script that it has found. You only wait again when you change what a script checks.
 
-An optimizer that tries hundreds of variants will have bugs. So `Validate` takes the *final bytes* and runs
-them on an unknown transaction. Each time the script chooses, it follows both ways. The script has no
-general loops, so this gives a finite tree. Each accepting path has to rest on exactly the conditions of one
-way to satisfy the formula, and may read nothing else. This happens at every compilation, and if it fails
-you get no script.
+## 7. Does the script do the same as the formula?
 
-Here is what each step relies on:
+A program that tries hundreds of variants will have a mistake somewhere. If it produced a script that forgets a
+check, all our proofs would be about something that isn't on the chain.
 
-| Step | If it is wrong | What guards it |
+So the compiler doesn't trust itself. It takes the final bytes, and runs them on a transaction that it knows nothing
+about. Each time that the script makes a choice, it follows both ways. This is only possible because these scripts
+have no general loops, so the number of ways is finite. For each way that ends with "accept", it checks that the
+script has verified all the conditions of the formula, and has looked at nothing else. This happens every time you
+compile. If there is a difference, you get an error, and no script.
+
+## Where a mistake could still hide
+
+Now we can answer the question from the beginning. Go through the steps again:
+
+| Step | If there is a mistake | Who notices |
 | --- | --- | --- |
-| Source to formula | The script checks something other than you wrote | Journeys, attacks, a second version in Aiken |
-| Proof search | Nothing: a wrong proof is refused | A checker of 40 lines |
-| Formula to script | Nothing: the script is refused | The comparison above |
+| Source to formula (1, 2, 3 and 5) | The script checks something else than you wrote | Only tests |
+| Search for a proof (4) | You may miss a proof, but never get a false one | A checker of 40 lines |
+| Formula to script (6) | You get no script | The comparison in step 7 |
 | Your promises | A theft that is proved safe | You |
 
-**The first row is the weak one.** No proof says that the formula means what the source says. Nearly all the
-bugs in the [decisions](../decisions.md#what-an-adversary-found) are here. What stands there is testing:
-every transaction of every journey is altered in all the ways that we could think of, and the Vow script and
-an independent Aiken script have to agree on each (`vow versus FILE JOURNEY AIKEN_BLUEPRINT`). The optimizer
-can be as aggressive as it likes, but a mistake in *understanding* an action goes into both the script and
-the proof.
+The last row was the subject of chapter 7. **The first row is the weak one.** If the compiler misunderstands an
+action, then the script and the proof are both about the same misunderstanding, and they agree with each other.
+Nearly all the mistakes that we have found so far were of this kind. The
+[decisions](../decisions.md#what-an-adversary-found) list them.
 
-If you want to audit something, read `Elab.roc`, `Rule.roc`, `Tighten.roc` and `Lower.roc`.
+What protects you there is testing. For each protocol in this repository, there is a second version, written in
+Aiken by hand. Every transaction of every journey is changed in all the ways that we could think of, and each time
+both versions have to give the same answer. You can do this for your own contract with `vow versus`. It is a good
+test, but it isn't a proof.
 
-## What a wallet needs
+So if you want to audit the compiler, you now know where to look. Read `Elab.roc`, `Rule.roc`, `Tighten.roc` and
+`Lower.roc`. They are about a quarter of its 13,500 lines. Vow uses no other libraries, so there is nothing else to
+read, except for the Roc compiler and its platform.
+
+## What a wallet gets
+
+At last, `vow build` writes everything that someone needs to use the contract:
 
 ```
 # short.journey
@@ -220,9 +256,12 @@ $ vow build short.vow short.journey | cut -c 1-150
 }
 ```
 
-In this example, `redeem` takes two positions. Other protocols may also need typed values, such as a
-new price, or a proof for a hidden owner. Building the transaction is up to the wallet. It must find the
-positions and the signatures, write the tags and compute the rounded amounts.
-There is no library for this yet.
+First come the scripts, and for each action what its redeemer has to contain. For `redeem`, this is two positions:
+where the pool is among the inputs, and where it is among the outputs. `mint` is the same for actions that create a
+pool. Then there are the programs that tell whether a state is well-formed (this contract doesn't need any, because
+each pool has shares), the promises, and what the contract assumes.
+
+The wallet has to do the rest. It builds the transaction, finds the positions and the signatures, and computes the
+rounded amounts. There is no library for this yet.
 
 Next: [Decisions to question](14-questions.md)

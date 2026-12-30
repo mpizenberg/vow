@@ -1,12 +1,24 @@
 # 9. States that belong to a state
 
-A pool lends its assets. The pool has to know how much is lent out, and each loan needs its own pledge,
-borrower and end date. If all loans were in the datum of the pool, it would grow until it doesn't fit in a
-transaction. So each loan is a UTxO of its own.
+Carol owns 200,000 Gold and doesn't want to sell it, but she needs 100,000 Usd for a month. A pool lends her the
+Usd. In return, she leaves her Gold as a pledge. When she pays back what she owes, plus a fee, she gets the Gold
+back. If she doesn't, someone else can pay in her place, and keep the Gold.
 
-This raises a hard question. When a borrower repays, the pool lowers what it says is lent. How does it know
-that *this* loan is one that it made, and not a forgery that says "I owed a million, and I am paying it
-back"?
+Where do we write down that Carol has borrowed something? The first idea is a list in the datum of the pool. But
+with every loan, this list gets longer, and one day the pool doesn't fit in a transaction any more. Then nobody can
+repay, and nobody can leave. So each loan needs a UTxO of its own.
+
+And that raises a question that is harder than it looks. A month later, somebody comes to the pool and says: "Here
+is my loan. I owe you a million, and I am paying it back." How does the pool know that it has ever made this loan?
+Anyone can send a UTxO to the right address, with any datum. If the pool believes a forged one, its books are wrong,
+and everybody who has a share in it pays for that.
+
+In this chapter, we'll build such a pool, see how a loan proves that it is genuine, and find out how a loan of zero
+can lock in everybody.
+
+## The pool and its loans
+
+The contract is longer than the others, so we'll write it in three parts. First, what exists:
 
 ```vow
 # credit.vow
@@ -19,7 +31,21 @@ state Loan(borrower: Owner, debt: Int, until: Time) of Pool
   holds pledge, staked by borrower
 
 let worth = (pool.asset + lent) / share.supply
+```
 
+There are two kinds of state. The new thing is `of Pool`: each `Loan` belongs to one pool. Only an action that also
+uses this pool can create or end it.
+
+The pool remembers one number, `lent`. It is how much Usd is out, in all loans together. Why does it need this?
+Because of the price of a share. Say that the pool had 1,500,000 Usd for 1,500,000 shares, and has lent 300,000. It
+only holds 1,200,000 now. If we divided this by the shares, each would be worth 0.80, and a newcomer could buy them
+too cheaply. But nothing is lost, as the borrowers will pay back. So `worth` adds what is lent to what is there.
+
+`where lent == total loan.debt` says that this number is right. We'll look at it in a moment. Next, the lenders. For
+them, this is the vault of chapter 5:
+
+```vow
+# credit.vow, continued
 open(n) by anyone
   anywhere -> new pool(0) : n asset
   pool -> anywhere : n share
@@ -31,7 +57,12 @@ deposit(n) by anyone
 redeem(s) by anyone
   anywhere -> pool : s share
   pool -> anywhere : s * worth asset, rounding for pool
+```
 
+And the borrowers:
+
+```vow
+# credit.vow, continued
 borrow(d, c, until: Time, who: Owner) by anyone
   require c >= 2 * d
   anywhere -> new loan(who, d, until) : c pledge
@@ -53,18 +84,18 @@ promise repayable: loan.borrower can repay
 promise exit: anyone can redeem(s) when lent == 0
 ```
 
-Two things are new:
+Carol borrows `d` Usd and leaves `c` Gold. To keep the example simple, she has to leave two Gold for each Usd,
+whatever they are worth. (In chapter 11, we'll see how a contract learns a real price.) When she repays, the loan
+ends, and its `rest`, which is her Gold, goes wherever she wants. If the month is over and she hasn't repaid,
+`anyone` can do it instead, and take the Gold. Either way, `lent` changes by the same amount as the debts do.
 
-- `state Loan(...) of Pool`: a loan belongs to one pool. Only actions on this pool create and end it.
-- `total loan.debt`: the sum over *all* loans that belong to this pool.
+## A sum that no script can see
 
-To keep the example short, the pledge must have at least twice as many units as the debt, regardless of value. Chapter 11
-brings prices.
+Now back to `where lent == total loan.debt`. `total loan.debt` is the sum over *all* loans of this pool. There may
+be a thousand of them, and the transaction only contains one. So no script can add them up. How can the pool rely on
+this equality?
 
-## The script can't add up all loans
-
-`where lent == total loan.debt` is a claim about UTxOs that are not in the transaction. No script can check
-it. Look at what happens if `repay` forgets the bookkeeping:
+Let's see what happens if we forget to update `lent` when someone repays:
 
 ```diff
 # wrong.vow, from credit.vow
@@ -77,26 +108,31 @@ it. Look at what happens if `repay` forgets the bookkeeping:
 
 ```console
 $ vow check wrong.vow
-wrong.vow:30:1: `repay` can break what `Pool` says about a total: it would need -total loan.debt + pool.lent + loan.debt == 0.
+wrong.vow:32:1: `repay` can break what `Pool` says about a total: it would need -total loan.debt + pool.lent + loan.debt == 0.
 ```
 
-This is an *error*, not a failed promise. In other places, a condition that can't be proved becomes a check
-of the script. This one can't be checked on chain, so the compiler only accepts actions for which it has a
-proof.
+This isn't a promise that fails. It is an error, and the contract doesn't compile. Usually, when the compiler can't
+prove a `where`, the script checks it. Here the script couldn't, so a proof is the only way. No proof, no contract.
 
-With it, the pool knows something that it could never verify, and `worth` can count the money that is lent
-out. Two people who deposit while everything is lent get a correct price.
+The proof itself is simple. We don't know the sum, but we know how it *changes*. When a pool is created, there are
+no loans, and `lent` is 0. When Carol borrows 100,000, there is one more loan with this debt, so the sum grows by
+100,000, and so does `lent`. When she repays, both fall by 100,000. If they were equal before, they are equal after.
+And nothing else can change the sum, because no other action touches a debt.
 
-> **Inside the compiler.** The proof is about one step at a time. `borrow` adds a loan with debt `d`, so the
-> total grows by `d`, and so does `lent`. `repay` ends a loan, so the total falls by its debt. If nothing
-> else touches a loan, the equation holds forever. This is why a loan can't end alone, and why an action on
-> a loan alone can't change a field that a total mentions.
+So the pool knows something that it could never check. That is why a loan can't end without its pool: if it could,
+`lent` would be wrong from then on.
 
-## Seals
+## How a loan proves that it is genuine
 
-The proof relies on all loans being genuine. Each loan holds a token called a **seal**. The pool is created
-with a second supply of 2^63 - 1 tokens, and gives one to each loan. When the loan ends, the seal comes
-back. Look at `borrow`:
+This argument has one weak point. It only works if every loan was really made by the pool. What about the forged one
+from the beginning?
+
+The pool in chapter 5 proves that it is real by the shares that it holds. For loans, Vow does something similar.
+When the pool is created, it gets a second supply of tokens, which are called **seals**. It puts one in each new
+loan, and takes it back when the loan ends. Nobody else can ever have one, because the scripts never let a seal go
+anywhere else. So whoever shows a loan with a seal shows a real one.
+
+You don't write anything for this. But you can see it in the rules:
 
 ```console
 $ vow rules credit.vow | awk -v RS= '/Pool: borrow/'
@@ -114,17 +150,21 @@ Pool: borrow
   pays pledge: paid:0:pledge, seal of Pool: paid:0:seal of Pool to new Loan
 ```
 
-You never write seals. But they appear in rules and in counterexamples, and they decide when a pool can end.
+`change seal of Pool: -1` means that one seal leaves the pool. And the last line says that the new loan gets it,
+together with Carol's Gold.
 
-> **Inside the compiler.** The first version of the seals had a terrible bug. The policy accepted a chain of
-> tokens in which each vouched for the next, down to one that vouched for itself. Anyone could mint shares
-> of any pool. All promises were proved, because proofs take tokens to be genuine. It was found by writing
-> the same contract in Aiken, independently, and comparing. This is why every protocol in this repository
-> has a second version in Aiken, and both must give the same verdict on every altered transaction.
+> **Inside the compiler.** The first version of the seals had a terrible mistake. A token could be vouched for by
+> another token, which was vouched for by the next one, and the last of this chain vouched for itself. So anyone
+> could mint shares of any pool. All promises were proved, because the proofs take for granted that tokens are
+> genuine. We found it by writing the same contract a second time, in Aiken, and comparing the two. Since then, each
+> protocol in this repository has such a second version, and both have to give the same answer for thousands of
+> altered transactions.
 
-## Could the last lender get stuck?
+## A loan of zero
 
-Now the promises:
+Let's check the three promises. `fair` is for the lenders who stay, as in chapter 5. `repayable` is for Carol.
+`exit` is for the lenders who want to leave. They can't always do that, since their money may be lent, so it only
+promises something when nothing is.
 
 ```console
 $ vow check credit.vow
@@ -133,16 +173,16 @@ repayable: proved
 exit: NOT PROVED for last deposit + redeem, for example with share.supply = 1, total loan.debt = 0, pool.lent = 0, pool.asset = 1, fee.den = 1, fee.num = 0, redeem.s = 1, `redeem` moving 1, a transaction valid from 0 to 1.
 ```
 
-`exit` says that people can leave when nothing is lent. In the example, everybody leaves at once: `last
-deposit + redeem` is the rule for returning all shares. `pool.lent` is 0. Why would this be refused?
+Why does `exit` fail? In the example, nothing is lent. There is one share left, for 1 Usd, and its owner wants to
+leave. (`last deposit + redeem` is the case where all shares come back, and the pool ends.) That should work!
 
-A pool can only end when all seals are back. So the compiler asked itself: can the total debt be zero while
-a loan still exists? As far as it knows, yes: *a loan with a debt of zero*. Nobody would bother to repay it,
-and until someone may seize it, at a date that its borrower chose, the last people in the pool would be
-stuck.
+A pool can only end when all its seals have come back, or in other words, when there are no loans any more. Now ask
+yourself: if the debts add up to zero, does this mean that there are no loans? Not quite. There could be a loan with
+a debt of *zero*. Nobody has a reason to repay it. And until its end date, nobody can seize it either. So the last
+lenders would have to wait, perhaps for years, because of a loan of nothing.
 
-You may object that `borrow` only makes loans above zero, since amounts are positive. That is right, but the
-state doesn't say it. Say it:
+"But nobody can borrow zero", you may say. That is true, because an amount is always above zero. But once again, you
+know this from looking at `borrow`, and the state doesn't say it. So let's write it down:
 
 ```diff
 # sound.vow, from credit.vow
@@ -158,8 +198,10 @@ repayable: proved
 exit: proved
 ```
 
-Now each loan records at least 1 unit of debt, so there are no more loans than the total debt. If the total is zero,
-there are none. The [insurance protocol](../../protocols/insurance.vow) needs the same line.
+If each loan is at least 1, and the sum is 0, there can't be any loans. That is all the compiler needed.
+
+Here is a whole story. Dan is greedy and wants to leave one Gold less than he should. Then he borrows correctly, but
+doesn't pay back, and Erin does it for him:
 
 ```
 # credit.journey
@@ -195,29 +237,40 @@ line 15: fee 210_664, 644 bytes, cpu 13_009_967, mem 47_283
 total fee 1_766_183
 ```
 
-`with loan` names the second state that an action uses.
+`with loan` names the second state that an action uses. Carol and Erin paid a fee of 5%, so Bob and Alice take out
+more than they put in.
 
-> **Decision.** Creating or ending a loan requires its pool. The alternative was to let a loan prove its origin
-> through a chain of transactions, or to give loans their own script. Now a loan and its pool share one
-> script, and the loan's part of it is tiny: it checks that the pool's part runs and looks after it. The
-> price is **contention**: every borrower and every lender needs the same UTxO, so there is one transaction
-> at a time for those operations. A loan can change on its own if it preserves what the pool counts.
-> Many people can deposit together, but loans are made one by one. An action
-> that uses both has to *end* the loan, so it can't be repaid in parts. If your protocol can work with
-> separate positions, like the option, it scales better.
+## What it costs to belong
+
+Look at the journey again. Carol and Dan can't borrow in the same transaction. Each loan changes `lent`, and an
+action that sets a field is used alone, as we saw in chapter 6. And every borrower needs the same UTxO, the pool, so
+they have to go one after the other. Many people can still deposit or withdraw together, but loans are made one by
+one.
+
+If your protocol doesn't need a common pool, let each position stand by itself, like the options in chapter 8. Then
+nobody has to wait for anybody.
+
+> **Decision: a loan can't begin or end without its pool.** Could a loan not prove by itself where it comes from? It
+> could, with a chain of transactions that leads back to the pool, or with a script of its own. We chose to put the
+> loan and its pool in one script. The part for the loan is tiny: it only checks that the part for the pool runs,
+> which then looks after both. The price is that everybody waits for the pool. There is also a limit: an action that
+> uses both has to end the loan, so in this version Carol can't repay a part of it. A loan can still change on its
+> own, as long as it doesn't touch what the pool counts.
 
 ## Try it
 
-1. One of the mistakes of chapter 4 is in this contract, and all promises are proved. Which one?
-2. After the end date, `seize` lets anyone pay the debt and take the pledge. Why does the pool not simply
-   take the pledge itself? Try to write that action, and read what the compiler says.
+1. This contract repeats one of the mistakes of chapter 4, and all promises are proved. Which one?
+2. After the end date, `seize` lets anyone pay the debt and take the Gold. Why doesn't the pool simply keep the
+   Gold? Try to write this action, and see what the compiler says.
 
 <details>
-<summary>Answers</summary>
+<summary>Answer to 1</summary>
 
-Nothing limits `until`. Someone can borrow the whole pool until the year 5000, and `seize` won't help before
-that. `exit` is proved because it only speaks of a pool in which nothing is lent. Bind the date to the
-present. Allow at most 30 days and refuse loans that have already expired.
+It is the violin again. Nobody limits `until`. Mallory can borrow everything until the year 5000, and `seize` won't
+help before that. `exit` doesn't notice, because it only makes a promise for a pool that has lent nothing.
+
+When someone chooses a time, limit it on both sides. Here, a loan can't already be over, and can't last longer than
+30 days:
 
 ```diff
 # bound.vow, from sound.vow
@@ -234,7 +287,12 @@ repayable: proved
 exit: proved
 ```
 
-For the second question:
+</details>
+
+<details>
+<summary>Answer to 2</summary>
+
+Here is a small version of the contract, with an action `take` that puts the Gold in the pool:
 
 ```vow
 # take.vow
@@ -266,10 +324,13 @@ $ vow check take.vow
 take.vow:21:3: `pool` doesn't say that it can hold this asset. Add it to the `holds` of `Pool`.
 ```
 
-The pool only `holds asset`. You could add `pledge` to it. But then the shares are worth two assets, `worth`
-needs a price for the second, and the promise `fair` has to say what it means when a loan is lost. With
-`seize`, somebody else takes this risk, and the pool stays simple. If nobody wants the pledge at that price,
-though, the debt stays in the books forever. A real protocol needs an answer to that.
+The pool only holds Usd. You could add `pledge` to its `holds`, but that would only be the beginning. The pool would
+then have Usd *and* Gold. What is a share worth now? You need a price for the Gold to say it. And the promise `fair`
+can't be true any more, because a pool that gets Gold instead of Usd may well have lost something.
+
+With `seize`, someone else takes this risk, and the pool only ever deals with Usd. But that has a weak side too. If
+the Gold loses so much of its value that nobody wants to pay the debt for it, the loan stays forever, and the pool
+still counts it as money. A real lending protocol needs an answer to this.
 
 </details>
 

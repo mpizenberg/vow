@@ -1,8 +1,22 @@
 # 8. A state that becomes another
 
-A covered call: a writer locks Gold and sells the right to buy it at a fixed price, the *strike*, until some
-day. First it is an offer. Once someone pays the premium, it is a contract between two sides. The two have
-different fields, different actions and different rules, so they are two states.
+Alice has 1,000 Gold, and one Gold is worth 1.50 Usd today. Bob thinks that the price is going to rise. He doesn't
+want to buy the Gold now, in case he is wrong. So he makes Alice an offer: "I give you 5 ada today. In return, I can
+buy your Gold for 1.50 Usd each until the end of the month, if I still want it."
+
+If Gold rises to 2 Usd, Bob buys all of it for 1,500 Usd and sells it for 2,000. If it falls, he does nothing, and
+has only lost his 5 ada. Alice keeps those in any case. This is called an *option*. The 5 ada are its *premium*,
+1.50 Usd is its *strike*, and Alice is its *writer*.
+
+What could go wrong? Bob has paid, and then the Gold isn't there. Or Alice waits until the end of the month, and
+can't get her Gold back. Or Bob buys it without paying her. In this chapter, we'll write the option and rule these
+out one by one. We'll need one state that turns into another, and we'll see what this means for the scripts.
+
+## Before and after the sale
+
+At first, Alice only makes an offer. She can take it back, and nobody has a right to anything. Once somebody has
+paid the premium, she can't do that any more. So the same Gold goes through two phases, with different people,
+different actions and different rules. In Vow, these are two kinds of state:
 
 ```vow
 # call.vow
@@ -35,55 +49,52 @@ lapse by writer, after until
 promise covered: anyone can exercise(n)
 ```
 
-`listed becomes written(...)` replaces one state by another. What the first one held goes to the second. The
-buyer gets one claim for each unit of Gold. A claim can be sold, given away, split, or used in another
-protocol, and the option never knows who has it.
+The important line is in `buy`: `listed becomes written(...)`. We saw it in chapter 4 with the violin. The offer is
+gone, and there is a `Written` in its place, which holds the same Gold.
 
-`covered` is what the buyer pays for: whoever has a claim can use it. Is it true?
+`Written` has a claim, `call`. (An option to buy is a *call option*.) Bob gets one for each Gold, so 1,000 of them.
+To use his right, he returns some claims with `exercise`, pays the strike, and takes the Gold. He can also use only
+a part, or sell the claims to someone else. As with the shares in chapter 5, whoever returns a claim has the right,
+and the contract doesn't need to know who that is.
+
+If the month ends and there is Gold left, Alice takes it back with `lapse`.
+
+## Is there enough Gold for Bob?
+
+Bob has paid 5 ada for a right. So the first promise is his: whoever has a claim can use it. That is `covered`, and
+it is already in the file.
 
 ```console
 $ vow check call.vow
 covered: NOT PROVED for exercise, for example with exercise.n = 1, written.give = 0, call.supply = 2, written.strike.den = 1, written.strike.num = 0, written.until = 1, a transaction valid from 0 to 1.
 ```
 
-In the example, more claims are out than the option has Gold. You know that `buy` hands out exactly
-`listed.give` claims. The compiler doesn't use what `buy` does when it looks at `exercise`. It uses what
-`Written` says about itself, and that is nothing (chapter 7). So say it:
+In this example, there are 2 claims and no Gold. You know that this can't happen, because `buy` gives out exactly as
+many claims as there is Gold. But the compiler looks at each action by itself. When it looks at `exercise`, all that
+it knows is what `Written` says about itself, and that is nothing. We met the same problem in chapter 7, and the
+solution is the same, a `where`:
+
+```diff
+# option.vow, from call.vow
+ state Written(writer: Party, give: Asset, strike: Price, until: Time)
+-  holds give, staked by writer
++  holds give, staked by writer, where written.give == call.supply
+```
+
+Now a `Written` always has one Gold for each claim. What about the other promises? A good way to find them is to go
+through the people, and to ask what each of them could lose. Alice could lose her Gold, or not be paid for it. She
+wants to get it `back` after the end, and to be `paid` for each Gold that leaves. And as we learned in chapter 2, a
+promise about a payment needs a companion, `sole`, which says that there is no other way to take the Gold:
 
 ```vow
-# option.vow
-protocol Call
-
-state Listed(writer: Party, premium: Money, give: Asset, strike: Price, until: Time)
-  holds give, staked by writer
-
-state Written(writer: Party, give: Asset, strike: Price, until: Time)
-  holds give, staked by writer, where written.give == call.supply
-
-claim call of Written
-
-cancel by writer
-  listed -> writer : rest
-
-buy by anyone, before until
-  anywhere -> writer : premium
-  listed becomes written(writer, give, strike, until)
-  written -> anywhere : listed.give call
-
-exercise(n) by anyone, before until
-  anywhere -> written : n call
-  anywhere -> writer : n * strike, rounding for writer
-  written -> anywhere : n give
-
-lapse by writer, after until
-  written -> writer : rest
-
-promise covered: anyone can exercise(n)
-promise apart: never exercise with lapse
+# option.vow, continued
 promise back: writer can lapse
 promise paid: exercise -> writer : (call.supply - final call.supply) * strike
 promise sole: only exercise lowers call.supply
+promise apart: never exercise with lapse
 ```
+
+The last one is for both. At no moment can Bob use his right while Alice takes the Gold away.
 
 ```
 # option.journey
@@ -97,10 +108,10 @@ at 5000 to 5100: alice lapse() on option
 ```console
 $ vow check option.vow
 covered: proved
-apart: proved
 back: proved
 paid: proved
 sole: proved
+apart: proved
 
 $ vow play option.vow option.journey
 Written 1_019 bytes, Listed 637 bytes
@@ -114,14 +125,15 @@ line 6: fee 203_462, 644 bytes, cpu 16_170_437, mem 57_080
 total fee 845_800
 ```
 
-Each promise belongs to someone. `covered` is for the holder. `back`, `paid` and `sole` are for the writer.
-`apart` is for both: at no moment can the one exercise and the other take the Gold. A good way to choose
-promises is to go through the people and ask what each of them could lose.
+In this story, Bob uses 400 of his claims, and then waits too long. His second try is valid from 4900 to 5100, so it
+may be too late, and it is refused. Then Alice takes the remaining 600 Gold. Bob still has 600 claims, but there is
+nothing left to get for them.
 
-## Where the condition is checked
+## Who checks the `where`?
 
-`where` had a cost in chapter 7: "where the compiler can't prove it, the script checks it". Here, `exercise`
-has to preserve it, and `buy` has to make it true.
+"Where the compiler can't prove it, the script checks it." That was the deal with `where` in chapter 7. So what does
+the script check in our option? There are two actions to look at. `exercise` changes the Gold and the claims, and
+could break the equality. `buy` has to make it true in the first place.
 
 ```console
 $ vow rules option.vow | awk -v RS= '/Written: exercise/'
@@ -136,8 +148,9 @@ Written: exercise
   pays written.strike.asset: paid:0:written.strike.asset to written.writer
 ```
 
-There is no such check. The change of `written.give` is `-net:call`, so both sides fall together, and
-the compiler proved that. Only the birth of the state checks it:
+You won't find it here. For each claim that comes back, one Gold leaves, so both get smaller by the same number. If
+they were equal before, they are equal after. The compiler has proved this, so the script doesn't have to check it,
+and Bob doesn't have to pay for it.
 
 ```console
 $ vow rules option.vow | awk -v RS= '/Written: buy/'
@@ -156,18 +169,26 @@ Written: buy
   fact written.strike.num >= 0
 ```
 
-> **Inside the compiler.** Each rule starts with all the checks that anyone could want. Then the compiler
-> tries to prove each one from the others and from what the state guarantees, and drops it if there is a
-> proof. The same prover serves twice: for your promises, and to make scripts smaller. Checks that are easy
-> to forget by hand are there from the start, and leave only with a proof.
+Here it is: `written.give - call.supply == 0`. When the state is created, there is nothing before it to rely on, so
+it has to be checked.
 
-The facts with "at most 64 bytes" check that hashes and names have a possible length. "written.give is not
-call" matters more than it looks. If the writer could lock *claims of the option itself*, one balance
-would have two names, and every rule about the two would count it twice.
+The other lines make sure that the new state is well-formed: the writer is an address, the price has a divisor above
+zero, and hashes and names aren't longer than they can be. One of them is surprising: `written.give is not call`.
+Could Alice sell an option on claims of the option itself? If she could, the same tokens would be counted once as
+Gold and once as claims, and every rule about the two would be wrong.
 
-## Two scripts, one transition
+> **Inside the compiler.** Each rule starts with all the checks that a very careful person could think of. Then the
+> compiler tries to prove each one from the others, and drops it if it can. The same prover does both jobs: it
+> proves your promises, and it makes scripts smaller. So a check that people often forget is there from the start,
+> and only leaves with a proof.
 
-`Listed` and `Written` have a script each:
+> **Inside the compiler.** A `where` can also mention the time, but only if it stays true when time goes by.
+> `time since start >= 0` is accepted. `time since start <= 100` isn't, because it would become false one day
+> without any transaction. No script would run at that moment, and all proofs that rely on it would be wrong.
+
+## Two scripts that can't see each other
+
+`Listed` and `Written` each have a script of their own:
 
 ```console
 $ vow build option.vow option.journey | grep '"states"' | cut -c 1-100
@@ -175,16 +196,24 @@ $ vow build option.vow option.journey | grep '"states"' | cut -c 1-100
     { "states": ["Listed"], "hash": "f3d81721a49382caffe25da7603ee241b503670cec66cca91867b01c", "cod
 ```
 
-> **Decision: one script for each kind of state.** Whoever uses a script pays 15 lovelace for each of its
-> bytes, whether they run or not. With one script, every `exercise` would pay for the code of `cancel` and
-> `buy`. There are two exceptions. States that turn into each other *in both directions* share a script,
-> since each would have to contain the hash of the other. The states of the next chapter also do.
+> **Decision: one script for each kind of state.** Whoever uses a script pays 15 lovelace for each of its bytes,
+> even for those that don't run. With a single script, Bob would pay for the code of `cancel` and `buy` each time
+> that he uses his option. There are two exceptions. If two states can turn into each other in both directions, they
+> share a script. Otherwise each script would have to contain the hash of the other. The states in the next chapter
+> also share one.
 
-This has a consequence that is easy to miss. The script of `Written` runs when its claims are minted, but it
-can't know whether a `Listed` was really there. It repeats every condition of `buy` that it can see. It
-can't see the premium. Whoever makes a `Written` without paying a premium has to lock the Gold themselves,
-and is the writer or gives it to them, so nothing is stolen. But if `buy` paid someone *else*, that payment
-could be skipped. The compiler refuses it:
+This makes the scripts cheaper, but it has a consequence that is easy to miss. When Bob buys, the script of
+`Written` runs because claims are minted. It sees the new state, but it can't tell whether there really was a
+`Listed` before. Anyone could mint claims without buying anything. So it checks again all that it can see: the Gold
+is there, the claims match, the time is right. The one thing that it can't check is the premium, because the premium
+is written in the offer.
+
+Is that a problem? Say that Mallory creates a `Written` directly, and pays no premium. Then she has to lock 1,000
+Gold herself, because the `where` is checked. She gets claims on her own Gold, and has robbed nobody.
+
+But now suppose that the premium goes to someone else, a friend of Alice. Then Mallory could be her own writer, skip
+the premium, and the friend would get nothing. For the friend this *is* a loss, and no script would notice. So the
+compiler refuses such a contract:
 
 ```diff
 # wrong.vow, from option.vow
@@ -201,16 +230,18 @@ wrong.vow:15:1: `buy` issues claims, but the script that issues them can't tell 
 
 ## A token without a name
 
-The shares of the vault had a name, `vGOLD`. `call` has none. What would go wrong if we named it `"CALL"`?
+In chapter 5, the shares had a name, `vGOLD`. Here we wrote `claim call of Written`, without a name. Why not call
+the token `CALL`?
 
 Alice lists an option on her Gold and goes to sleep. During the night, Bob buys it. Carol lists another one, at a
-much higher strike, and Dan buys that. Now there are two options, made by the same script, so their claims have the
-same policy. If both were called `CALL`, they would be the same token. Dan could use his to buy Alice's Gold,
-at Bob's price.
+much higher strike, and Dan buys that. Now there are two options from the same script, so their claims have the same
+policy. If both were called `CALL`, they would be the same token. So Dan could take his cheap claims to Alice's
+option, and buy her Gold at the good price that Bob has paid for.
 
-The vault avoided this by having a script of its own, which opens one pool and no other. An option can't. Alice
-sleeps while Bob buys, so her `Listed` has to check for her that the new state goes to the right script. It can only
-know a script that existed when she made her offer. So all options share one, and the compiler refuses the name:
+The vault didn't have this problem, because its script only ever opens one pool. The next vault gets another script.
+Could each option have its own script as well? No, because Alice is asleep when Bob buys. Her `Listed` has to check
+that the Gold goes to the right script, so it has to know that script already when she makes her offer. Therefore
+all options share one, and the compiler refuses to give them a name:
 
 ```diff
 # wrong.vow, from option.vow
@@ -223,57 +254,41 @@ $ vow check wrong.vow
 wrong.vow:10:1: Another state can become a `Written` any number of times, so `call` can't have one name. Leave out `as`.
 ```
 
-Without `as`, the name of the token is a hash of the UTxO that was spent to create the state. A UTxO is spent once,
-so each option has its own name, and `Written` keeps it in its datum. People see that hash in their wallets. For a
-right that ends in a month, this is fine.
+So what do people see in their wallets? Without `as`, the name of the token is a hash of the UTxO that was spent to
+create the state. A UTxO can only be spent once, so each option gets a different name. It isn't pretty, but for a
+right that ends in a month, it is good enough.
 
-Leaving out the name has another use. Say that Dana writes a lending contract, and wants to accept the shares of
-any vault as collateral, also of those that open next year. If they all come from one script, they all have
-the policy that she knows. If each has its own script, her contract has never heard of the new ones, and can't
-tell them from Mallory's.
+A shared script also has an advantage. Say that Dana writes a lending contract, and wants to accept the shares of
+any vault as a pledge, even of vaults that open next year. If they all come from one script, they all have the same
+policy, and her contract can recognize it. If each vault has a script of its own, she would have to know the
+policies of the future. Her contract couldn't tell a new vault from one of Mallory's.
 
-> **Decision: a name is for a state that stands alone.** Give it one when people will look at the token for years,
-> and nobody needs to recognize the next pool. It is also cheaper, by 3,000 to 5,000 lovelace in each action of the
-> vault, since the long hash is in every transaction otherwise. Leave it out when a contract creates the
-> state, or has to trust states that don't exist yet.
+> **Decision: a name is for a state that stands alone.** Choose a name if people are going to look at the token for
+> years, and no contract has to recognize the next pool. It is also cheaper. The long hash is part of every
+> transaction, and without it, each action of the vault costs 3,000 to 5,000 lovelace less. Leave the name out if a
+> contract creates the state, or if others have to trust states that don't exist yet.
 
-## Offering a choice
+## Letting the buyer choose
 
-A writer may want to offer several terms and let the buyer choose. `type` declares a record, and `t in menu`
-picks an element of a list:
+Alice could offer several options at once: a cheap one with a high strike, and a more expensive one with a low
+strike. The buyer picks what they like. For this, a state can hold a list, and `type` says what is in it:
 
-```vow
-# menu.vow
-protocol Call
+```diff
+# menu.vow, from option.vow
+-state Listed(writer: Party, premium: Money, give: Asset, strike: Price, until: Time)
++type Terms(premium: Money, strike: Price, until: Time)
++
++state Listed(writer: Party, give: Asset, menu: List<Terms>)
 
-type Terms(premium: Money, strike: Price, until: Time)
-
-state Listed(writer: Party, give: Asset, menu: List<Terms>)
-  holds give, staked by writer
-
-state Written(writer: Party, give: Asset, strike: Price, until: Time)
-  holds give, staked by writer, where written.give == call.supply
-
-claim call of Written
-
-cancel by writer
-  listed -> writer : rest
-
-buy(t in menu) by anyone, before t.until
-  anywhere -> writer : t.premium
-  listed becomes written(writer, give, t.strike, t.until)
-  written -> anywhere : listed.give call
-
-exercise(n) by anyone, before until
-  anywhere -> written : n call
-  anywhere -> writer : n * strike, rounding for writer
-  written -> anywhere : n give
-
-lapse by writer, after until
-  written -> writer : rest
-
-promise covered: anyone can exercise(n)
+-buy by anyone, before until
+-  anywhere -> writer : premium
+-  listed becomes written(writer, give, strike, until)
++buy(t in menu) by anyone, before t.until
++  anywhere -> writer : t.premium
++  listed becomes written(writer, give, t.strike, t.until)
 ```
+
+`t in menu` means that the buyer picks one element of the list, which is called `t` in this action.
 
 ```
 # menu.journey
@@ -285,6 +300,10 @@ at 6000 to 6100: bob exercise(1_000) on option
 ```console
 $ vow check menu.vow
 covered: proved
+back: proved
+paid: proved
+sole: proved
+apart: proved
 
 $ vow play menu.vow menu.journey
 Written 1_019 bytes, Listed 650 bytes
@@ -297,13 +316,17 @@ line 4: fee 209_450, 762 bytes, cpu 21_201_951, mem 64_583
 total fee 636_027
 ```
 
-Positions start at zero. Bob picks the second offer with `buy(1)`, so he pays 3 Usd and can still
-exercise at 6000. The redeemer holds the position and the script reads just that element. A list
-can be empty, so a promise that anyone can buy from an arbitrary menu would need more evidence.
+The numbering starts at zero, so `buy(1)` picks the *second* offer. Bob pays only 3 Usd, but his strike is 2 Usd.
+And he can still use the option at 6000, when the first one would have ended already.
+
+> **Inside the compiler.** The transaction says which position Bob picked, and the script reads only that element.
+> It doesn't matter how long the list is. But the list may also be empty. So if you promise that `anyone can buy`,
+> the compiler can't prove it, because there may be nothing to pick.
 
 ## Try it
 
-By mistake, `buy` issues two claims for each unit of Gold. Which promises fail? Predict before you look.
+Alice makes a mistake in `buy`. It gives out two claims for each Gold instead of one. Which of the five promises
+fail? Guess before you look.
 
 <details>
 <summary>Answer</summary>
@@ -320,19 +343,13 @@ By mistake, `buy` issues two claims for each unit of Gold. Which promises fail? 
 ```console
 $ vow check wrong.vow
 covered: proved
-apart: proved
 back: proved
 paid: proved
 sole: proved
+apart: proved
 ```
 
-All five promises still hold. They describe the rights of people who already have a `Written`
-option. The minting policy still demands one claim per unit of Gold. For a nonempty listing, the
-two scripts can no longer agree on the new state. And someone can still create a fully backed
-`Written` directly. None of those five promises says a buyer can get there from a listing.
-
-Take Alice's exact offer of 1,000 Gold. Predict which script will refuse it. Run just the purchase
-so a later attempt to exercise a missing option doesn't obscure the result.
+None of them! Is this contract safe, then? Let's see what happens when Bob tries to buy:
 
 ```console
 $ head -3 option.journey > buy.journey
@@ -350,9 +367,13 @@ line 3: fee 241_756, 1_159 bytes, cpu 47_881_780, mem 120_217  UNEXPECTED: rejec
 total fee 419_357
 ```
 
-The `Listed` script accepts the payment and the output with 2,000 claims issued. The `Written`
-policy reads 1,000 Gold backing them and refuses to mint. Both quantities are far below the supply
-limit. We can isolate the disagreement by writing a promise for this size of listing.
+The two scripts don't agree. `Listed` wants Bob to get 2,000 claims for 1,000 Gold. `Written` has its `where`, and
+refuses to mint more claims than there is Gold. So no transaction can ever satisfy both, and nobody can buy this
+option. The `where` has prevented a theft, but Alice's offer is useless.
+
+The five promises didn't notice, because they are all about people who already have an option. They are still true,
+since a `Written` can also be created directly. Nobody promised that you can *get* one from an offer. So that is
+what is missing. Let's write it for Alice's offer, which has 1,000 Gold, and add it to both contracts:
 
 ```vow
 # option.vow, continued
@@ -372,8 +393,12 @@ $ vow check wrong.vow | grep sold
 sold: NOT PROVED for buy, for example with listed.strike.den = 1, listed.until = 1, listed.give = 1000, a transaction valid from 0 to 1.
 ```
 
-Now generalize. What is the largest listing the correct protocol can sell? The state must keep
-a majority of 2⁶³ − 1 claims, so at most 2⁶² − 1 can go to the buyer.
+`when` limits the promise to offers of this size. Now the mistake is found, and the correct contract passes. The
+lesson is that **you also have to promise that people can get in**, and not only that those who are in can get out.
+
+Of course, we'd like to promise this for other sizes too. Why not simply write `anyone can buy`? Because one limit
+remains, and we met it in chapter 5: a state never gives out more than half of its claims, which is 2^62 - 1. If
+Alice offers more Gold than that, there aren't enough claims for it. The promise has to say so:
 
 ```diff
 # capped.vow, from option.vow
@@ -386,10 +411,9 @@ $ vow check capped.vow | grep sold
 sold: proved for every well-formed `Listed`
 ```
 
-> **Inside the compiler.** To prove `sold`, the checker expresses the new state's balances, fields
-> and supply in terms of the listing and the purchase. It must prove the checks of both the spending
-> script and the minting policy for that *same output*. Proving that some well-backed option could
-> be minted somewhere would tell this buyer nothing.
+> **Inside the compiler.** Two scripts have to accept this purchase, so the proof of `sold` covers both. It follows
+> the Gold, the fields and the claims from the offer into the new state, and proves that the script of `Written`
+> accepts exactly this one.
 
 </details>
 

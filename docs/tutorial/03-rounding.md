@@ -1,10 +1,21 @@
 # 3. Amounts that don't divide
 
-Alice sells 1,000 Gold at 1.50 Usd each, and lets people take as much as they want. The obvious way to write
-it:
+Alice has 1,000 Gold to sell, at 1.50 Usd each. People can take as much or as little as they want. Bob would like to
+try it with a single Gold. What does he pay?
+
+1.50 Usd, of course. But our tokens have no decimals, and nobody can pay half a Usd. So it has to be 1 or 2. That
+looks like a detail, until you think about what happens next. If the contract says 1, Bob can come back a thousand
+times. He then takes all the Gold for 1,000 Usd, although it was worth 1,500.
+
+In most languages, a division rounds down without telling you, so this mistake is easy to make and hard to see. In
+this chapter, we'll see how Vow makes you decide, and how a promise catches you if you decide wrong.
+
+## Who gains the difference?
+
+Here is the obvious way to write Alice's order:
 
 ```vow
-# market.vow
+# naive.vow
 protocol Market
 
 state Order(maker: Party, give: Asset, price: Price) holds give, staked by maker
@@ -17,41 +28,41 @@ cancel by maker
   order -> maker : rest
 ```
 
-- `n` is a parameter without a type, which makes it an **amount**: a whole number above zero.
-- A `Price` is how much of an asset one unit costs. The chain only has whole numbers, so a price is stored
-  as a fraction: 1.50 Usd is written `3/2 Usd`, which is 3 Usd for every 2 Gold. A number times a price is a
+The *maker* is who made the order, so that is Alice. A few things are new:
+
+- `n` is a parameter without a type. That makes it an **amount**, which is a whole number above zero. Bob chooses
+  it.
+- `Price` says how much of an asset you pay for one unit. As the chain only has whole numbers, it is stored as a
+  fraction. 1.50 Usd is `3/2 Usd`, or 3 Usd for every 2 Gold. When you multiply an amount by a price, you get a
   `Money`.
-- `holds give` says that the amount of this asset matters. From now on, `order.give` is how much there is.
+- `holds give` says that this contract counts the asset called `give`, which is Gold here. The box and the sale
+  didn't need this, because everything left them at once, as `rest`. But Bob takes only a part of the order, so the
+  contract has to say of which asset. With `holds give`, `order.give` is the amount of Gold in the order.
 
 ```console
-$ vow check market.vow
-market.vow:7:3: This amount may not be a whole number. Say who gains the remainder, as in `rounding for pool`.
+$ vow check naive.vow
+naive.vow:7:3: This amount may not be a whole number. Say who gains the remainder, as in `rounding for pool`.
 ```
 
-Our tokens have no decimals, so 1 Usd is the smallest amount there is. Five Gold cost 7.50 Usd, and nobody
-can pay half a unit. Someone gains the rest, and the compiler refuses to choose for you. In most languages,
-division silently rounds down, and here that would favor the buyer: they could take 1 Gold at a time and pay
-1 Usd for each.
+The compiler has noticed that `n * price` may end in a half. It doesn't pick a side for you. It asks who should gain
+the difference, and the answer here is Alice:
 
-```vow
-# market.vow
-protocol Market
-
-state Order(maker: Party, give: Asset, price: Price) holds give, staked by maker
-
-take(n) by anyone
-  anywhere -> maker : n * price, rounding for maker
-  order -> anywhere : n give
-
-cancel by maker
-  order -> maker : rest
+```diff
+# market.vow, from naive.vow
+-  anywhere -> maker : n * price
++  anywhere -> maker : n * price, rounding for maker
 ```
 
-> **Decision: rounding names a person.** Not "up" or "down", which you have to translate for each flow, but
-> who gains. Exact formulas such as `n * 2 / 2` need nothing. The script never divides at all: "Alice gets
-> at least `n * 3 / 2`" is checked as `paid * 2 >= n * 3`.
+So now Bob pays 2 Usd for one Gold. If he takes 5, the exact price is 7.50, and he pays 8.
 
-## Which amounts reach the chain
+> **Decision: rounding names a person.** Most languages offer "up" and "down". But which one do you need? If the
+> money goes to Alice, up is good for her. If it comes from her, down is. You would have to work it out again for
+> each flow, and one day you would get it wrong. So in Vow you say who gains, and the compiler finds the direction.
+> When there is nothing to round, as in `n * 2 / 2`, you don't have to say anything.
+
+## How the script checks it
+
+Now look at what the script demands. The first two facts of `take` are what matters here:
 
 ```console
 $ vow rules market.vow
@@ -67,30 +78,36 @@ Order: cancel
   fact approved by order.maker
 ```
 
-`net:order.give` is the net change of the Gold in the state. It is negative, because Gold leaves. `paid:0:…`
-is what the output for Alice holds. So the main fact reads: *what Alice got, times the denominator, is at
-least what left the order, times the numerator*.
+`net:` means "how much this changes", so `net:order.give` is the change of the Gold in the order. When Bob takes 5,
+it is -5. `paid:0:…` is how much the output for Alice holds. `num` and `den` are the two parts of the price, 3 and
+2.
 
-Where is `n`? The script sees how much Gold left by comparing the state before and after, and that *is*
-`n`. The first inequality says at least one unit left. `no hints` means no extra amounts or choices
-are needed. The redeemer still tells the script where to look for the order and the payment.
-This protocol has no parameters, so we can use an empty journey (`/dev/null`) to build it.
+Put in these numbers. The first fact says `-1 + 5 >= 0`: at least one Gold has to leave. The second one says
 
-```console
-$ vow build market.vow /dev/null | grep '"action": "take"'
-        { "action": "take", "tag": 0, "redeemer": ["input of the state", "output that continues the state", "output of payment 0"] },
-```
+    2 * paid  -  5 * 3  >=  0
 
-> **Inside the compiler.** Each action becomes a set of inequalities between polynomials, some of them about
-> amounts that only the people acting know. The compiler eliminates these, as you would solve a system by
-> hand, and keeps only what the transaction shows. An amount that can't be eliminated goes in the redeemer,
-> where the script treats it as chosen by an attacker. Here this saves bytes. In chapter 6, it is what lets
-> a hundred people act at once.
+With 8 Usd, that is 16 - 15 = 1, so the script accepts. With 7 Usd, it is 14 - 15 = -1, and the script refuses. It
+has made Bob pay the rounded price, and yet there is no division anywhere, and no rounding. Instead of
+`paid >= 5 * 3 / 2`, it checks `paid * 2 >= 5 * 3`, which says the same.
 
-## A promise that catches a rounding mistake
+Something else is missing from these facts: `n`. Bob never tells the script how much he takes. Why would he? It can
+see how much Gold was in the order before, and how much is there afterwards. The difference *is* `n`.
 
-Alice wants to be paid for every unit that leaves. A promise can't mention `n`, since that is the buyer's
-choice. It can say how much left, with `final`:
+This matters more than it seems. What someone tells a script can be a lie. What the script sees in the transaction
+can't be. That is what `no hints` means: the transaction doesn't have to state any number that the script can't see
+by itself.
+
+> **Inside the compiler.** Each action becomes a few inequalities. Some of them are about amounts like `n`, which
+> only the people who act know. The compiler removes these, as you would when you solve a system of equations by
+> hand, and keeps what the transaction shows. If it can't remove one, the amount goes in the redeemer, and the
+> script treats it as if a thief had chosen it. Here, this only saves some bytes. In chapter 6, it is what lets a
+> hundred people act at once.
+
+## A promise that catches the mistake
+
+Alice doesn't read rules. She wants a promise that she gets paid for all the Gold that leaves. In chapter 2, we
+wrote `buy -> seller : price`. Here the price depends on how much Bob takes, so we need a way to say "the Gold that
+has left". It is what was there before the transaction, minus what is there after it:
 
 ```vow
 # market.vow, continued
@@ -98,13 +115,16 @@ promise paid: take -> maker : (order.give - final order.give) * price
 promise sole: only take, cancel lower order.give
 ```
 
+`order.give` is always the amount before the transaction, and `final order.give` is the amount after it. The second
+promise is the companion that we met in chapter 2: no other action lets Gold out.
+
 ```console
 $ vow check market.vow
 paid: proved for every well-formed `Order`
 sole: proved
 ```
 
-Now let the rounding favor the buyer:
+Now let's make the mistake from the beginning, and round in favor of the buyer:
 
 ```diff
 # wrong.vow, from market.vow
@@ -119,20 +139,26 @@ paid: NOT PROVED for take, for example with order.give going from 1 to 0, order.
 sole: proved
 ```
 
-Read the example as a story. The price is 1/2, so 1 Gold costs half a Usd. Someone took the last Gold and
-paid nothing. This is not only an argument on paper: the compiler built this transaction, and the compiled
-script accepted it. `vow counterexample wrong.vow paid` prints the script and its argument, so that any other
-evaluator can check. When the compiler finds no example, it says that the promise may still be true.
+It isn't proved, and the compiler shows you a case. Such an example is easier to read as a story. The price is 1/2,
+so one Gold costs half a Usd. One Gold is left in the order, and someone takes it. Half a Usd rounds down to
+nothing, so they pay nothing. And they could do the same with an order of a thousand Gold, one at a time.
 
-> **Inside the compiler.** To look for an example, it picks one quantity at a time. What is already picked
-> bounds the next one, and it tries the ends of that range first, because contracts break at the edges.
-> Then it lowers one number at a time, for as long as the promise still breaks. A number that stays large has
-> to be, or could only shrink together with another.
+This isn't only a calculation. The compiler has built this transaction, given it to the compiled script, and seen
+that the script accepts it. You can see it with `vow counterexample wrong.vow paid`, which prints the script and
+what it was given, so that you can try it with another tool.
+
+> **Inside the compiler.** How does it find such small examples? It chooses one number after the other, and tries
+> the smallest and the largest possible values first, because that is where contracts break. Once it has a case, it
+> makes each number smaller for as long as the promise still fails. So if you see a large number in an example, it
+> usually has to be large.
 
 ## Paid now, or later?
 
-In this version every buyer needs an output for Alice, and an action that pays someone can only be used once
-per order in a transaction. What if the money stays in the order until Alice collects it?
+The order works, but it has a limit. Alice is paid in an output of her own, which is marked for this order, as in
+chapter 2. So only one person can take Gold in each transaction. If Alice has many customers, they have to wait for
+each other.
+
+What if people left their Usd in the order, and Alice collected everything at the end?
 
 ```vow
 # pile.vow
@@ -151,8 +177,9 @@ promise fair: only cancel lowers (order.give * price).amount + order.price.asset
 promise recovered: maker can cancel
 ```
 
-The state holds two assets now. `give` and `price.asset` say which ones. With the state in front, they say how
-much of each it holds: `order.give` is an amount of Gold, and `order.price.asset` an amount of Usd.
+The money goes to the `order` now, and not to the maker. So the order has to hold two assets, `give` and
+`price.asset`, which are Gold and Usd in our example. As before, `order.give` is the amount of Gold in it, and
+`order.price.asset` is the amount of Usd.
 
 ```
 # pile.journey
@@ -176,23 +203,27 @@ line 5: fee 188_160, 587 bytes, cpu 3_690_284, mem 13_429
 total fee 777_951
 ```
 
-Bob and Carol trade in the same transaction, with one run of the script. Their effects add up, and only the
-sum is checked. They take 351 Gold together. The minimum increase in the Usd balance is
-`ceil(351 × 3/2) = 527`. Who pays the odd unit? The transaction builder proposes a split and the
-traders check it before signing. Alice waits for her money, but one `cancel` gives her all of it.
+In line 3, Bob and Carol both take Gold in one transaction, and the script runs once. It doesn't look at each of
+them. It sees that 351 Gold left in total, and asks for 351 × 3/2 = 526.5 Usd, which it rounds up to 527. If they
+had come one after the other, Bob would have paid 302 and Carol 225. The total is the same here, but in general they
+round only once instead of twice.
 
-This is a choice for each protocol, and not one that the language makes for you. Pay directly when a state
-is used once, like a sale. Let the money pile up when many people use the same state.
+Who pays the half Usd too much? The script doesn't care. Whoever builds the transaction proposes how to share the
+cost, and both of them look at it before they sign.
 
-The promise changed as well. `(order.give * price).amount + order.price.asset` is what the order is
-worth at Alice's own price, in Usd. No action except `cancel` lowers it. It covers `take` without naming it, and also
-any action that you add later.
+The promise had to change as well, because no single payment goes to Alice any more. What does she want now? That
+the order as a whole never loses value. So `fair` adds up what the order is worth to her: the Gold that is left, at
+her own price, plus the Usd that people have paid. Only `cancel` can lower this. Unlike `paid`, it doesn't name
+`take`, so it also covers every action that someone may add later. We'll prove it by hand in chapter 7.
+
+Which of the two contracts should you use? If a state is used only once, like the sale of a painting, pay directly.
+If many people use the same one, let the money pile up. Vow doesn't choose for you.
 
 ## Try it
 
-1. Add an expiry to `market.vow`: a field `until: Time`, and `take(n) by anyone, before until`. Which fact
-   does the script gain?
-2. In `pile.vow`, what does the compiler say if `price.asset` is missing from `holds`?
+1. Alice wants her order to expire. In `market.vow`, add a field `until: Time`, and let people take Gold only
+   `before until`. What does the script check in addition?
+2. In `pile.vow`, remove `price.asset` from `holds`. What does the compiler say?
 
 <details>
 <summary>Answers</summary>
@@ -211,6 +242,9 @@ $ vow rules expiring.vow | grep until
   fact order.until - now.until >= 0
 ```
 
+In chapter 1, `after day` was a check of `now.from`, the *start* of the validity interval. `before until` is a check
+of `now.until`, which is its *end*. The next chapter is about this difference.
+
 ```diff
 # wrong.vow, from pile.vow
 -state Order(maker: Party, give: Asset, price: Price) holds give, price.asset, staked by maker
@@ -222,7 +256,7 @@ $ vow check wrong.vow
 wrong.vow:7:3: `order` doesn't say that it can hold this asset. Add it to the `holds` of `Order`.
 ```
 
-The first one compares the *end* of the validity interval. The next chapter is about this.
+People would pay Usd into an order that doesn't count its Usd. The compiler refuses it, and tells you what to add.
 
 </details>
 

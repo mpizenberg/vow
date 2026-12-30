@@ -1,18 +1,14 @@
 # 10. Who may act
 
-So far, people were a `Party` or an `Owner`. This chapter has all the ways to say who.
+A sailing club keeps 900 ada in a contract. Alice, Bob and Carol run the club. Any of them should be able to pay for
+small things, like a new rope. But nobody should be able to empty the fund alone. How do you write "two of the
+three", and how much harm can one of them do?
 
-| Type | Stored as | Can approve | Can be paid |
-| --- | --- | --- | --- |
-| `Key` | a key hash | by signing | no |
-| `Owner` | a key or a script | by signing, or by running | no |
-| `Party` | an address | with its payment part, like an `Owner` | yes |
-| `Stealth` | two points of a curve | by proving a secret | no |
+Up to now, one person approved each action, or anyone could do it. Real contracts need more: groups, other
+contracts, people who have to be paid back, and people who don't want to be recognized. We'll take them one after
+the other, and each time ask who could get stuck, or be cheated.
 
-Take the least that works. An agent that signs for a treasury is a `Key`. An owner that may be another
-contract, such as a multisig, is an `Owner`. Only someone who will be paid has to be a `Party`.
-
-## Several people
+## Two out of three
 
 ```vow
 # treasury.vow
@@ -39,8 +35,13 @@ promise careful: only close, pay lower fund.ada
 promise slow: only close, renew lower fund.spent
 ```
 
-`by 2 of owners` takes a group from a list. `by 2 of [a, b, c]` names it on the spot, and `by a, b` needs
-everybody.
+`by 2 of owners` means that two people from this list have to approve. (If the people aren't in a list, you can also
+name them: `by 2 of [a, b, c]`.) With two approvals, they can take everything. With one, a person can `pay`, but
+only up to the `limit`. The fund remembers in `spent` what they have paid today. A day later, anyone can `renew` it,
+and then they can spend the limit again.
+
+The owners are a `List<Key>`. A `Key` is the simplest kind of person. They can sign, and that is all. Until now we
+used `Owner`, who can also be a script, and `Party`, who can also be paid. The club only needs signatures.
 
 ```
 # treasury.journey
@@ -74,10 +75,13 @@ line 10: fee 169_241, 315 bytes, cpu 0, mem 0  rejected: Fund is not well-formed
 total fee 975_902
 ```
 
-`alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
+Bob pays Dan 60 ada for the rope. A second payment would exceed the limit of 100, so he has to wait for the next
+day. Then Alice tries to close the fund alone, and can't. `alice and bob` do it together, so both of them sign.
 
-The last line is about a fund with one owner. `2 of owners` could never close it, so it isn't well-formed.
-Does a well-formed fund mean that two different people have to agree? Try a fund with three entries.
+The last line is a fund with a single owner. Two of the owners could never approve anything, because there aren't
+two. It isn't well-formed, so a wallet would warn you before you put money into it.
+
+So a well-formed fund always needs two people to agree, right? Look at this list:
 
 ```
 # twins.journey
@@ -95,21 +99,29 @@ line 3: fee 188_676, 511 bytes, cpu 6_765_335, mem 21_372
 total fee 360_557
 ```
 
-Alice alone can close this fund. A wallet offering *two distinct signers* must also check that the
-keys in the list are distinct. Read the actual list before funding the account.
+Alice is in the list twice, so she counts twice, and closes the fund alone. The contract does what it says: two
+*entries* of the list have approved. Whether they are two different people depends on the list. So before the club
+puts its money in, everybody should look at the names in it. A good wallet would do this for them.
 
-If an `Owner` is a script, it approves by *running* in the same transaction, which a withdrawal of zero from
-its reward account makes it do. This is how a Vow contract asks another contract, written in any language,
-for permission.
+> **Inside the compiler.** Couldn't Alice cheat like this with a correct list, and point to her own entry twice? No.
+> The transaction says which entries approve, and their positions have to increase. The script doesn't compare the
+> entries with each other, though. This would cost something each time that anyone uses the fund, to prevent a
+> mistake that you can see once, when it is created.
 
-> **Inside the compiler.** The redeemer gives the position of each member in the list. The positions have to
-> increase. Otherwise one owner could give their position twice and be two people. A person who appears
-> twice *in the list* does count twice. The list is the owner's choice, and checking it would cost everybody
-> something.
+## When a contract is the owner
 
-## People that a state remembers
+What if the club's money should belong to another contract, for example a vote of all its members? Then the owner
+isn't a key but a script. A script can't sign, but it can *run*. An `Owner` can be either of the two. If it is a
+key, it approves by signing. If it is a script, it approves by running in the same transaction, and accepting it.
+(To make it run, the transaction withdraws zero ada from the script's reward account.)
 
-In an auction, each new bid pays back the one before:
+So the other contract decides whether to approve. It can be written in any language. This is how a Vow contract
+works together with the rest of the world.
+
+## Paying back someone you don't know
+
+Alice auctions a violin. People bid in Usd, and leave their bid in the contract. When someone bids more, the one
+before gets their money back:
 
 ```vow
 # auction.vow
@@ -132,9 +144,15 @@ promise refunded: raise -> bidder : lot.money money
 promise rising: only settle lowers lot.money
 ```
 
-Mallory wants to stop the auction. Suppose she could bid one unit and provide an address with a
-short payment hash. The next bidder couldn't pay her back. Settlement would also have to send
-the item to that impossible address. Both ways out would be blocked.
+The bidder has to be a `Party`, because they get paid. And `who` is chosen by whoever bids. Do you see what a thief
+could do with this?
+
+Mallory bids 1 Usd, and as her address she gives something that isn't one, for example a key hash that is too short.
+The next bidder would have to pay her back, but the ledger refuses an output to such an address. So nobody can ever
+outbid her. The auction can't end either, because the violin would have to go to her. She doesn't gain anything, but
+Alice gets neither her violin nor any money.
+
+Does our contract allow this?
 
 ```console
 $ vow check auction.vow
@@ -153,24 +171,27 @@ Lot: raise
   pays lot.money: paid:0:lot.money to lot.bidder
 ```
 
-`a real value` in the rule for `raise` is the answer: **a `Party` that an action stores must get something
-in the same transaction**, if only their change. The ledger accepted this output, so it will accept the next
-one.
+It doesn't. One of the facts is `raise.who is an address`. You haven't written it, because the compiler adds it to
+every action that stores a `Party`.
 
-> **Decision: let the ledger check addresses.** The script could check the shape of the address itself. This
-> takes about 100 bytes of script, which every user would pay for in every transaction. Over the journey of
-> [`loans`](../../protocols/loans.vow), that was 80,000 lovelace against 29,000. The cost is odd when you
-> meet it: if you name someone who takes no part in the transaction, they get a small gift.
+How can a script know that an address is real? It uses the ledger. Whoever bids has to include an output for `who`
+in the same transaction. The ledger accepted this output, so the address is real, and the next payment to it will
+work too. Normally this costs nothing, because the bidder gets some change anyway.
 
-An `Owner` may be a script that never gets paid, so for owners the script does check the shape.
+> **Decision: let the ledger check addresses.** The script could also look at the address itself, and check that
+> everything has the right length. That takes about 100 bytes of script, and everybody would pay for them in each
+> transaction. In the journey of [`loans`](../../protocols/loans.vow), this came to 80,000 lovelace, instead of
+> 29,000. But there is one odd effect. If you bid in the name of a friend who has nothing to do with the
+> transaction, your friend gets a small present. An `Owner` never needs to be paid, and may be a script that can't
+> be, so for owners the script does look at the length.
 
-## Whose ada is it?
+## Who votes with the ada?
 
-`staked by` decides who delegates and votes with the ada of a state. It names a field, and if that field is
-an `Owner`, it isn't in the datum at all: the address of the UTxO holds it. So all positions of a person can
-be found by their stake credential.
+Ada in a contract can still be delegated to a stake pool, and it can vote. Who decides about that? In chapter 2 we
+wrote `staked by seller`, and it was Alice, because the ada was hers. The compiler puts her staking credential in
+the address of the UTxO. This also makes it easy for her wallet to find all her sales.
 
-Often the protocol doesn't care who that is, or if there is anyone at all. It only has to respect the choice:
+Sometimes the contract doesn't care who it is. Here is a jar for tips:
 
 ```vow
 # jar.vow
@@ -186,8 +207,8 @@ empty by owner
   jar -> anywhere : rest
 ```
 
-With `staked by anyone`, whoever creates the state picks a staking credential, or none. Alice lets Carol vote
-with one jar, and nobody with the other:
+`staked by anyone` lets the person who creates the jar choose. Alice has two of them. She lets Carol vote with the
+first one, and nobody with the second:
 
 ```
 # jar.journey
@@ -207,35 +228,43 @@ line 5: fee 186_528, 561 bytes, cpu 7_107_392, mem 25_394
 total fee 722_181
 ```
 
-Bob fills both jars, but he can't change who votes with them. The choice lasts as long as the state, even if it
-becomes a state of another kind that is `staked by anyone`. It takes no field, because the address holds it. If an
-action needs to change it, or a rule needs to name that person, use a field: `voter: Owner` and `staked by voter`.
+When Bob puts a tip in, he builds the transaction, and creates the UTxO with the new amount. Could he put his own
+staking credential there, and vote with Alice's ada? No. The script compares the whole address with the old one, so
+the choice stays for as long as the jar exists.
 
-When an action creates the state, whoever builds that transaction picks, and that may be a stranger. Name a
-field if it should be someone in particular.
+And if you write nothing? Then nobody votes, and nobody can delegate. For a pool, this is the only fair choice,
+because the ada belongs to everyone in it.
 
-Without `staked by`, nobody decides. That is the default because the ada of a pool belongs to everyone. If
-the choice were open, whoever creates the pool could vote with all of it, and nothing in the source would say so.
+> **Decision: nobody, unless you say so.** The compiler could have left the choice open. Then whoever creates a pool
+> could vote with all the ada that others put into it, and nothing in the source would tell you.
 
-> **Decision: never give it to nobody in silence.** The staking part is compared in every new state, like
-> the rest of the address. If it were not, someone who continues your order could put their own credential
-> there, and vote with your ada.
+Two details for later. If the staker should be able to change, or if a rule has to mention them, make it a field, as
+in `voter: Owner` and `staked by voter`. And with `staked by anyone`, if an *action* creates the state, then whoever
+builds that transaction makes the choice. That may be a stranger. So use a field if it matters.
 
-## Someone who stays hidden
+## Someone who doesn't want to be recognized
 
-Alice wants to receive several gifts without putting the same public identifier on every purse.
+Alice receives gifts from many people. If every gift names her key, everybody can add up what she gets, and see
+where it goes. She would prefer that nobody can tell which gifts are hers. But she still has to prove that they are,
+or she couldn't spend them.
 
 ```vow
 # purse.vow
 protocol Hidden
 
-state Purse(owner: Stealth) holds ada
+state Purse(owner: Stealth)
 
 spend by owner
   purse -> anywhere : rest
 
 promise spendable: owner can spend
 ```
+
+A `Stealth` is an owner who looks different each time. Here is how it works. Alice has a secret number `x`, and
+publishes two values, `g` and `g^x`. Nobody can compute `x` from them. When Bob wants to give her something, he
+picks a random number `d`, and stores `g^d` and `g^xd`. The next person picks another `d`, and stores two completely
+different values. Only someone who knows `x` can see that both belong to the same person. To spend the gift, Alice
+proves that she knows `x`, without telling it.
 
 ```
 # purse.journey
@@ -256,37 +285,47 @@ line 4: fee 207_357, 673 bytes, cpu 267_322_216, mem 16_377
 total fee 379_238
 ```
 
-Alice publishes two points, `g` and `g^x`, where only she knows `x`. Bob picks a random `d` and stores
-`(g^d, g^xd)`. With fresh randomness, two purses don't display the same owner.
-Bob still knows whom he paid, and amounts or later spending can reveal connections. To spend,
-Alice proves that she knows `x` without telling it.
+Bob made the purse, so he knows `d`. But he doesn't know `x`, and can't spend it.
 
-Bob made this purse, and the second line of the journey shows that he can't spend it. He knows `d`, but not
-`x`, so his proof is wrong.
+Be careful with the word "hidden", though. Bob knows whom he paid. And if Alice spends two gifts in one transaction,
+or receives a very unusual amount, others can guess that they belong together. It also costs more: look at the CPU
+of the last line, and compare it with the box of chapter 1. Almost all of it is spent on this proof.
 
-It costs much more than a signature: compare the CPU with chapter 1. Nearly all of it is arithmetic on the
-curve.
+> **Decision: a type, not a function.** Our first idea was a function `proves(...)` to call in a `require`. As a
+> type, `Stealth` works wherever one owner approves, so any protocol can have hidden owners. It can't be part of a
+> group, and it can't be used in `staked by`. The proofs of promises didn't change at all, because all they have to
+> know is that someone approved. The idea comes from [Seedelf](https://github.com/logical-mechanism/Seedelf-Wallet),
+> and [seedelf.vow](../../protocols/seedelf.vow) is that whole wallet in a few lines.
 
-> **Decision: a type, not a function.** The first idea was a builtin `proves(...)` to call in a `require`.
-> As a type, a `Stealth` goes wherever one owner approves, so any protocol can have hidden owners. It can't
-> be in a group or in `staked by`. The proofs of promises did not change at all: they only know that someone
-> approved. This idea comes from [Seedelf](https://github.com/logical-mechanism/Seedelf-Wallet), and
-> [seedelf.vow](../../protocols/seedelf.vow) is the whole wallet.
+## Which one to use
+
+| Type | It is | It approves by | It can be paid | Use it for |
+| --- | --- | --- | --- | --- |
+| `Key` | a key hash | signing | no | people who only sign, such as the officers of a club |
+| `Owner` | a key or a script | signing or running | no | anyone who has something in a contract, and may be a contract too |
+| `Party` | an address | the same, with the payment part | yes | whoever has to be paid |
+| `Stealth` | two points of a curve | proving a secret | no | someone who doesn't want to be recognized |
+
+Take the simplest one that does what you need. Each of the others asks something more, either from the script or
+from whoever uses it.
 
 ## Try it
 
-In `treasury.vow`, one owner can pay up to the limit each day. Is it true that they can never pay more than
-one limit in 24 hours?
+In `treasury.vow`, one person can pay up to the limit each day. So can they never pay more than one limit within 24
+hours?
 
 <details>
 <summary>Answer</summary>
 
-No. They can pay the limit just before `renew` is possible, then renew, and pay it again: two limits within
-seconds. It is worse after a quiet time. `after today` stops a date in the future, not an old one. After ten
-idle days they can renew ten times in a row, and pay a limit each time. No promise is broken, because none
-said this.
+They can. Bob pays 100 ada just before midnight, so to speak. A second later the day is over, he renews, and he pays
+another 100. That is two limits within seconds, and perhaps the club can live with that.
 
-To stop the second, bind `today` from both sides, as in chapter 4:
+But there is something worse. `renew` requires a `today` that is a day later than the last one, and that has already
+passed. It doesn't have to be *today*. Say that nobody has used the fund for ten days. Then Bob can renew it with
+the date of nine days ago, pay the limit, renew it with the date of eight days ago, pay again, and so on. In a few
+minutes he spends ten limits. No promise is broken, because we never promised anything about this.
+
+It is the lesson from chapter 4 once more: when someone chooses a time, limit it on both sides.
 
 ```diff
 # bound.vow, from treasury.vow
@@ -301,8 +340,9 @@ careful: proved
 slow: proved
 ```
 
-And why `after today` at all? Without it, someone could renew with a `today` a thousand years from now. Once
-that period's limit is spent, nobody could pay again, except by closing the fund.
+And why did we need `after today`? Without it, Bob could go the other way. He renews the fund with tomorrow's date
+and pays the limit, then with the date after it, and so on. The dates never run out, so he could empty the fund in
+one evening.
 
 </details>
 

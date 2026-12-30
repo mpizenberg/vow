@@ -1,9 +1,19 @@
 # 11. Facts from outside
 
-A Vow contract can't see the rest of the transaction. It only knows its own states, its own flows, and who
-approves. To let anything else in, there is one word: `given`.
+Alice wants 30 dollars for a painting, and the buyer pays in ada. How many ada is that?
 
-Alice sells a painting for 30 dollars, paid in ada:
+You can look it up. A script can't. It only sees its own transaction, and there is no price of the dollar in it. The
+buyer could tell it, but the buyer would say that a dollar is worth very little. So the price has to come from
+someone else, and the contract has to say who that is.
+
+In Vow, there is one word to let such information in: `given`. In this chapter, we'll use it for the price of a
+dollar, and see what happens when this price is old, or zero, or missing. Then we'll use the same word for something
+quite different: a token that brings its own rules along.
+
+## The price of a dollar
+
+Some people publish prices on the chain. Such a service is called an *oracle*. It keeps a UTxO with the current
+price in its datum. How do you recognize it? By a token that only the oracle has:
 
 ```vow
 # dollars.vow
@@ -29,8 +39,11 @@ cancel by seller
 promise recovered: seller can cancel
 ```
 
-`given quote: Quote from oracle` reads a UTxO that holds the token `oracle`, and takes its datum as a
-`Quote`. It is a reference input: it isn't spent, so everybody can read it at once.
+`given quote: Quote from oracle` means: there is a UTxO with the token `oracle`, take its datum as a `Quote`, and
+call it `quote`. The UTxO is only read, not spent. So a hundred people can use the same price at the same time.
+
+A quote has a price, and the time at which it was published. In a journey, you write what the oracle says after
+`given`:
 
 ```
 # dollars.journey
@@ -58,24 +71,31 @@ line 8: fee 194_843, 675 bytes, cpu 13_306_028, mem 41_277
 total fee 368_924
 ```
 
-What unit is the price in? A flow in `ada` counts lovelace, so this feed quotes **lovelace per
-dollar**. The successful purchase pays 30 × 2,000,000 = 60,000,000 lovelace. A `Ratio` doesn't
-encode those units. Check the feed's convention and choose an asset that only that feed controls.
+Bob's transaction is always valid from 900,000 to 1,000,000. Look at what he tries:
 
-Ask for the oldest *and* newest usable timestamp. At the end of the interval the quote must be
-at most ten minutes old, so it must be dated at least 400,000. At the start it must already
-exist, so even 950,000 is too late. Without the lower bound on age a future quote passes the age
-test. Without the price check the seller could receive just the minimum ada.
+- **Line 5: an old price.** It is from 100,000, which is up to 15 minutes ago. Prices change, and Bob would love to
+  choose the best one of the last year. So a quote can't be older than ten minutes.
+- **Line 6: a price from the future.** It is from 950,000, and it may be only 900,000 now. This one is easy to
+  forget. A quote from the future is certainly not older than ten minutes, so it needs a check of its own.
+- **Line 7: a price of zero.** Then 30 dollars are 0 ada, and Bob would get the painting for almost nothing.
+- **Line 8: a good one.** The price is 2,000,000, so Bob pays 60,000,000.
 
-A fact says *who* stated something: whoever holds that token. It doesn't say that it is true. The compiler
-keeps track of this for you. Every fact that a protocol relies on is in the output of `vow build`:
+But 60,000,000 of what? A flow in `ada` counts lovelace, so this oracle has to publish how many *lovelace* a dollar
+is worth. That is 60 ada. If it publishes ada instead, Alice gets 60 lovelace. Nothing in the contract would tell
+you, because a `Ratio` is just a number. So before you trust an oracle, read what its numbers mean.
+
+## Whom do you believe?
+
+A fact tells you *who* said something. It doesn't tell you that it is true. If the oracle publishes a wrong price,
+or somebody steals its token, the contract believes them. No proof can change that. What the compiler can do is to
+list what you rely on, so that nobody can say they didn't know:
 
 ```console
 $ vow build dollars.vow dollars.journey | grep believes
     "`buy` believes what the holder of `oracle` publishes as `quote`"
 ```
 
-And a promise that someone *can* do something fails if a fact is needed, because an oracle can stop:
+An oracle can also just stop. What happens to the painting then? Let's promise that anyone can buy it:
 
 ```diff
 # wrong.vow, from dollars.vow
@@ -87,20 +107,20 @@ $ vow check wrong.vow | grep sold
 sold: NOT PROVED for buy also needs a statement from outside.
 ```
 
-This one is good to know but no disaster. `recovered` is what counts: if the oracle dies, Alice gets her
-painting back. For each protocol with an oracle, ask what people can still do without it. In
-[lending.vow](../../protocols/lending.vow), a borrower can always repay.
+If the oracle disappears, nobody can buy. That is a pity, but Alice doesn't lose anything, because `recovered` is
+proved: she can take her painting back without any price. That is the question to ask about each contract with an
+oracle: **what can people still do without it?** In [lending.vow](../../protocols/lending.vow), for example, a
+borrower can always repay, and get their pledge back.
 
-> **Decision: facts are the only door.** A `given` is as visible as a parameter, so a reader sees at once
-> what a protocol believes. Two consequences: no other contract in the transaction can weaken a Vow promise,
-> and none can make a Vow script refuse, except by running into the shared limits on size and execution units.
-> The price is that you can't write "only if that other script does X". The other side has to publish a fact,
-> or approve as an `Owner`.
+> **Decision: facts are the only door.** A Vow contract sees its own states, its own flows, who approves, and what
+> is `given`. It sees nothing else of the transaction. So you know at once what a contract believes, and nothing
+> that another contract does in the same transaction can break a promise. The price is that you can't write "only if
+> that other script does this". The other side has to publish a fact, or approve as an `Owner`, as in chapter 10.
 
-## A quote of zero
+## Dividing by a price
 
-What if the quote is the other way around, in dollars per lovelace? Remove the explicit price
-check as well. Will the script accept a zero quote now?
+Other oracles publish the price the other way around, as dollars for one lovelace. Then we have to divide by it.
+Let's also remove the check for zero, and see what happens:
 
 ```diff
 # inverse.vow, from dollars.vow
@@ -127,20 +147,25 @@ Sale: buy
   pays ada: paid:0:ada to sale.seller
 ```
 
-The rule now has `-1 + quote.price.num >= 0`. The price has to be above zero, because the contract divides
-by it. You didn't ask for that.
+We didn't ask for it, but `-1 + quote.price.num >= 0` is there: the price has to be above zero. The compiler added
+this because we divide by the price.
 
-Think of a state that pays out at most `n / price`. After multiplying out, the script checks `got * price <=
-n`. At a price of zero this is always true, and anyone can take everything.
+It is more than a formality. Remember from chapter 3 that a script never divides. To check that someone gets at most
+`n / price`, it multiplies instead, and checks `got * price <= n`. Now let the price be zero. Then the left side is
+zero, whatever they get. The check always passes, and anyone could take everything.
 
-> **Inside the compiler.** Divisions disappear when both sides are multiplied by the divisor. This is only
-> right if the divisor is positive. A quotient in Vow remembers everything it was divided by, and each such
-> divisor is kept above zero, by a proof or a check. Adversaries found thefts here, in earlier versions: a
-> supply of zero and a stated price of zero both gave everything away.
+> **Inside the compiler.** Two thefts in earlier versions came from this, one with a supply of zero, and one with a
+> published price of zero. Now a quotient remembers everything that it was divided by, also when it is used in a
+> larger formula. Each of these divisors has to be above zero, and is either proved or checked.
 
-## Rules that a token carries
+## A token that brings its rules along
 
-An issuer wants to be able to freeze its token. Who holds the token, and how does a transfer find the rules?
+A company issues a token, and wants to be able to freeze it, for example after a theft. For normal tokens on
+Cardano, this isn't possible. Once a token is in a wallet, no script is asked when it moves.
+
+So these tokens never go to a wallet. They always stay in a contract, in a UTxO that says who owns them. We call it
+a `Holding`. To send tokens, you move them from your holding to a holding of someone else, and then a script does
+run. It can look at the rules first. Where does it find them?
 
 ```vow
 # coin.vow
@@ -176,17 +201,15 @@ promise sole: only transfer lowers holding.token
 promise inside: never lowers total holding.token
 ```
 
-The tokens are the claim of a state that holds their rules. They never go to a wallet. They live in a
-`Holding`, whose owner is the staking part of the address, as in CIP-113.
+The answer is in `transfer`: `given law: Rules from token`. This is the same `given` as above, but now it reads a
+*state*. It finds the `Rules` through the token itself.
 
-`given law: Rules from token` reads a *state* as a fact. How does the script know that these are the right
-rules? By chapter 5: a state keeps most of its claims. So the UTxO that holds more than half of all `unit`
-is the one and only state that issued them. The token itself leads to its rules, and there is nothing to
-look up in a registry.
+How does this work? The tokens are a claim, `unit`, of the state that has the rules. In chapter 5, we saw that a
+state always keeps more than half of its claims, and that nobody can fake this. So whoever has a token can recognize
+the state that it comes from: it is the one UTxO that holds most of them. Bob can't show the script some other
+`Rules`, in which nothing is frozen, because that state wouldn't hold the right tokens.
 
-This works because `unit` is a claim. Someone can put any other token of their own in a `Holding`, and then
-they also decide what its rules say. That harms nobody else, but don't take a `Holding` for proof that its
-token is a `unit`.
+`freeze` changes one field in one UTxO, and from then on every transfer in the world reads it and fails.
 
 ```
 # coin.journey
@@ -220,20 +243,27 @@ line 10: fee 188_439, 509 bytes, cpu 7_863_771, mem 24_947
 total fee 1_430_483
 ```
 
-Follow the ada as well as the tokens. Bob has 700 units left after his first transfer. Closing
-then would let him take the tokens outside the rules. Once he transfers all 700, the empty
-holding still has its ada. `close` gets it back. Chapter 12 checks what happens if you weaken this
-exit.
+Bob gets 1,000 units and sends 300 to Carol. While the token is frozen, he can't send any. After that, he tries to
+close his holding with 700 units inside. If this worked, the tokens would leave the contract, and no rule could
+reach them any more. So he first has to send them to Dan. Then his holding is empty, and closing it gives him his
+ada back.
 
-> **Decision: no registry.** CIP-113 keeps a sorted list on chain, from each policy to its rules. Vow needs
-> none, and nobody has to maintain one. In exchange, all tokens of this protocol have the same policy,
-> their names are hashes, and wallets that look in the CIP-113 registry won't find them. This is the
-> clearest case in the language where being elegant means being incompatible.
+The two promises say this in general. In chapter 12, we'll look at what they mean, and what happens when `close`
+forgets its check.
+
+One warning. A `Holding` can hold any token. Mallory can create a token of her own, with rules that she likes, and
+put it in a `Holding`. That doesn't harm anyone who has a `unit`. But if someone shows you a holding, check which
+token is in it.
+
+> **Decision: no registry.** Cardano has a standard for such tokens, CIP-113. It keeps a sorted list on the chain,
+> which says for each token where its rules are. Vow doesn't need such a list, so nobody has to maintain it. But the
+> names of our tokens are hashes, and all of them come from one policy. A wallet that looks for them in the list of
+> CIP-113 won't find them. Nowhere else does Vow choose so clearly to be simple rather than compatible.
 
 ## Try it
 
-A state can only be read as a fact if it has a claim. What does the compiler say about `given law: Holding
-from token`, and what would go wrong if it accepted this?
+`given law: Rules from token` reads a state that has a claim. What does the compiler say if you try to read a
+`Holding` instead? What could go wrong if it allowed that?
 
 <details>
 <summary>Answer</summary>
@@ -250,7 +280,8 @@ $ vow check wrong.vow
 wrong.vow:22:3: `Holding` has no claim, so nothing tells a real one from a fake.
 ```
 
-Anyone can make a `Holding` with any fields, so reading one would prove nothing.
+A `Holding` has no claim. No script runs when someone creates one, so anyone can make one that says whatever they
+like. Reading it would be like asking the buyer for the price of a dollar.
 
 </details>
 

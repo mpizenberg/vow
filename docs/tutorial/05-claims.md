@@ -1,6 +1,15 @@
 # 5. Shares of a pool
 
-Many people put Gold in a common pool. Each gets shares, and can take their part out at any time.
+A group of friends put 1,000 Gold in a common pool, and got one share for each. The pool has done well, and now
+holds 1,500 Gold. Bob wants to join with 300 Gold. How many shares should he get?
+
+Not 300. There would be 1,300 shares for 1,800 Gold, so his part would be worth 415 Gold. He would have taken 115
+from the others, just by joining. Each share is worth 1.50 Gold now, so 300 Gold should buy 200 shares. In the same
+way, if Carol leaves and returns 100 shares, she should get 150 Gold.
+
+Up to now, each state belonged to one person. From here on, many people have something in the same one, and they
+don't know or trust each other. In this chapter we'll build this pool, find out how one check protects everybody in
+it, and see how a script can tell the real pool from a fake.
 
 ```vow
 # vault.vow
@@ -25,18 +34,23 @@ promise fair: never lowers pool.asset / share.supply
 promise exit: anyone can redeem(s)
 ```
 
-- A **claim** is a token that a state issues and takes back. Issuing shares sends them out of the pool.
-  Redeeming shares returns them. `share.supply` counts only those outside the pool.
-- `as share_name` gives the token the name that people see in their wallets. It is a parameter, of type `Bytes`,
-  because a vault for Gold and one for Usd need different names. Alice's journey below picks `"vGOLD"`. The contract
-  itself says `share`, an asset like `asset`. A name that never changes can be written in place: `as "vGOLD"`.
-- `new pool` creates the state. In the same action, later flows call it `pool`. Without `new`, `pool` is one that
-  already exists. A `Box` or a `Sale` needed no action to create it: no script runs then, so nothing would check
-  one. Creating a pool mints its shares, so the minting policy runs, and `open` says what it checks. Anyone
-  can still put Gold at the pool's address by hand, but without the shares no script takes it for a pool.
-- The Gold of a `deposit` comes from `anywhere`, and the shares go `anywhere`. Bob can bring the Gold while the
-  shares go to Carol. The script counts only what enters and leaves the pool.
-- `redeem` is `by anyone`. Whoever returns a share had it, and that is all the proof that is needed.
+The new idea is in the line that starts with `claim`. A **claim** is a token that a state gives out and takes back.
+Here it is a share of the pool. `share.supply` is the number of shares that people have. `as share_name` is the name
+that they see in their wallets. It is a parameter, because a vault for Gold and one for Usd need different names,
+and Alice will call hers `vGOLD`.
+
+Now read the actions with Bob's numbers. In `deposit`, `n` is 300 Gold, the supply is 1,000 and the pool has 1,500.
+So he gets 300 × 1,000 / 1,500 = 200 shares. In `redeem`, Carol returns 100 shares and gets 100 × 1,500 / 1,000 =
+150 Gold.
+
+Why can `anyone` redeem? Because whoever returns a share must have had it. The token is the proof, so there is no
+need to know who they are. This also means that shares can be sold, or given away, and the pool doesn't have to
+know.
+
+`open` creates the pool, and that is what `new pool` says. In the chapters before, creating a state needed no
+action, because no script runs then. Here one does. The shares are tokens that have to be minted, so a minting
+policy runs, and it checks what `open` says. Of course, anyone can still send some Gold to the pool's address. But
+without the shares, no script will take that for a pool.
 
 ```
 # vault.journey
@@ -63,14 +77,17 @@ line 8: fee 214_784, 1_072 bytes, cpu 9_434_909, mem 33_086
 total fee 828_194
 ```
 
-The last transaction returns all shares, and the pool ends there. You didn't have to write that. Alice also
-put in the ada that the pool's UTxO needed. Nobody could touch it until now, and the script doesn't check where
-it goes: whoever builds the last transaction decides. If the pool is in ada, it counts in `pool.asset`, and Alice
-got shares for it.
+`fair` is the promise for those who stay: whatever the others do, the price of a share never falls. `exit` is for
+those who want to leave: they always can.
 
-## The check is the promise
+In the last line of the journey, everybody leaves. The pool then ends, although no action says so: a pool without
+shares and without Gold would be of no use to anyone. There is still the ada that Alice had to put in, because every
+UTxO needs some. It couldn't be touched until now, and the script doesn't check where it goes. Whoever builds the
+last transaction decides.
 
-Three people can act on the pool in one transaction. What does the script verify for each of them?
+## One check for everybody
+
+In line 7, three people used the pool in one transaction. What does the script check for each of them?
 
 ```console
 $ vow rules vault.vow | head -8
@@ -84,33 +101,45 @@ Pool: deposit + redeem
   change share: net:share
 ```
 
-Nothing. It checks the total. `net:asset` is the change of the Gold in the pool, and `net:share` is the
-number of shares that came back, negative if more went out. The second fact is the whole contract:
+Nothing! There is one rule for `deposit + redeem`, and it doesn't mention anyone. It only looks at how much the pool
+has changed. The important fact is the second one:
 
     net:share * pool.asset + net:asset * share.supply  >=  0
 
-You can derive it on paper. Say that deposits bring `n` Gold for `q` shares, and withdrawals return `s`
-shares for `r` Gold.
+`net:asset` is how much Gold came in, and `net:share` is how many shares came back. They are negative if more went
+out.
+
+Try it with Bob and Carol from the beginning. He brings 300 Gold and she takes 150, so `net:asset` is 150. He gets
+200 shares and she returns 100, so `net:share` is -100. The pool had 1,500 Gold and 1,000 shares:
+
+    -100 * 1,500  +  150 * 1,000  =  0
+
+That is just enough. If Bob had asked for one more share, the result would be negative, and the script would refuse.
+
+Is this enough for *any* number of people? Use letters instead. Say that all deposits together bring `n` Gold for
+`q` shares, and that all withdrawals together return `s` shares for `r` Gold. If each group is treated correctly,
+then:
 
     deposit      q * asset   <=  n * supply
     redeem       r * supply  <=  s * asset
     ----------------------------------------------------------
     their sum    (s - q) * asset + (n - r) * supply  >=  0
 
-Try line 7. Deposits total 1,600 Gold, Alice takes out 1,000, and the opening price is one Gold
-per share. The script sees `net:asset = 600` and `net:share = -600`. The two terms cancel.
+`s - q` is `net:share`, and `n - r` is `net:asset`. So the sum is exactly what the script checks. It can't see who
+brought what, and it doesn't have to.
 
-The script can't see `n`, `q`, `r` or `s`, or who brought and took what. It sees `n - r` and `s - q`, the net
-changes, and that is all it needs. Now write the promise `fair` as "the share price afterwards is at least
-the price before", and multiply out the divisions. You get the same line. For this contract, *the script
-checks the promise*, and three limits on the number of shares.
+There is something else about this line. Write the promise `fair` as "the price of a share afterwards is at least
+the price before", and multiply until no division is left. You get the same line again. So in this contract, the
+script simply checks the promise. The other facts are about the number of shares, and we'll need them soon.
 
-> **Inside the compiler.** Eliminating unknown amounts from inequalities is an old method, Fourier-Motzkin
-> elimination. It is exact here: numbers `n`, `q`, `r` and `s` exist for a net change if and only if the
-> inequality holds. So a proof about this one inequality covers any number of people. There is no induction
-> over a list of actions, and no list in the redeemer.
+> **Inside the compiler.** We went from the two actions to their sum. The compiler also has to be sure of the way
+> back: whenever the sum is fine, there are amounts `n`, `q`, `r` and `s` that make each action fine. The method
+> that it uses, Fourier-Motzkin elimination, guarantees this. So one proof about one inequality is enough for any
+> number of people, and the redeemer doesn't need a list of who does what.
 
-You can see that the check is about the net effect if you add an action that only gives:
+## What the script allows without telling you
+
+Say that someone wants to make a present to the pool. Let's add an action for this:
 
 ```diff
 # gift.vow, from vault.vow
@@ -130,13 +159,16 @@ Pool: deposit + redeem + gift
   change share: net:share
 ```
 
-The name of the rule changed and nothing else. The script already accepted gifts. When you write a contract
-by hand, it is easy to believe that what you did not write is impossible. The rules show what the script
-really accepts.
+Compare it with the rule above. It has another name, and everything else is the same. The script accepted presents
+all along! It makes sense, because someone who brings Gold and asks for no shares only makes the others richer.
 
-## The two classic mistakes
+When you write a contract, it is easy to believe that what you didn't write is impossible. A script only refuses
+what fails its checks. So if you want to know what is possible, read the rules, and not only the source.
 
-One share per unit of Gold looks natural:
+## Two mistakes that others have made
+
+What if we do give one share for each Gold, as in the question at the beginning? It looks natural, and works as long
+as the pool hasn't earned anything:
 
 ```diff
 # wrong.vow, from vault.vow
@@ -152,15 +184,11 @@ fair: NOT PROVED for deposit + redeem, for example with redeem.s = 0, share.supp
 exit: proved
 ```
 
-It works until the pool earns something. Then a share is worth more than one unit, and new shares are too
-cheap. Play it on paper with small numbers. Alice opens with 1 Gold and 1 share, then gives the pool
-9 Gold for free. Bob deposits 10 Gold. At the old price he should get 1 share. The broken contract
-hands him 10, leaving Alice with a claim worth only 20/11 Gold.
+The example is the smallest pool in which this goes wrong. There is one share, and it is worth 2 Gold. Someone buys
+another one for 1 Gold. Now there are 3 Gold for two shares, so each is worth 1.50, and the first owner has lost
+half a Gold.
 
-The compiler's example is smaller still. The only share is worth 2 Gold. Someone buys another for 1 Gold, and
-now each is worth 1.50.
-
-The second mistake is rounding the wrong way:
+The second mistake is to round in favor of the person who leaves:
 
 ```diff
 # wrong.vow, from vault.vow
@@ -176,71 +204,90 @@ fair: NOT PROVED for deposit + redeem, for example with share.supply going from 
 exit: NOT PROVED for deposit + redeem, for example with share.supply = 2, redeem.s = 1, pool.asset = 1, `redeem` moving 1, a transaction valid from 0 to 1.
 ```
 
-> **Decision: rounding can still cost a depositor.** With a high share price, a small deposit can buy zero
-> shares. On chains with accounts this is the *inflation attack*: someone raises the price just before a
-> victim's deposit runs. Here, the wallet knows the exact result before anyone signs. If the pool changes in
-> between, the transaction fails. So Vow protects the pool, which can't refuse, and leaves people to
-> look at what they sign. A wallet should show it to them.
+Two shares are worth 3 Gold together, so each is worth 1.50. Someone returns one, and gets 2 Gold because of the
+rounding. The other share is now worth only 1.
+
+`exit` fails too, with 1 Gold for two shares. The first person who leaves would get all of it, and the other would
+have a share of nothing. The script doesn't let a pool get into this state, so it refuses, and the first person is
+stuck as well.
+
+> **Decision: rounding can still cost a depositor.** Rounding for the pool protects those who are in it. What about
+> someone who joins? If a share is worth 1,000 Gold and you deposit 999, you get zero shares for it. On chains with
+> accounts, thieves provoke this: they raise the price of a share just before your deposit runs. It is known as the
+> *inflation attack*. On Cardano, your wallet knows the exact result before you sign, and if the pool changes in the
+> meantime, your transaction fails. So Vow protects the pool, which can't refuse a bad deal, and leaves it to you to
+> look at what you sign. Wallets should show it.
 
 ## How a pool proves that it is genuine
 
-Anyone can lock Gold at the address of the vault, with any datum. So how does a script know that a pool is
-real? The usual answer is an authentication token, minted once and kept in the UTxO. A separate share policy would mint
-on deposits and burn on withdrawals.
+Alice's friends trust the pool because they know which one it is. But a script doesn't know. Anyone can send Gold to
+the address of the vault, with any datum they like, and it will look like a pool. How can a script tell the real
+one?
 
-Vow does both with one token. When a pool is created, *all* the shares that will ever exist are minted into
-it: 2^63 - 1 of them. Issuing shares moves some out. `share.supply` is what the pool no longer holds.
+The usual answer is an authentication token: you mint one token, only once, and keep it in the UTxO. Whoever has
+this token is the real pool. Then you need a second policy for the shares, which mints some at each deposit and
+burns some at each withdrawal.
 
-What if Mallory opens a second pool with the same script? She would get as many `vGOLD` as Alice's pool has, and
+Vow uses the shares for both. When the pool is created, *all* the shares that will ever exist are minted into it,
+2^63 - 1 of them. A deposit moves some of them out, and a withdrawal moves them back. So nothing is minted or burned
+in between, and `share.supply` is simply what the pool doesn't have any more.
+
+But what if Mallory opens a second pool with the same script? She would get as many `vGOLD` as Alice's pool has, and
 nobody could tell them apart. So this script only ever opens one. When Alice compiles it, one of her own UTxOs is
-written into it, and `open` has to spend that one. Only she can, and only once. `by anyone` means that `open` asks
-for no other approval.
+written into it, and `open` has to spend that one. Only she can do that, and only once.
 
-The facts about the supply are now clear. `-1 + final share.supply >= 0` says that shares remain. When all
-of them return, the pool ends, and another rule applies, `last deposit + redeem`, which `head` cut off here.
-
-The first fact is there to stop a thief. To see how, follow one sale, with small numbers: say that only 100
-shares exist. The pool holds 80 of them, so 20 are out in people's wallets. It also holds 600 Gold, so each of
-those 20 is worth 600 / 20 = 30 Gold.
+Now the shares can prove that a pool is real. But it takes some care, and that is what the first fact of the rule is
+for, `4611686018427387903 - share.supply >= 0`. It is there to stop a thief. To see how, let's follow one sale, with
+small numbers. Say that only 100 shares exist. The pool holds 80 of them, so 20 are out in people's wallets. It also
+holds 600 Gold, so each of those 20 is worth 600 / 20 = 30 Gold.
 
 Carol has 5 shares and wants to sell them. Their value changes whenever the vault earns something, and she doesn't
 want to update her price each time. So she locks them in a sale contract that asks the vault: it reads the pool as a
 reference input, and computes the price of a share as we just did. An honest buyer pays 5 × 30 = 150 Gold.
 
-Mallory, the dishonest agent of chapter 2, is back. She wants Carol's shares for almost nothing. She can't lower
-the price in the real pool, as `fair` promises. But Carol's contract only knows the pool that the buyer shows to
-it. So she makes a fake one, in which shares look worthless:
+Mallory, the dishonest agent of chapter 2, is back. She wants Carol's shares for almost nothing. She can't lower the
+price in the real pool, as `fair` promises. But Carol's contract only knows the pool that the buyer shows to it. So
+she makes a fake one, in which shares look worthless:
 
 1. She buys one real share, for 30 Gold. She now has the token that is supposed to prove that a pool is real.
 2. She sends it to the vault's address, with 1 Gold. Nobody can stop her, because no script runs when a UTxO is
    created. It looks like a very poor pool: it holds 1 share, so the other 99 seem to be out, for 1 Gold in all.
-3. She buys from Carol, and shows this fake as the pool. Each share seems to be worth 1 / 99 Gold, so
-   the contract lets her have all 5 for 1 Gold.
+3. She buys from Carol, and shows this fake as the pool. Each share seems to be worth 1 / 99 Gold, so the contract
+   lets her have all 5 for 1 Gold.
 
 The 5 shares are real. Mallory redeems them at the real pool for 150 Gold, and Carol has lost them.
 
 The mistake was to trust a single share, which anyone can buy. What can Mallory not buy? *More than half* of them.
-The vault never lets more than 49 of the 100 out. Even if she bought every share that people have, she couldn't put 51
-in her fake. So Carol's contract should ask for a pool with at least 51 shares, and only the real one has them.
+The vault never lets more than 49 of the 100 out. Even if she bought every share that people have, she couldn't put
+51 in her fake. So Carol's contract should ask for a pool with at least 51 shares, and only the real one has them.
 
 This works because the vault keeps its side of the deal, before and after each action. The first fact is the check
 before, `4611686018427387903 - share.supply >= 0`, and the last one is the check after: at most half of the shares
-are out. The compiler leaves one out only when another check implies it. Keeping them in costs nobody anything:
-they are shares that nobody bought, and they give no right to any Gold.
+are out. The compiler leaves one out only when another check implies it. Keeping them in costs nobody anything: they
+are shares that nobody bought, and they give no right to any Gold.
 
-> **Decision: shares are never minted after the start.** This saves one script execution and about 70 bytes
-> in every action, and no other token is needed. It has costs that you should know. An explorer shows a
-> supply of 2^63 - 1, whatever is really in circulation. And once the last share returns, this vault is over for
-> good: a new one has another script, so its `vGOLD` is another token.
+> **Decision: shares are never minted after the start.** This saves one script execution and about 70 bytes in every
+> action, and no other token is needed. It has costs that you should know. An explorer shows a supply of 2^63 - 1,
+> whatever is really in circulation. And once the last share returns, this vault is over for good: a new one has
+> another script, so its `vGOLD` is another token.
 >
 > There is also a limit: at most 2^62 - 1 shares can be out at once, about 4.6 × 10^18. Here a share never costs
-> less than one unit of Gold, so only a pool with more units than that could reach it. All the ada there can ever
-> be is 100 times less, in lovelace. A pool that can lose money comes closer, because its shares get cheaper and
-> a deposit buys more of them. At the limit, deposits are refused until someone withdraws. It never blocks a withdrawal.
+> less than one unit of Gold, so only a pool with more units than that could reach it. All the ada there can ever be
+> is 100 times less, in lovelace. A pool that can lose money comes closer, because its shares get cheaper and a
+> deposit buys more of them. At the limit, deposits are refused until someone withdraws. It never blocks a
+> withdrawal.
 
 ## Try it
 
-Set a launch time on `open`. Which script can enforce it when there is no pool input yet?
+1. The vault should open to the public on a certain day, so `open` shouldn't be possible before time 5000. There is
+   no pool yet at that moment. Does any script check this? Change `open`, and try it with a journey.
+2. The pool should keep a fee of 1% on withdrawals. Change `redeem`. Which of the two promises do you expect to
+   fail?
+3. Write a promise which says that only deposits and withdrawals change the number of shares. The form is
+   `only a, b move x`.
+
+<details>
+<summary>Answer to 1</summary>
 
 ```diff
 # launch.vow, from vault.vow
@@ -248,43 +295,29 @@ Set a launch time on `open`. Which script can enforce it when there is no pool i
 +open(n) by anyone, after 5000
 ```
 
-```diff
-# launch.journey, from vault.journey
--alice open(1_000_000) as vault
-+at 5000 to 5100: alice open(1_000_000) as vault
-```
-
-```console
-$ vow play launch.vow launch.journey | head -2
-Pool 683 bytes
-line 5: fee 198_642, 672 bytes, cpu 14_588_830, mem 41_511
-```
-
 ```
 # early.journey
 given asset = Gold
 given share_name = "vGOLD"
 
-at 4900 to 5000: alice open(1_000_000) as vault
+rejected at 4900 to 5000: alice open(1_000_000) as vault
+at 5000 to 5100: alice open(1_000_000) as vault
 ```
 
 ```console
-$ vow play launch.vow early.journey | head -2
+$ vow play launch.vow early.journey | head -3
 Pool 683 bytes
-line 5: fee 198_078, 672 bytes, cpu 11_638_609, mem 35_428  UNEXPECTED: rejected by Pool script
+line 5: fee 198_078, 672 bytes, cpu 11_638_609, mem 35_428  rejected by Pool script
+line 6: fee 198_642, 672 bytes, cpu 14_588_830, mem 41_511
 ```
 
-The minting policy sees the lower bound, even on the first transaction. The second journey
-still expects success, so opening early produces `UNEXPECTED`. Now change the exits.
+The minting policy checks it. It runs when the shares are minted, which is before any pool exists. For a state
+without a claim, like the box in chapter 1, nothing would check it.
 
-1. The pool should take a fee of 1% on withdrawals. Change `redeem`. Which promise could break? To repair
-   it, you may need `when`, which limits a promise to states in which a condition holds: `anyone can
-   redeem(s) when s < share.supply`.
-2. Write a promise that says that only deposits and withdrawals change the number of shares. `only a, b move
-   x` is the form.
+</details>
 
 <details>
-<summary>Answers</summary>
+<summary>Answers to 2 and 3</summary>
 
 ```diff
 # fee.vow, from vault.vow
@@ -304,12 +337,13 @@ exit: NOT PROVED for deposit + redeem, for example with `redeem` moving 0, share
 steady: proved
 ```
 
-The fee stays in the pool, so the price of the remaining shares rises, and `fair` holds. But `exit` is not
-proved, and the example shows why. Redeeming the only share would pay out `floor(1 × 99/100) = 0` Gold. The
-last unit would remain with no share giving a right to it. A pool only ends when it is empty, so this
-withdrawal is refused.
+The fee stays in the pool, so the shares of the others are worth more after each withdrawal, and `fair` holds. But
+`exit` fails, and the example shows why. There is one share left, and 1 Gold. The last person returns their share,
+and should get 99% of one Gold, which rounds down to nothing. So the pool would have 1 Gold, and nobody would own
+it. The script doesn't allow that, because a pool can only end when it is empty.
 
-Whoever is last can't return their last share. One way out is an action of their own, without the fee:
+It would be the same with a larger amount. Whoever is last always leaves the fee behind, so they can't leave at all!
+We need another way out for them, without a fee. After all, there is nobody left to pay it to:
 
 ```vow
 # fee.vow, continued
@@ -329,9 +363,12 @@ steady: NOT PROVED for close, for example with share.supply = 1, pool.asset = 1,
 out: proved
 ```
 
-`exit` still fails, as it should: it speaks of every withdrawal, also of the last. Add `when s <
-share.supply` to it. And `steady` fails now, because `close` changes the supply too. It has done its job: it
-told you that the list of ways in and out has grown.
+`out` is a promise with a condition: `when` says for which pools it has to be true. The last holder can always close
+the pool.
+
+`exit` still fails, because it speaks of all withdrawals, and so also of the last one. It needs a condition too. And
+now `steady` fails as well, because `close` also changes the number of shares. That is good news: somebody added a
+way out, and the promise noticed. Let's correct both:
 
 ```diff
 # exits.vow, from fee.vow
@@ -349,8 +386,8 @@ steady: proved
 out: proved
 ```
 
-The two `can` promises now cover every positive return up to the outstanding supply. The last
-holder pays no fee. A holder who can buy up all the shares can use that exception too.
+Together, `exit` and `out` cover everybody: those who leave while others stay, and the last one. Someone who can buy
+all the shares also gets out without paying the fee, but then they only pay it to themselves anyway.
 
 </details>
 

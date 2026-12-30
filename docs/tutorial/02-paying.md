@@ -1,6 +1,12 @@
 # 2. Paying someone
 
-Alice sells a painting at a fixed price. Whoever pays her gets it.
+Alice sells a painting for 50 ada. She doesn't want to be awake when a buyer comes, so she locks it in a contract:
+whoever pays her gets the painting.
+
+In chapter 1, the script didn't care where the ada went. Now it has to, because the buyer builds the transaction,
+and Alice isn't there to look at it. If the script forgets to check something, she wakes up without the painting and
+without the 50 ada. We'll look at three ways in which that could happen. The last one gets through although
+everything is proved.
 
 ```vow
 # shop.vow
@@ -16,27 +22,23 @@ cancel by seller
   sale -> seller : rest
 ```
 
-What is new:
+`buy` has two flows. The price goes from anywhere to the seller. The script doesn't care who pays, but it checks
+that she gets it. And what is in the sale goes anywhere, which means that the buyer decides. If nobody wants the
+painting, Alice can `cancel` and take it back.
 
-- `Party` is an address: someone who can approve, like the `Owner` of chapter 1, and who can also be paid.
-  An `Owner` can't be paid, because it doesn't say at which address.
-- `Money` is an amount of an asset, such as `50 Usd`. The compiler stores it as a policy, a name and a
-  number.
-- `staked by seller` puts Alice's staking credential in the address of the UTxO, so her ada keeps its
-  delegation and its vote while it is for sale. If her own address has none, neither has the sale. Without
-  `staked by`, the address has no staking credential. Either way, a transaction that keeps the state can't
-  change that. Otherwise, whoever builds it could vote with Alice's ada. Chapter 10 shows how to
-  let Alice pick someone else.
-- `sale -> seller : rest` gives what is left to someone by name. If anyone else could `cancel`, the script
-  would check that the seller gets it. Here the seller approves, so it doesn't: what people pay to
-  themselves is their business.
+There are three new words in the line of the state:
 
-`Sale` has no `holds`. That word lists the assets whose *amounts* matter to the protocol. Here the state
-holds whatever Alice puts in, and it only ever leaves as a whole.
+- `Party` is an address. In chapter 1, Bob was an `Owner`: he could approve, and that was enough. Alice also has to
+  be *paid*, so we need to know at which address.
+- `Money` is an amount of some asset, for example `50 Usd`. The number and the asset stay together. This will matter
+  at the end of the chapter.
+- `staked by seller` keeps Alice's staking credential in the address of the UTxO. So any ada that she puts in still
+  counts for her stake pool and her vote while the painting is for sale. Nobody else can change that. Chapter 10
+  comes back to it.
 
-## Two sales, one payment
+## Two paintings for the price of one
 
-Alice sells two paintings at the same price, and Bob buys both in one transaction:
+Alice sells two paintings, for 50 ada each. Bob wants both, and buys them in one transaction:
 
 ```
 # shop.journey
@@ -45,13 +47,14 @@ alice creates sale(alice, 50_000_000 ada) holding 1 Degas as degas
 bob buy() on monet, bob buy() on degas
 ```
 
-You know the danger. Each script looks for an output that pays Alice 50 ada. If both find the same one, Bob
-gets two paintings for the price of one. This is double satisfaction, the best known bug of Cardano
-contracts.
+You may already see the danger. The script runs twice, once for each painting, and both runs look at the same
+transaction. The first one asks: "Is there an output that pays Alice 50 ada?" There is. The second one asks the same
+question, and finds the same output. Both are happy, and Bob has two paintings for 50 ada. This is called *double
+satisfaction*, and it is the best known mistake in Cardano contracts.
 
-For these sales Vow requires one payment output per input. The output's datum is the reference
-of the UTxO being spent. An output that carries the reference of the
-Monet can't pay for the Degas.
+Vow prevents it by marking each payment. The datum of the output that pays Alice says which UTxO it is for. An
+output marked for the Monet can't pay for the Degas, so Bob needs two outputs. You don't have to think about it,
+because every payment is checked like this.
 
 ```console
 $ vow play shop.vow shop.journey
@@ -63,16 +66,14 @@ line 4: fee 198_333, 830 bytes, cpu 14_720_067, mem 35_624
 total fee 546_935
 ```
 
-`NEVER USED` is not an error of the contract. It says that the journey never tried `cancel`, so that part of
-the script has not been run. A journey is only as good as what it covers.
+Below the last transaction, `NEVER USED` tells you that no line of the journey tried to `cancel`. This isn't a
+mistake in the contract. It is a reminder that this part of the script hasn't been tested.
 
-> **Decision: payments go straight to people.** The alternative was to leave every payment in the protocol
-> until its owner collects it. That is the safest way, because even a careless contract in the same
-> transaction can't mistake the payment for one of its own. But collecting takes another transaction, which
-> costs at least 155,381 lovelace. Checking a direct payment costs a few thousand. So Vow pays directly and
-> marks the output. **One risk remains: another contract in the same transaction may be fooled by this
-> output, and count it as its own.** The compiler can't prevent that, so `vow build` lists it as an
-> assumption:
+The mark protects Alice from Vow contracts. But what if Bob's transaction also uses some other contract, written by
+someone else, that isn't as careful? That contract may look for an output that pays Alice 50 ada, and find ours. It
+would count our payment as its own, and Alice would lose what the *other* contract owes her. Our script can't
+prevent this, because it has no say in what other scripts accept. All that the compiler can do is to say so.
+`vow build` lists what a contract has to assume:
 
 ```console
 $ vow build shop.vow shop.journey | grep -A 4 assumptions
@@ -83,15 +84,20 @@ $ vow build shop.vow shop.journey | grep -A 4 assumptions
   ]
 ```
 
-> **Inside the compiler.** A payment is checked with "at least", not "exactly". Requiring the exact amount
-> costs the same, but it would refuse honest transactions, such as one that adds the ada that the ledger
-> wants in every output. The address and the datum are compared as whole values, because one comparison is
-> cheaper than several, and can't forget a field. The staking part of an address is a field that
-> hand-written contracts do forget.
+> **Decision: payments go straight to people.** We could have avoided this risk. If each payment stayed in a
+> contract until Alice collects it, no careless contract could mistake it for its own. But collecting takes one more
+> transaction, which costs at least 155,381 lovelace, and checking a direct payment costs a few thousand. We chose
+> the cheap way, which is also what people expect, and pay for it with this assumption.
 
-## Changing a state
+> **Inside the compiler.** Alice must get *at least* 50 ada, and not exactly 50. The exact check would cost the
+> same, but it would refuse honest transactions. For example, an output that pays in Usd also needs some ada,
+> because the ledger asks for it. And the script compares the whole address at once. This is cheaper than comparing
+> its parts, and it can't forget the staking part, which contracts written by hand sometimes do.
 
-Alice wants to change her price. A state changes with `becomes`:
+## Changing the price
+
+Nobody buys, so Alice wants to lower her price. She could cancel and create a new sale, but it is easier to change
+the one that she has. That is what `becomes` does:
 
 ```vow
 # shop.vow, continued
@@ -99,8 +105,10 @@ reprice(to: Money) by seller
   sale becomes sale(price: to)
 ```
 
-Fields that are not mentioned stay as they are, and so does everything that the state holds. Actions can
-take parameters, with a type. A natural mistake is to call this one `price`:
+Everything that you don't mention stays as it was: the seller, and the painting. An action can take parameters,
+which are chosen by whoever uses it. Here Alice chooses `to`.
+
+Why isn't it called `price`, like the field? Try it:
 
 ```diff
 # wrong.vow, from shop.vow
@@ -115,11 +123,13 @@ $ vow check wrong.vow
 wrong.vow:14:9: `price` is already a field of `sale`. Choose another name.
 ```
 
-> **Decision: a name means one thing.** Most languages let the inner `price` hide the outer one. Vow did
-> too, until an adversary who was asked to attack it wrote `require price >= order.price`, which compared
-> the buyer's number with itself. The rule costs you a second name now and then.
+> **Decision: a name means one thing.** In most languages, the inner `price` would hide the outer one, and Vow used
+> to do the same. Then someone who was asked to attack Vow wrote `require price >= order.price` in an action on an
+> `order`. It looks like a check on the buyer's price. But the buyer's parameter was also called `price`, and it hid
+> the one of the order, so the script compared the buyer's number with itself, and stopped nobody. Now you have to
+> find a second name from time to time, and this mistake can't happen.
 
-Look at the rules again:
+What does the script check when Alice changes the price?
 
 ```console
 $ vow rules shop.vow
@@ -133,13 +143,15 @@ Sale: cancel / reprice
   fact approved by sale.seller
 ```
 
-`cancel` and `reprice` share one rule, and all it checks is Alice's approval. The compiler noticed that with
-it she could take everything and start again with any price. So checking the new price would protect nobody.
-She pays for the smaller script.
+Look at the second rule. `cancel` and `reprice` have become one, and the only thing that it checks is Alice's
+approval. It doesn't even check that the new sale is well made! Has the compiler forgotten something? No. With her
+approval, Alice could take the painting out and start again with any price. So a check of the new price would
+protect nobody, and she would pay for it in each transaction.
 
-## Promising a payment
+## What Alice wants to know
 
-The buyer trusts the painting they see. Alice has to trust the contract. So these promises are for her:
+The buyer sees the painting before paying. Alice, on the other hand, has to trust the contract while she sleeps. So
+the promises are for her. She wants to be paid if someone buys, and to get her painting back if nobody does:
 
 ```vow
 # shop.vow, continued
@@ -147,8 +159,8 @@ promise paid: buy -> seller : price
 promise recovered: seller can cancel
 ```
 
-A payment promise uses the same arrow as a flow, with an *action* on the left: every `buy` gives the seller
-at least the price.
+`paid` looks like a flow, but it starts with an *action*: each time someone uses `buy`, the seller gets at least the
+price.
 
 ```console
 $ vow check shop.vow
@@ -156,12 +168,11 @@ paid: proved
 recovered: proved for every well-formed `Sale`
 ```
 
-The shop is safe. But promises are also there for its next version, which will be another contract with
-another hash, and whose author may only run `vow check` again. Would these two promises catch a mistake
-there?
+Both are proved, and this shop is safe. But these promises have a second purpose. One day somebody is going to
+change the contract, and run `vow check` again. If their version has a mistake, will the promises notice?
 
-Suppose that sellers ask for help with their prices. In the next version, each sale names an agent who can
-raise the price while the seller is away, but never lower it:
+Let's find out. Alice travels a lot, and would like someone to follow the market for her. So the next version has an
+agent, who can raise the price while she is away. Of course, the agent must never lower it:
 
 ```vow
 # agent.vow
@@ -187,8 +198,8 @@ promise paid: buy -> seller : price
 promise recovered: seller can cancel
 ```
 
-The agent is an `Owner` and not a `Party`, because they approve and the contract never pays them. `require`
-adds a condition that the script checks: here, that the new amount is at least the old one.
+The agent only approves and never gets paid by the contract, so an `Owner` is enough. `require` is a condition that
+the script checks. Here, the new amount can't be lower than the old one.
 
 ```console
 $ vow check agent.vow
@@ -196,14 +207,15 @@ paid: proved
 recovered: proved for every well-formed `Sale`
 ```
 
-Both promises are proved, and the script refuses a lower amount. Still, Mallory, the agent of Alice, can get
-the painting for next to nothing. **Can you see how?** Look for it before you open the answer.
+Everything is still proved, and the script does refuse a lower amount. Yet Mallory, who is Alice's agent, can get
+the painting for almost nothing. **Can you see how?** Take a minute before you open the answer.
 
 <details>
 <summary>Answer</summary>
 
-A `Money` is an amount *of an asset*, and `raise` only looks at the amount. So Mallory makes a worthless
-token, Junk, and "raises" the price from 50 ada to the same number of Junk. Then she pays it.
+A `Money` is a number *and* an asset, and `raise` only compares the numbers. So Mallory creates a worthless token of
+her own, which she calls Junk. She "raises" the price from 50 ada to the same number of Junk. Then she buys the
+painting, and pays with her Junk.
 
 ```
 # agent.journey
@@ -222,13 +234,16 @@ line 4: fee 194_050, 669 bytes, cpu 8_322_869, mem 20_660
 total fee 570_675
 ```
 
-Every script accepts.
+Every script accepts, and Alice has lost her Monet.
 
 </details>
 
-The two promises are still true. Every `buy` pays the price, and Alice can cancel, if she is faster than the
-agent. They say nothing about the other actions. So add a third promise, `sole`, which lists the actions
-that may lower the price: `buy`, which pays it, and the two that Alice approves.
+What about the promises? They are both still true. The buyer did pay the price that was in the sale. And Alice could
+have cancelled, if she had been faster than Mallory. The trouble is that neither of them says anything about what
+else can happen to the price *before* somebody buys.
+
+So Alice needs one more promise. The price is what she is owed, so she wants to know who can make it lower. `buy`
+can, since it ends the sale and pays her. `cancel` and `reprice` can, because she approves them. Nobody else should:
 
 ```vow
 # agent.vow, continued
@@ -242,8 +257,11 @@ recovered: proved for every well-formed `Sale`
 sole: NOT PROVED for raise, which can make `sale.price.amount` count another asset, `raise.to.asset`. `vow counterexample` gives a transaction that does it.
 ```
 
-The compiler finds what the author missed. An amount of another asset can't be compared with the old one, so
-a promise about an amount also says that its asset stays the same. The missing line goes in the action:
+The compiler has found Mallory's trick. If an action can change what the number counts, then comparing the old
+number with the new one means nothing. So `sole` also requires that the asset stays the same, and `raise` doesn't
+check that.
+
+The promise only finds the problem. To solve it, the action needs one more line:
 
 ```diff
 # fixed.vow, from agent.vow
@@ -259,9 +277,9 @@ recovered: proved for every well-formed `Sale`
 sole: proved
 ```
 
-A promise never changes a script. It is the new `require` that stops Mallory, and `sole` that tells you to
-write it. So **a payment promise needs a companion that says that no other action gets around it.** Our shop
-deserves one too:
+Keep this pattern in mind, because you will need it in almost every contract. **A promise that someone gets paid
+needs a second one, which says that no other action makes the debt smaller.** Our first shop doesn't have the
+problem, but its next author could add it, so it should have the promise too:
 
 ```vow
 # shop.vow, continued
@@ -275,18 +293,21 @@ recovered: proved for every well-formed `Sale`
 sole: proved
 ```
 
-Even `sole` has a limit. If a new action could replace the seller while keeping the price, neither
-promise would protect Alice. Check who can change the recipient too.
+Is Alice safe from every future author now? Not completely. Imagine an action that changes the *seller* and leaves
+the price alone. The next buyer pays the full price, but to someone else. `paid` and `sole` would both be true. So
+when you review a contract, also ask who can change the person who gets paid.
 
-> **Decision: two promises instead of a stronger one.** We tried to make the compiler list all actions that
-> avoid a payment. A new theft would only have added a name to a list that nobody reads twice, where a
-> promise fails. The [measurements](../decisions.md#flows-also-say-how-states-end-and-what-people-are-owed)
-> are in the decisions.
+> **Decision: two promises instead of a stronger one.** Could the compiler not notice by itself that `raise` gets
+> around the payment? We tried. It listed all actions that change a sale without paying the seller. But correct
+> contracts have such actions too, like `cancel` and `reprice`. So a new theft would only have added one name to a
+> list that nobody reads twice, while a promise that fails is hard to miss. The
+> [measurements](../decisions.md#flows-also-say-how-states-end-and-what-people-are-owed) are in the decisions.
 
 ## Try it
 
-1. A gallery takes a fixed fee on each sale. Add it, with a promise for the gallery.
-2. What if the gallery and the seller are the same person?
+1. A gallery shows the paintings, and takes a fixed fee on each sale, which the buyer pays. Add it, with a promise
+   for the gallery.
+2. What happens if the gallery sells a painting of its own, so that the gallery and the seller are the same person?
 
 <details>
 <summary>Answer</summary>
@@ -317,12 +338,15 @@ earned: proved
 sole: proved
 ```
 
-`gallery` and `fee` are parameters of the protocol: they are fixed when the scripts are compiled. A journey
-gives them with `given fee = 1_000_000 ada`.
+`gallery` and `fee` are parameters of the *protocol*. They are the same for all sales, and are written into the
+script when it is compiled. You could also make them fields of each sale. Then every seller would choose their own
+fee, and most would choose zero. A journey sets them on its first lines, for example with
+`given fee = 1_000_000 ada`.
 
-If the gallery is also the seller, they get two outputs. An early version of the compiler accepted one
-output for both debts, because it assumed that two names mean two people. Now every payment has an output of
-its own.
+If the gallery is also the seller, it gets two outputs, one for the price and one for the fee. That may look
+wasteful. But an early version of the compiler accepted one output for both, because it took for granted that two
+names are two people. It was double satisfaction again, inside a single action. Now each payment has its own output,
+whoever it goes to.
 
 </details>
 
