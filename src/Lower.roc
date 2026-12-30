@@ -33,11 +33,12 @@ Lower :: [].{
     }
 
     ## The case of a state that ends beside its whole, and the one that mints seals.
+    ## Their spaces keep them apart from all actions.
     guided : Str
     guided = "beside its whole"
 
     sealed : Str
-    sealed = "seal"
+    sealed = "minting seals"
 
     Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case), well_formed : Try(List(U8), [CannotTell]) }
 

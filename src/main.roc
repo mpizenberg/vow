@@ -312,6 +312,9 @@ expect {
     replayed(source, events).map_ok(|done| done.len() == 4 and done.all(|p| Play.accepted(p) != p.rejected and (p.rejected or Attack.thefts(p).is_empty()))) == Ok(Bool.True)
 }
 
+# An action is never mistaken for a case that the compiler adds.
+expect replayed("protocol P\n\nstate Box(who: Party)\n  holds ada\n\nseal() by who\n  box -> who : rest\n", "alice creates box(alice) holding 4000000 ada as b\nalice seal() on b\n").map_ok(|done| done.all(Play.accepted)) == Ok(Bool.True)
+
 report : Version -> Str
 report = |{ scripts, validators, done }| {
     sizes = scripts.map(|s| "${s.kind.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
