@@ -93,8 +93,9 @@ for file in $(grep -l '^expect' src/*.roc); do
     roc test "$file" > "$out/log" 2>&1 || problem "tests of $file fail: $(tail -30 "$out/log")"
 done | tee -a "$out/problems"
 
-# One at a time, because this is timed.
+# One at a time, because this is timed. macOS takes a second to launch a new program for the first time.
 echo "Proving"
+"$out/vow" > /dev/null 2>&1
 for file in protocols/*.vow; do
     name=$(basename "$file" .vow)
     start=$(now)
