@@ -272,9 +272,10 @@ which nobody else can do for them.
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |
 
 `vow build` writes a blueprint ([CIP-57](https://cips.cardano.org/cip/CIP-57)), which other Cardano tools can read. It
-describes the datum and the redeemer of each kind of state, and the redeemer of each minting policy. Positions count
-from 0, in the transaction as scripts see it. Payments are in the order of `vow rules`, except that a payment of `rest`
-is the last one. It doesn't say which outputs a transaction needs, nor what they hold: `vow rules` does.
+describes the datum, the address and the redeemer of each kind of state, and the redeemer of each minting policy.
+Positions count from 0, in the transaction as scripts see it. Payments are in the order of `vow rules`, except that a
+payment of `rest` is the last one. It doesn't say which outputs a transaction needs, nor what they hold: `vow rules`
+does.
 
 Three entries are not in the standard. `wellFormed` is a program to apply to an output, as a script sees it, before
 using a state that no script made: it fails if the state isn't well-formed. `promises` and `assumptions` say what is

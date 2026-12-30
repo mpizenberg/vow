@@ -178,8 +178,19 @@ datum_of = |source, protocol, kind| {
         Err(_) if paid_for and fields.is_empty() => ([], origin.schema)
         Err(_) => ([], Slots(way))
     }
-    owner = kind.owner.map_ok(|f| ["`${f}` isn't in the datum, but is the staking credential of the address"]) ?? []
-    { title: kind.name, about: owner.concat(doubt)->Str.join_with(". "), schema }
+    { title: kind.name, about: [staking(source, kind)].concat(doubt)->Str.join_with(". "), schema }
+}
+
+# What the address of a state has besides its script.
+staking : Syntax.Protocol, Model.Kind -> Str
+staking = |source, kind| match source.states.find_first(|s| s.name == kind.name).map_ok(|s| s.staked) {
+    Ok(By(f)) if Ok(f) == kind.owner => "`${f}` isn't in the datum, but is the staking credential of the address"
+    Ok(By(f)) => match kind.fields.find_first(|x| x.name == f).map_ok(|x| x.type) {
+        Ok(Named("Key")) => "The staking credential of the address is the key `${f}`"
+        _ => "The staking part of the address is that of `${f}`"
+    }
+    Ok(Anyone) => "Whoever creates it picks the staking part of the address, or none"
+    _ => "The address has no staking part"
 }
 
 # ---- redeemers ----
