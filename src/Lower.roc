@@ -38,7 +38,7 @@ Lower :: [].{
     sealed : Str
     sealed = "seal"
 
-    Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case), test : Try(List(U8), [NoTest]) }
+    Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case), well_formed : Try(List(U8), [CannotTell]) }
 
     # What to compile, and what makes scripts of the results, in the same order.
     Next : [Finished, Compile(List(Expr.Formula), (List(List(U8)) -> Try(List(Lower.Script), Syntax.Error)))]
@@ -295,30 +295,29 @@ script = |checked, params, done, group| {
         spend
     })
     cases = |parts| parts.map(|p| { rule: p.rule, hints: p.hints })
-    tests = group.join_map(|kind| test(checked.protocol, params, kind).map_ok(|f| [{ kind: kind.name, formula: f }]) ?? [])
-    formulas = [formula].concat(tests.map(|t| t.formula))
+    checks = group.join_map(|kind| well_formed(checked.protocol, params, kind).map_ok(|f| [{ kind: kind.name, formula: f }]) ?? [])
+    formulas = [formula].concat(checks.map(|w| w.formula))
     Ok(Compile(formulas, |codes| {
         if codes.len() != formulas.len() or !List.map2(formulas, codes, Validate.same).all(|same| same) {
             return Err({ at: { line: 1, col: 1 }, message: "The script for `${whole.name}` doesn't do what the source says. This is a bug in the compiler." })
         }
         code = codes.first() ?? []
-        tested = List.map2(tests, codes.drop_first(1), |t, c| (t.kind, c))
+        programs = List.map2(checks, codes.drop_first(1), |w, c| (w.kind, c))
         Ok(group.map(|kind| {
             kind,
             code,
             hash: Uplc.script_hash(code),
             spends: cases(spend_parts),
             mints: if kind.name == whole.name { cases(mint_parts) } else { [] },
-            test: tested.find_first(|(name, _)| name == kind.name).map_ok(|(_, c)| c).map_err(|_| NoTest),
+            well_formed: programs.find_first(|(name, _)| name == kind.name).map_ok(|(_, c)| c).map_err(|_| CannotTell),
         }))
     }))
 }
 
-# A program that a wallet runs on the output of a state that no script made. It accepts when proofs
-# hold for it.
-test : Model.Protocol, List(Data), Model.Kind -> Try(Expr.Formula, [NoTest])
-test = |protocol, params, kind| match Tighten.test(protocol, kind) {
-    Err(NoTest) => Err(NoTest)
+# Whether the output of a state that no script made is well-formed, so that proofs hold for it.
+well_formed : Model.Protocol, List(Data), Model.Kind -> Try(Expr.Formula, [CannotTell])
+well_formed = |protocol, params, kind| match Tighten.well_formed(protocol, kind) {
+    Err(CannotTell) => Err(CannotTell)
     Ok(facts) => {
         rule = { ..bare_rule(kind.name), reads: kind.reads.concat(protocol.param_reads) }
         q = quantities(kind, rule)

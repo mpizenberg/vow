@@ -45,7 +45,7 @@ then give the sale away, and the source would not say so. What isn't checked has
 
 Giving away `rest` ends the state. A separate `ends as` named an outcome that neither scripts nor
 promises could observe. It repeated the same decision in 38 places. Removing those lines left every
-script and wallet test byte for byte the same.
+script, and every program for wallets, byte for byte the same.
 
 A promise can use the same arrow, with an action on the left. We tried a separate verb for payments.
 The arrow already says who gets which asset and how much. In a promise the amount is a lower bound
@@ -386,7 +386,7 @@ in `lending` could not always be repaid.
 increases. The compiler refuses conditions such as `time since since <= 100`, which would silently
 stop holding.
 
-## What a script makes is well formed
+## What a script makes is well-formed
 
 *Rejected: trusting whoever acts to give values that make sense.*
 
@@ -404,7 +404,7 @@ The assets a
 state holds must differ too, since each amount is looked up by itself, and one asset with two
 names would count twice.
 
-## A test for states that no script makes
+## What no script makes may not be well-formed
 
 *Rejected: promises that hold if the fields make sense, and scripts that check the fields at each use.*
 
@@ -422,10 +422,10 @@ it afterwards, whatever the script says. Checking the fields at each use would o
 Asking for a token that a script mints would prevent it, for the price of a script run for every order.
 
 So promises about such a state are first proved for any fields, even negative numbers. Where that fails, they
-are proved for the states that pass a test. The test is made from the very facts that the proof takes for
-granted, compiled like a script and compared with its formula in the same way. A wallet runs it on the
-output, off chain. Until there was one, 17 of our 61 promises rested on a condition that the verdict
-mentioned and nobody could check. Journeys run the test on every state that they make, and on altered ones with
+are proved for the well-formed states: those for which the very facts that the proof takes for granted hold.
+These facts make a program, compiled like a script and compared with its formula in the same way. A wallet runs
+it on the output, off chain. Until there was one, 17 of our 61 promises rested on a condition that the verdict
+mentioned and nobody could check. Journeys run it on every state that they make, and on altered ones with
 people who don't exist and numbers below zero.
 
 ## An owner whom nobody can recognize
@@ -456,7 +456,7 @@ multiplication, and 20 bytes less. The signer is read from the transaction inste
 - Creating a wallet's token costs about 9,000 more, because the script checks that the points are real.
   Seedelf leaves this to the wallet. Ending it costs about 20,000 less, since one script does both parts.
 - Anyone can spend a payment to Seedelf whose datum isn't a register. Ours stays locked, as for any other state,
-  and its test tells beforehand.
+  and a wallet can tell beforehand that it isn't well-formed.
 - The name of the token is a hash. Seedelf's starts with `5eed0e1f` and a tag that its owner picks, so a list of
   tokens is enough to find it. Our tag is in the datum, next to the points.
 
@@ -607,7 +607,7 @@ something that nobody had written down, so a test for it had not been written ei
 | Two people have two names | One payment settled two debts | Payments have separate outputs |
 | Parameters have their type | A bid from nobody locked an auction | An output for each new party, and shapes for the rest |
 | Assets with two names are two assets | A deposit counted twice | They are compared |
-| A state is what its declaration says | A promise relied on fields that nobody checks | A test tells which states it holds for |
+| A state is what its declaration says | A promise relied on fields that nobody checks | It holds for well-formed states, and a program tells which are |
 | An amount is never negative | `n - 5 ada` paid out when `n` was 1 | Flows that could turn around are checked |
 | In a mix, every action takes part | A division by a supply of zero gave everything away | What divides is kept above zero |
 
@@ -636,7 +636,7 @@ are errors now. `List<T, max 8>` said something that nobody checked, so `max` is
 | The winner of an auction in ada had to get an output without ada, which no ledger accepts | Everyone may get more than their `rest` |
 | `never lowers x / y` held when both became zero | A quotient has to exist, except that nobody loses once no claims are out |
 | Promises about a loan ignored what its pool does | They cover both |
-| `2 of keys can act` held for a list with one key | The test of the state counts them |
+| `2 of keys can act` held for a list with one key | A well-formed state has enough of them |
 
 Sources now also mean what they look like: a `let` for the whole protocol doesn't see the parameters of
 an action.

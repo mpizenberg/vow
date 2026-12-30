@@ -1,40 +1,40 @@
-account owned: proved for every `Account` that passes its test
+account owned: proved for every well-formed `Account`
 account limited: proved
-account paced: proved for every `Account` that passes its test
+account paced: proved for every well-formed `Account`
 account calm: proved
-aftermarket honored: proved for every `Reserved` that passes its test
-aftermarket returned: proved for every `Reserved` that passes its test
+aftermarket honored: proved for every well-formed `Reserved`
+aftermarket returned: proved for every well-formed `Reserved`
 aftermarket paid: proved
 aftermarket filled: proved
 aftermarket settled: proved
 aftermarket sold: proved
 aftermarket spent: proved
 aftermarket held: proved
-auction rising: proved for every `Lot` that passes its test
+auction rising: proved for every well-formed `Lot`
 auction exclusive: proved
-auction refunded: proved for every `Lot` that passes its test
-auction proceeds: proved for every `Lot` that passes its test
-auction delivered: proved for every `Lot` that passes its test
+auction refunded: proved for every well-formed `Lot`
+auction proceeds: proved for every well-formed `Lot`
+auction delivered: proved for every well-formed `Lot`
 bond fixed: proved
 bond refundable: proved
 bond reclaimable: proved
 bond closable: proved
 bond exclusive: proved
 bounty growing: proved
-bounty recovered: proved for every `Prize` that passes its test
+bounty recovered: proved for every well-formed `Prize`
 crowdfunding backed: proved
 crowdfunding refundable: proved
 crowdfunding delivered: proved
 crowdfunding exclusive: proved
 crowdfunding funded: proved
 crowdfunding sole: proved
-dutch floor: proved for every `Lot` that passes its test
-dutch recovered: proved for every `Lot` that passes its test
-dutch reserve: proved for every `Lot` that passes its test
+dutch floor: proved for every well-formed `Lot`
+dutch recovered: proved for every well-formed `Lot`
+dutch reserve: proved for every well-formed `Lot`
 dutch sole: proved
-escrow protected: proved for every `Deal` that passes its test
+escrow protected: proved for every well-formed `Deal`
 escrow exclusive: proved
-escrow paid: proved for every `Deal` that passes its test
+escrow paid: proved for every well-formed `Deal`
 escrow sole: proved
 exchange solvent: proved
 exchange exit: proved
@@ -67,10 +67,10 @@ loans repaid: proved
 loans sole: proved
 marketplace paid: proved
 marketplace earned: proved
-marketplace royal: proved for every `Listing` that passes its test
-marketplace shared: proved for every `Offer` that passes its test
-marketplace recovered: proved for every `Listing` that passes its test
-marketplace back: proved for every `Offer` that passes its test
+marketplace royal: proved for every well-formed `Listing`
+marketplace shared: proved for every well-formed `Offer`
+marketplace recovered: proved for every well-formed `Listing`
+marketplace back: proved for every well-formed `Offer`
 marketplace listed: proved
 option covered: proved
 option backed: proved
@@ -83,9 +83,9 @@ programmable inside: proved
 programmable scarce: proved
 regulated sole: proved
 regulated inside: proved
-rental lasting: proved for every `Rented` that passes its test
-rental returned: proved for every `Rented` that passes its test
-rental recovered: proved for every `Listed` that passes its test
+rental lasting: proved for every well-formed `Rented`
+rental returned: proved for every well-formed `Rented`
+rental recovered: proved for every well-formed `Listed`
 rental paid: proved
 rental renewed: proved
 rental rented: proved
@@ -93,14 +93,14 @@ rental sole: proved
 seedelf found: proved
 seedelf recovered: proved
 seedelf saved: proved
-seedelf free: proved for every `Purse` that passes its test
+seedelf free: proved for every well-formed `Purse`
 seedelf forever: proved
 subscription limited: proved
-subscription free: proved for every `Plan` that passes its test
-subscription served: proved for every `Plan` that passes its test
+subscription free: proved for every well-formed `Plan`
+subscription served: proved for every well-formed `Plan`
 subscription received: proved
-swaps fair: proved for every `Order` that passes its test
-swaps exit: proved for every `Order` that passes its test
+swaps fair: proved for every well-formed `Order`
+swaps exit: proved for every well-formed `Order`
 vault fair: proved
 vault exit: proved
-vesting recovered: proved for every `Grant` that passes its test
+vesting recovered: proved for every well-formed `Grant`

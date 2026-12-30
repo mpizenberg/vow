@@ -38,7 +38,7 @@ bob buy() on degas
 ```console
 $ vow check royalty.vow
 paid: proved
-royal: proved for every `Listing` that passes its test
+royal: proved for every well-formed `Listing`
 
 $ vow play royalty.vow royalty.journey
 Listing 338 bytes

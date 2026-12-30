@@ -8,7 +8,7 @@ much is as dangerous as not trusting it.
 | `vow check` says | It means |
 | --- | --- |
 | `proved` | The property follows from the generated rules under Vow's model and assumptions |
-| `proved for every Order that passes its test` | The proof also relies on the wallet checking the input state |
+| `proved for every well-formed Order` | The proof also relies on the wallet checking that the input state is well-formed |
 | `NOT PROVED` with a `vow counterexample` command | The compiler found a violation in the model and replayed a context accepted by the compiled script |
 | `NOT PROVED` with numbers alone | These numbers fit the proof's hypotheses. Check whether such a state can arise |
 | `NOT PROVED` without numbers | Read the reason. A missing proof alone doesn't establish that the promise is false |
@@ -44,7 +44,7 @@ promise free: anyone can open
 
 ```console
 $ vow check simple.vow
-free: proved for every `Safe` that passes its test
+free: proved for every well-formed `Safe`
 ```
 
 Why not just `proved`? No script runs when someone locks ada in a `Safe`. So Mallory can make one whose
@@ -52,11 +52,15 @@ owner is the number 7. Nobody can be paid at the address 7, so nobody can ever o
 *for that safe*, and no script could have prevented it, because none was asked.
 
 This can't be fixed at the root without a price. A script could run at creation, if the state had a token.
-Every order on an exchange would then pay for minting it. So Vow does something else. It makes a **test**: a
-small program that tells whether a state makes sense. A wallet runs it off chain, for free, before it uses a
-state that someone else made. `vow build` gives its code next to the scripts.
+Every order on an exchange would then pay for minting it. So Vow does something else. It proves the promise for
+the states that are **well-formed**, those whose content makes sense: numbers are not negative, the `where`
+holds, everyone named can be paid or approve. And it makes a small program that tells whether a state is
+well-formed. A wallet runs it off chain, for free, before it uses a state that someone else made. `vow build`
+gives its code next to the scripts.
 
-Journeys run the test on every state that they create:
+Well-formed doesn't mean fair: an order with a terrible price is well-formed too.
+
+Journeys check every state that they create:
 
 ```
 # order.journey
@@ -68,24 +72,24 @@ bob take(200) on order
 ```console
 $ vow play market.vow order.journey
 Order 413 bytes
-line 2: fee 177_205, 496 bytes, cpu 0, mem 0  rejected by Order test
+line 2: fee 177_205, 496 bytes, cpu 0, mem 0  rejected: Order is not well-formed
 line 3: fee 177_205, 496 bytes, cpu 0, mem 0
 line 4: fee 206_694, 937 bytes, cpu 22_170_393, mem 39_709
   NEVER USED: Order cancel
 total fee 383_899
 ```
 
-The first line is `rejected` by the test. On chain, nothing would stop it: Mallory's order would exist, and
-nobody should touch it.
+The first line is `rejected` because a price can't be divided by zero. On chain, nothing would stop it:
+Mallory's order would exist, and nobody should touch it.
 
 A genuine pool has a minting policy that checked its creation. This is why `vault.vow` can say
 `proved` for `exit`. A wallet must still identify the right pool by its claim. A familiar script address
 alone tells you very little.
 
-> **Decision: say what was checked.** Before the test existed, the compiler said that such promises hold "if
+> **Decision: say what was checked.** Before this program existed, the compiler said that such promises hold "if
 > the fields make sense". Of the 61 promises that we had then, 17 rested on that condition, and nobody could
 > check it. An assumption that the reader can run is much better than one that they can only read. But it
-> moves work to wallets: **a wallet that skips the test gives up the guarantee.**
+> moves work to wallets: **a wallet that skips the check gives up the guarantee.**
 
 ## How a proof works
 
@@ -264,7 +268,7 @@ with the promise that finds this kind of problem:
 $ vow check back.vow
 paid: proved
 sole: NOT PROVED for cancel, for example with sale.price = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
-recovered: proved for every `Sale` that passes its test
+recovered: proved for every well-formed `Sale`
 ```
 
 `recovered` is proved, and `sole` isn't any more. To a promise, a sale that ends holds nothing and all its

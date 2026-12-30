@@ -111,7 +111,7 @@ promise openable: friend can open
 
 ```console
 $ vow check box.vow
-openable: proved for every `Box` that passes its test
+openable: proved for every well-formed `Box`
 ```
 
 `openable` is a name that you choose. It means nothing to the compiler, which only repeats it in its answers.
@@ -152,7 +152,7 @@ an amount, the promise covers all eligible amounts. Bob still needs his key or t
 approving script, enough ada for fees and a transaction that fits. This is how you look for stuck funds.
 *Being stuck is as bad as being robbed* is one of the design principles of Vow.
 
-The correct promise is proved "for every `Box` that passes its test". Chapter 7 explains what this test is.
+The correct promise is proved "for every well-formed `Box`". Chapter 7 explains what this means.
 
 ## The idea behind the language
 
@@ -210,7 +210,7 @@ promise openable: friend can open
 
 ```console
 $ vow check early.vow
-openable: proved for every `Box` that passes its test
+openable: proved for every well-formed `Box`
 
 $ vow rules early.vow
 Box: open

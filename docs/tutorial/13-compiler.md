@@ -80,8 +80,8 @@ never leave.
 
 ## 3. Adding checks, and proving them away
 
-`Tighten` adds everything that keeps a state sound: `where` conditions, nonnegative fields, divisors above
-zero, a genuine state. Then it tries to prove each one from the others, and drops those that follow. In
+`Tighten` adds everything that keeps a state well-formed: `where` conditions, nonnegative fields, divisors above
+zero. It also adds that the state is genuine. Then it tries to prove each one from the others, and drops those that follow. In
 `last redeem` there is no check that the pool is genuine. Whoever returns *all* shares in circulation shows
 by that that no other pool has them.
 
@@ -210,7 +210,7 @@ $ vow build short.vow short.journey | cut -c 1-150
         { "action": "open", "tag": null, "redeemer": ["input that makes the new state unique", "output of the new state"] }
       ] }
   ],
-  "tests": [],
+  "well_formed": [],
   "promises": [
     { "name": "fair", "status": "proved" }
   ],

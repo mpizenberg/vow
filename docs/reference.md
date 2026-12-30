@@ -86,11 +86,11 @@ script can create any number of states, each with a hash for the name of its cla
 that another one `becomes` can't have a name.
 
 A state without a claim proves nothing about who made it: anyone can lock assets in it, as with an
-order or an escrow, and no script runs when they do. So the compiler also makes a **test**, which a wallet
-runs on such a state before using it, for free. It accepts a state at the right address when its numbers are
-not negative, its `where` holds, everyone it names can be paid or approve, its assets differ, its groups are
-large enough, and it is smaller than 4,000 bytes. A promise that depends on this is
-`proved for every Order that passes its test`. A state with a list of lists has no test, and such a promise
+order or an escrow, and no script runs when they do. Such a state is **well-formed** when it is at the right
+address, its numbers are not negative, its `where` holds, everyone it names can be paid or approve, its assets
+differ, its groups are large enough, and it is smaller than 4,000 bytes. The compiler also makes a program that
+tells this, which a wallet runs before using the state, for free. A promise that depends on this is
+`proved for every well-formed Order`. Nothing can tell it for a state with a list of lists, and such a promise
 about it is not proved.
 
 When such a state `becomes` one with a claim, the new one is only known to meet the conditions of that
@@ -254,7 +254,7 @@ carol repay() on pool with loan given Quote(300, 50_000)
 `bob split(10) staked by carol on pot` for the one that an action creates. Otherwise nobody is picked.
 Only those who act sign: `rejected: bob cancel() on order` tests that it isn't Bob's. Several people can act
 together, as in `alice and bob control() on account`. The first of them gives and gets what moves. The local model checks scripts,
-wallet tests and output values, including minimum ada. It estimates fees even for rejected attempts, and leaves them out
+that new states are well-formed, and output values, including minimum ada. It estimates fees even for rejected attempts, and leaves them out
 of the total.
 It supplies wallet funds for each transaction and does not simulate a complete ledger history.
 A name given for a `Stealth` stands for new points each time. Whoever acts proves that they know the secret,
@@ -268,7 +268,7 @@ which nobody else can do for them.
 | `vow rules F` | shows what each script checks, for any mix of actions |
 | `vow play F J` | runs a journey and shows what each transaction costs |
 | `vow counterexample F P` | gives a transaction that breaks promise `P`, with scripts that check the same as those of `vow build` but cost more |
-| `vow build F J` | gives the scripts, what their redeemers hold, the tests, and the status of every promise |
+| `vow build F J` | gives the scripts, what their redeemers hold, the programs that tell whether a state is well-formed, and the status of every promise |
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |
 
 The first time that a script is compiled, the compiler looks for the cheapest one, which can take 10 seconds. It

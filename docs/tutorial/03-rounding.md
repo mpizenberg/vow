@@ -100,7 +100,7 @@ promise sole: only take, cancel lower order.give
 
 ```console
 $ vow check market.vow
-paid: proved for every `Order` that passes its test
+paid: proved for every well-formed `Order`
 sole: proved
 ```
 
@@ -164,8 +164,8 @@ alice cancel() on order
 
 ```console
 $ vow check pile.vow
-fair: proved for every `Order` that passes its test
-recovered: proved for every `Order` that passes its test
+fair: proved for every well-formed `Order`
+recovered: proved for every well-formed `Order`
 
 $ vow play pile.vow pile.journey
 Order 394 bytes

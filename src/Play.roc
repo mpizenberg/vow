@@ -24,10 +24,10 @@ Play :: [].{
     # One script execution, with its verdict.
     Run : { kind : Str, purpose : Ledger.Purpose, code : List(U8), context : Data, outcome : Cek.Outcome }
 
-    # What a wallet finds out about a new state that no script vouches for, without a transaction.
-    Test : { kind : Str, code : List(U8), context : Data, outcome : Cek.Outcome }
+    # Whether a new state that no script vouches for is well-formed, which needs no transaction.
+    WellFormed : { kind : Str, code : List(U8), context : Data, outcome : Cek.Outcome }
 
-    Played : { at : Syntax.Pos, rejected : Bool, tx : Ledger.Tx, runs : List(Play.Run), tests : List(Play.Test), fee : U64, size : U64 }
+    Played : { at : Syntax.Pos, rejected : Bool, tx : Ledger.Tx, runs : List(Play.Run), well_formed : List(Play.WellFormed), fee : U64, size : U64 }
 
     ## The slots of the parameters a journey gives.
     params : Syntax.Protocol, Syntax.Journey -> Try(List(Data), Syntax.Error)
@@ -97,19 +97,22 @@ Play :: [].{
         { ..r, code, context, outcome: Cek.run_script(Uplc.from_script(code) ?? Uplc.Error, context) }
     })
 
-    ## Refusal by a wallet test is different from refusal on chain.
+    ## What refuses the transaction on chain.
     refusals : Play.Played -> List(Str)
     refusals = |p| {
         ledger = if p.tx.outputs.all(Ledger.is_allowed) { [] } else { ["the ledger (invalid output)"] }
         ledger.concat(p.runs.keep_if(|r| r.outcome.result.is_err()).map(|r| "${r.kind} script"))
-            .concat(p.tests.keep_if(|t| t.outcome.result.is_err()).map(|t| "${t.kind} test"))
     }
 
-    accepted : Play.Played -> Bool
-    accepted = |p| Play.refusals(p).is_empty()
+    ## The new states that are not well-formed, which nothing on chain refuses.
+    malformed : Play.Played -> List(Str)
+    malformed = |p| p.well_formed.keep_if(|w| w.outcome.result.is_err()).map(|w| w.kind)
 
-    test : Str, List(U8), Data -> Play.Test
-    test = |kind, code, context| { kind, code, context, outcome: Cek.run_script(Uplc.from_script(code) ?? Uplc.Error, context) }
+    accepted : Play.Played -> Bool
+    accepted = |p| Play.refusals(p).is_empty() and Play.malformed(p).is_empty()
+
+    well_formed : Str, List(U8), Data -> Play.WellFormed
+    well_formed = |kind, code, context| { kind, code, context, outcome: Cek.run_script(Uplc.from_script(code) ?? Uplc.Error, context) }
 }
 
 World : {
@@ -381,11 +384,11 @@ event = |w, e| {
     (tx, outputs) = assemble(w, draft, e)?
     index_of = |l| outputs.find_first_index(|n| n == l.output) ?? 0
     bare = run(w, draft, tx, e)
-    tests = draft.live.join_map(|l| match (find_script(w, l.kind).map_ok(|s| s.test), bare.tx.outputs.get(index_of(l))) {
-        (Ok(Ok(code)), Ok(output)) => [Play.test(l.kind, code, Ledger.output_data(output))]
+    well_formed = draft.live.join_map(|l| match (find_script(w, l.kind).map_ok(|s| s.well_formed), bare.tx.outputs.get(index_of(l))) {
+        (Ok(Ok(code)), Ok(output)) => [Play.well_formed(l.kind, code, Ledger.output_data(output))]
         _ => []
     })
-    played = { ..bare, tests }
+    played = { ..bare, well_formed }
     if e.rejected or !Play.accepted(played) {
         return Ok((w, played))
     }
@@ -1271,5 +1274,5 @@ run = |w, d, tx, e| {
     index = tx.outputs.find_last_index(|o| o.address == payer and o.datum.is_err()) ?? 0
     paid = { ..tx, fee, outputs: tx.outputs.update(index, |o| { ..o, value: Ledger.add(o.value, Ledger.ada(0 - fee.to_i128())) }) ?? tx.outputs }
     final = runs(paid)
-    { at: e.at, rejected: e.rejected, tx: paid, runs: final, tests: [], fee, size: Ledger.size(paid, units(final)) }
+    { at: e.at, rejected: e.rejected, tx: paid, runs: final, well_formed: [], fee, size: Ledger.size(paid, units(final)) }
 }

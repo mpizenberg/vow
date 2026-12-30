@@ -63,7 +63,7 @@ auction	raise -> bidder	accept -> bidder	There is no action `accept`
 subscription	collect -> service : price	collect -> service : 0 * (price / 0)	The divisor `0` can never be positive
 auction	lot -> seller : lot.money money	lot -> seller : lot.money / (step - step) money, rounding for seller	can never be positive
 auction	settle -> seller : lot.money money	settle -> seller : lot.money / step money	proceeds: NOT PROVED for settle
-dutch	promise reserve: buy -> seller : low asset	instant by anyone\n  anywhere -> seller : high * time since start asset, rounding for seller\n  lot -> anywhere : rest\npromise full: instant -> seller : high * time since start asset	full: proved for every `Lot` that passes its test
+dutch	promise reserve: buy -> seller : low asset	instant by anyone\n  anywhere -> seller : high * time since start asset, rounding for seller\n  lot -> anywhere : rest\npromise full: instant -> seller : high * time since start asset	full: proved for every well-formed `Lot`
 subscription	only collect, cancel lower plan.price	never lowers plan.price / plan.price	limited: NOT PROVED
 vault	promise fair: never lowers pool.asset / share.supply	let after = final pool.asset\npromise fair: never lowers after	Use `final` in a `require` or a payment promise
 vault	deposit(n) by anyone	deposit(n) by anyone\n  require final pool.asset >= 0	fair: proved

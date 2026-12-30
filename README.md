@@ -77,8 +77,8 @@ later improved, so only the second still tells how it does on contracts it has n
    [decisions](docs/decisions.md#what-an-adversary-found). The last one compared generated protocols with the
    reference, and still found a theft. Writing CIP-113 later showed another, the [tutorial](docs/tutorial)
    a third, and mixing trades with liquidity a fourth, so more may be left.
-2. 27 of the 106 promises are about states that anyone can make without a script. They hold for the states that
-   pass a [test](docs/decisions.md#a-test-for-states-that-no-script-makes), which a wallet has to run.
+2. 27 of the 106 promises are about states that anyone can make without a script. They hold for those that are
+   [well-formed](docs/decisions.md#what-no-script-makes-may-not-be-well-formed), which a wallet has to check.
 3. `programmable` does what CIP-113 is for, but its tokens can't join a CIP-113 registry, and holdings of one
    owner [can't be joined](docs/decisions.md#an-action-is-about-one-state-of-a-kind).
 4. Six scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending, loans and

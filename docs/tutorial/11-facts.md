@@ -45,7 +45,7 @@ at 900_000 to 1_000_000: bob buy() on monet given Quote(2_000_000, 800_000)
 
 ```console
 $ vow check dollars.vow
-recovered: proved for every `Sale` that passes its test
+recovered: proved for every well-formed `Sale`
 
 $ vow play dollars.vow dollars.journey
 Sale 428 bytes

@@ -139,7 +139,7 @@ check = |source| {
     }
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
-        ProvedFor(kind) => "${v.name}: proved for every `${kind}` that passes its test"
+        ProvedFor(kind) => "${v.name}: proved for every well-formed `${kind}`"
         Assumed(text) => "${v.name}: assumed, ${text}"
         Broken(place, numbers, rule) => {
             shown = if numbers.is_empty() { "" } else { ", for example with ${story(numbers)}" }
@@ -225,10 +225,10 @@ manifest = |syntax, checked, scripts| {
         ("mint", cases(s.mints)),
     ])
     # Programs to run on an output, as a script sees it, before using it.
-    tests = scripts.join_map(|s| s.test.map_ok(|code| [object([("state", text(s.kind.name)), ("code", text(Hex.encode(code)))])]) ?? [])
+    well_formed = scripts.join_map(|s| s.well_formed.map_ok(|code| [object([("state", text(s.kind.name)), ("code", text(Hex.encode(code)))])]) ?? [])
     promise = |v| object(match v.verdict {
         Proved => [("name", text(v.name)), ("status", text("proved"))]
-        ProvedFor(kind) => [("name", text(v.name)), ("status", text("proved")), ("for", text("every `${kind}` that passes its test"))]
+        ProvedFor(kind) => [("name", text(v.name)), ("status", text("proved")), ("for", text("every well-formed `${kind}`"))]
         Assumed(why) => [("name", text(v.name)), ("status", text("assumed")), ("because", text(why))]
         Broken(place, _, _) | Recounted(place, _, _) => [("name", text(v.name)), ("status", text("not proved")), ("breaks", text(place))]
     })
@@ -237,7 +237,7 @@ manifest = |syntax, checked, scripts| {
         \\  "protocol": ${text(syntax.name)},
         \\  "plutus": "V3, protocol version 11",
         \\  "scripts": ${list_of(distinct(scripts).map(script), 4)},
-        \\  "tests": ${list_of(tests, 4)},
+        \\  "well_formed": ${list_of(well_formed, 4)},
         \\  "promises": ${list_of(judged.map(promise), 4)},
         \\  "assumptions": ${list_of(assumptions(syntax, checked).map(text), 4)}
         \\}
@@ -264,10 +264,10 @@ assumptions = |syntax, checked| {
     }))
     shared = if pays { ["Another contract in the same transaction may count a payment of this protocol as its own"] } else { [] }
     # No script runs when these are created.
-    unchecked = checked.protocol.kinds.drop_if(Tighten.is_checked).map(|k| if Tighten.test(checked.protocol, k).is_ok() {
-        "Anyone can lock assets in a new `${k.name}` with any fields, so whoever uses one runs its test first"
+    unchecked = checked.protocol.kinds.drop_if(Tighten.is_checked).map(|k| if Tighten.well_formed(checked.protocol, k).is_ok() {
+        "Anyone can lock assets in a new `${k.name}` with any fields, so whoever uses one checks first that it is well-formed"
     } else {
-        "Whoever locks assets in a new `${k.name}` chooses fields that make sense, because nothing checks them"
+        "Whoever locks assets in a new `${k.name}` makes it well-formed, because nothing checks it"
     })
     shared.concat(["The issuers of the assets don't freeze or seize them"]).concat(unchecked).concat(facts)
 }
@@ -324,15 +324,17 @@ report = |{ scripts, done }| {
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
         mem = p.runs.fold(0, |n, r| n + r.outcome.cost.mem)
-        failed = Play.refusals(p)
-        verdict = if failed.is_empty() {
+        refused = Play.refusals(p)
+        malformed = Play.malformed(p)
+        verdict = if Play.accepted(p) {
             if p.rejected { "  UNEXPECTED: accepted" } else { "" }
         } else {
             prefix = if p.rejected { "" } else { "UNEXPECTED: " }
-            "  ${prefix}rejected by ${failed->Str.join_with(", ")}"
+            by = if refused.is_empty() { "" } else { " by ${refused->Str.join_with(", ")}" }
+            "  ${prefix}rejected${by}${malformed.map(|name| ": ${name} is not well-formed")->Str.join_with("")}"
         }
-        unfit = if !failed.is_empty() and !p.runs.is_empty() and Play.accepted({ ..p, tests: [] }) { "  UNEXPECTED: leaves a state that fails its test" } else { "" }
-        fooled = p.tests.join_map(|t| Attack.impostors(t.context, scripts.find_first(|s| s.kind.name == t.kind).map_ok(|s| s.kind.head.len()) ?? 0).keep_if(|x| Play.test(t.kind, t.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: the test of ${t.kind} accepts ${x.what}"))->Str.join_with("")
+        unfit = if refused.is_empty() and !malformed.is_empty() and !p.runs.is_empty() { "  UNEXPECTED: leaves a state that is not well-formed" } else { "" }
+        fooled = p.well_formed.join_map(|w| Attack.impostors(w.context, scripts.find_first(|s| s.kind.name == w.kind).map_ok(|s| s.kind.head.len()) ?? 0).keep_if(|x| Play.well_formed(w.kind, w.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: ${w.kind} is well-formed with ${x.what}"))->Str.join_with("")
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
         forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
@@ -367,13 +369,13 @@ expect [0, 999, 1000, 12345678].map(grouped) == ["0", "999", "1_000", "12_345_67
 # Each transaction, followed by its altered versions.
 attacked : List(Play.Played) -> List(Play.Played)
 attacked = |done| done.join_map(|p| [p].concat(Attack.variants(p.tx).map(|v| {
-    { ..p, tx: v.tx, tests: [], runs: Play.judge(p, v.tx, |_, code| code) }
+    { ..p, tx: v.tx, well_formed: [], runs: Play.judge(p, v.tx, |_, code| code) }
 })))
 
 Execution : { code : List(U8), context : Data, outcome : Cek.Outcome }
 
 executions : Play.Played -> List(Execution)
-executions = |p| p.runs.map(|{ code, context, outcome, .. }| { code, context, outcome }).concat(p.tests.map(|{ code, context, outcome, .. }| { code, context, outcome }))
+executions = |p| p.runs.map(|{ code, context, outcome, .. }| { code, context, outcome }).concat(p.well_formed.map(|{ code, context, outcome, .. }| { code, context, outcome }))
 
 run : Execution -> Str
 run = |r| "${Hex.encode(r.code)} ${Hex.encode(r.context.to_cbor())}"

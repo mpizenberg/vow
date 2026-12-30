@@ -242,8 +242,8 @@ Model :: [].{
         genuine : List(Model.Fact),
         # What must also be found out about a new state whose fields nobody computed.
         shape : List(Model.Fact),
-        # Whether its values are real, if no script makes it and a test can tell.
-        test : Try(List(Model.Fact), [NoTest]),
+        # What makes its values real, if no script makes it and the state alone can tell.
+        well_formed : Try(List(Model.Fact), [CannotTell]),
         reads : List(Model.Read),
     }
 

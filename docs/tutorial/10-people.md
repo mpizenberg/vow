@@ -57,7 +57,7 @@ rejected: mallory creates fund([mallory], 100_000_000, 0, 0) holding 900_000_000
 
 ```console
 $ vow check treasury.vow
-closable: proved for every `Fund` that passes its test
+closable: proved for every well-formed `Fund`
 careful: proved
 slow: proved
 
@@ -70,14 +70,14 @@ line 5: fee 195_600, 632 bytes, cpu 13_975_413, mem 40_090
 line 6: fee 207_078, 861 bytes, cpu 23_321_191, mem 52_703
 line 7: fee 188_195, 511 bytes, cpu 4_355_855, mem 16_031  rejected by Fund script
 line 8: fee 194_441, 642 bytes, cpu 6_767_292, mem 21_372
-line 10: fee 169_241, 315 bytes, cpu 0, mem 0  rejected by Fund test
+line 10: fee 169_241, 315 bytes, cpu 0, mem 0  rejected: Fund is not well-formed
 total fee 975_902
 ```
 
 `alice and bob` act together, so both sign. The first one gets the ada. Alice alone is refused.
 
-The last line is about a fund with one owner. `2 of owners` could never close it, so its test refuses it.
-Does a passing test mean two different people have to agree? Try a fund with three entries.
+The last line is about a fund with one owner. `2 of owners` could never close it, so it isn't well-formed.
+Does a well-formed fund mean that two different people have to agree? Try a fund with three entries.
 
 ```
 # twins.journey
@@ -138,8 +138,8 @@ the item to that impossible address. Both ways out would be blocked.
 
 ```console
 $ vow check auction.vow
-refunded: proved for every `Lot` that passes its test
-rising: proved for every `Lot` that passes its test
+refunded: proved for every well-formed `Lot`
+rising: proved for every well-formed `Lot`
 
 $ vow rules auction.vow | awk -v RS= '/Lot: raise/'
 Lot: raise
@@ -246,7 +246,7 @@ alice spend() on gift
 
 ```console
 $ vow check purse.vow
-spendable: proved for every `Purse` that passes its test
+spendable: proved for every well-formed `Purse`
 
 $ vow play purse.vow purse.journey
 Purse 143 bytes
@@ -296,7 +296,7 @@ To stop the second, bind `today` from both sides, as in chapter 4:
 
 ```console
 $ vow check bound.vow
-closable: proved for every `Fund` that passes its test
+closable: proved for every well-formed `Fund`
 careful: proved
 slow: proved
 ```

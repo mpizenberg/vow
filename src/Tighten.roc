@@ -1,4 +1,4 @@
-# Makes each script check exactly what is needed: what keeps its states well formed and cannot be
+# Makes each script check exactly what is needed: what keeps its states well-formed and cannot be
 # proved is added, and what the other checks already imply is removed.
 
 import Example
@@ -36,7 +36,7 @@ Tighten :: [].{
         Ok(all.drop_if(involved).concat(again))
     }
 
-    ## What is known about the numbers a rule meets. The state it spends is well formed. A new state
+    ## What is known about the numbers a rule meets. The state it spends is well-formed. A new state
     ## is only what the rule checks.
     known : Model.Protocol, Model.Kind, Rule.Rule -> List(Poly)
     known = |protocol, kind, r| {
@@ -58,22 +58,22 @@ Tighten :: [].{
         polys.append(Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1)))
     }
 
-    ## Whether every state of a kind is known to be well formed. Anyone can make one without claims.
+    ## Whether every state of a kind is known to be well-formed. Anyone can make one without claims.
     is_checked : Model.Kind -> Bool
     is_checked = |kind| kind.claim.is_ok() or kind.of.is_ok()
 
-    ## All that proofs take for granted about a state that no script makes, if a test can tell it from
-    ## the state alone.
-    test : Model.Protocol, Model.Kind -> Try(List(Model.Fact), [NoTest])
-    test = |protocol, kind| {
-        values = kind.test?
+    ## All that proofs take for granted about a state that no script makes, if the state alone can
+    ## tell it.
+    well_formed : Model.Protocol, Model.Kind -> Try(List(Model.Fact), [CannotTell])
+    well_formed = |protocol, kind| {
+        values = kind.well_formed?
         groups = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| d.facts).join_map(|f| match f {
             # Who else is in a group may only be known when the state is used.
             Approved(OutOf(n, list, _)) if Expr.free(list).all(|v| v.starts_with("param:") or v.starts_with("${Model.variable(kind.name)}.")) => [Model.Fact.Real(Expr.Call(Prim.list_data, [list]), AtLeast(n))]
             _ => []
         })
         facts = Unique.of(values.concat(kind.shape).concat(natural(kind)).concat(kind.invariants).concat(groups))
-        if Tighten.hypotheses(facts).join_map(Poly.vars).any(|v| v == "now" or is_total(v)) { Err(NoTest) } else { Ok(facts) }
+        if Tighten.hypotheses(facts).join_map(Poly.vars).any(|v| v == "now" or is_total(v)) { Err(CannotTell) } else { Ok(facts) }
     }
 
     ## What is known without trusting the maker of a state that nothing checks. Its numbers may be

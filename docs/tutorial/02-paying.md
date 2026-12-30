@@ -79,7 +79,7 @@ $ vow build shop.vow shop.journey | grep -A 4 assumptions
   "assumptions": [
     "Another contract in the same transaction may count a payment of this protocol as its own",
     "The issuers of the assets don't freeze or seize them",
-    "Anyone can lock assets in a new `Sale` with any fields, so whoever uses one runs its test first"
+    "Anyone can lock assets in a new `Sale` with any fields, so whoever uses one checks first that it is well-formed"
   ]
 ```
 
@@ -153,7 +153,7 @@ at least the price.
 ```console
 $ vow check shop.vow
 paid: proved
-recovered: proved for every `Sale` that passes its test
+recovered: proved for every well-formed `Sale`
 ```
 
 The shop is safe. But promises are also there for its next version, which will be another contract with
@@ -193,7 +193,7 @@ adds a condition that the script checks: here, that the new amount is at least t
 ```console
 $ vow check agent.vow
 paid: proved
-recovered: proved for every `Sale` that passes its test
+recovered: proved for every well-formed `Sale`
 ```
 
 Both promises are proved, and the script refuses a lower amount. Still, Mallory, the agent of Alice, can get
@@ -238,7 +238,7 @@ promise sole: only buy, cancel, reprice lower sale.price.amount
 ```console
 $ vow check agent.vow
 paid: proved
-recovered: proved for every `Sale` that passes its test
+recovered: proved for every well-formed `Sale`
 sole: NOT PROVED for raise, which can make `sale.price.amount` count another asset, `raise.to.asset`. `vow counterexample` gives a transaction that does it.
 ```
 
@@ -255,7 +255,7 @@ a promise about an amount also says that its asset stays the same. The missing l
 ```console
 $ vow check fixed.vow
 paid: proved
-recovered: proved for every `Sale` that passes its test
+recovered: proved for every well-formed `Sale`
 sole: proved
 ```
 
@@ -271,7 +271,7 @@ promise sole: only buy, cancel, reprice lower sale.price.amount
 ```console
 $ vow check shop.vow
 paid: proved
-recovered: proved for every `Sale` that passes its test
+recovered: proved for every well-formed `Sale`
 sole: proved
 ```
 

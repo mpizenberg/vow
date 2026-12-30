@@ -37,9 +37,9 @@ yourself* who will build on your protocol, because you can't change this once it
 with careless contracts in the same transaction. Vow says so in the output of `vow build`, but will anyone
 read it?
 
-**States without claims need a test** (chapter 7). Of the promises in this repository, about a quarter hold
-only for states that pass one. A wallet that skips the test loses the guarantee, and nobody will notice. The
-alternative costs a script run for each new order. *Ask yourself* whether this should be the choice of each
+**States without claims may not be well-formed** (chapter 7). Of the promises in this repository, about a
+quarter hold only for those that are. A wallet that doesn't check it loses the guarantee, and nobody will
+notice. The alternative costs a script run for each new order. *Ask yourself* whether this should be the choice of each
 protocol: one word on a state, to pay for the check on chain.
 
 **No beacon tokens.** The Fallen Icarus protocols can be found by a query for a token. For a Vow

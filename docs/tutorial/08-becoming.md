@@ -366,7 +366,7 @@ promise sold: anyone can buy when listed.give == 1000
 
 ```console
 $ vow check option.vow | grep sold
-sold: proved for every `Listed` that passes its test
+sold: proved for every well-formed `Listed`
 
 $ vow check wrong.vow | grep sold
 sold: NOT PROVED for buy, for example with listed.strike.den = 1, listed.until = 1, listed.give = 1000, a transaction valid from 0 to 1.
@@ -383,7 +383,7 @@ a majority of 2⁶³ − 1 claims, so at most 2⁶² − 1 can go to the buyer.
 
 ```console
 $ vow check capped.vow | grep sold
-sold: proved for every `Listed` that passes its test
+sold: proved for every well-formed `Listed`
 ```
 
 > **Inside the compiler.** To prove `sold`, the checker expresses the new state's balances, fields

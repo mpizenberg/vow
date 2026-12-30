@@ -76,7 +76,7 @@ answers in the folded sections.
 
 Use `vow play` to run a particular story, `vow rules` to see which other transactions could pass, and
 `vow check` to prove a promise or find where it might fail. Read the verdicts even when the command
-exits successfully. A failed promise is a result of checking a well-formed protocol.
+exits successfully. A failed promise is a result too, not a failure of the command.
 
 Chapter 13 includes an optional independent replay. Build its evaluator with
 `(cd ../measure && cargo build --release)` from `play` if you want to run it.

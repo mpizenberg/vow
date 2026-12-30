@@ -17,7 +17,7 @@ import Tighten
 Promise :: [].{
     Verdict : [
         Proved,
-        # True of every state of this kind that passes its test. No script makes them.
+        # True of every well-formed state of this kind. No script makes them.
         ProvedFor(Str),
         # Stated by the source, for readers.
         Assumed(Str),
@@ -96,12 +96,12 @@ sure = |protocol, kind, r, goals| {
 
 conditional : Model.Protocol, Model.Kind, Promise.Verdict -> Promise.Verdict
 conditional = |protocol, kind, verdict| match verdict {
-    Proved if !Tighten.is_checked(kind) => tested(protocol, kind)
+    Proved if !Tighten.is_checked(kind) => if_well_formed(protocol, kind)
     _ => verdict
 }
 
-tested : Model.Protocol, Model.Kind -> Promise.Verdict
-tested = |protocol, kind| if Tighten.test(protocol, kind).is_ok() { ProvedFor(kind.name) } else { Broken("a `${kind.name}` whose fields make no sense, which nothing can tell", [], Err(NoRule)) }
+if_well_formed : Model.Protocol, Model.Kind -> Promise.Verdict
+if_well_formed = |protocol, kind| if Tighten.well_formed(protocol, kind).is_ok() { ProvedFor(kind.name) } else { Broken("a `${kind.name}` that is not well-formed, which nothing can tell", [], Err(NoRule)) }
 
 # Whether the fields of a state may name the same asset twice.
 may_repeat : Model.Kind -> Bool
@@ -336,7 +336,7 @@ pays_each = |protocol, kind, r, due| {
     if got.is_empty() {
         return Broken("${r.name}, which need not pay each `${due.whom}` any `${due.asset.key}`", [], Err(NoRule))
     }
-    values = about_each(kind.shape.concat(kind.test ?? []), Err(Unpaid))
+    values = about_each(kind.shape.concat(kind.well_formed ?? []), Err(Unpaid))
     goals = due.amount.by.map(positive).append(Model.Fact.AtLeastZero(Ratio.excess(Ratio.named("each paid"), due.amount)))
     conditional(protocol, kind, allowed_by(r, Tighten.known(protocol, kind, r).concat(Tighten.hypotheses(got.concat(values))), goals))
 }
@@ -400,7 +400,7 @@ can = |source, checked, who, name, args, conditions, at| {
         _ => Bool.False
     })
     judged = |verdict| match verdict {
-        Proved if is_open => tested(protocol, kind)
+        Proved if is_open => if_well_formed(protocol, kind)
         _ => conditional(protocol, kind, verdict)
     }
     if asked.any(|x| !allowed.contains(x)) {

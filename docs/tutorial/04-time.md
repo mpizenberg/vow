@@ -99,8 +99,8 @@ someone has to gain the difference. Here it means the highest price at any momen
 
 ```console
 $ vow check lot.vow
-full: proved for every `Lot` that passes its test
-recovered: proved for every `Lot` that passes its test
+full: proved for every well-formed `Lot`
+recovered: proved for every well-formed `Lot`
 
 $ vow rules lot.vow
 Lot: buy
@@ -125,7 +125,7 @@ that change evenly with time, like a straight line. The extremes of a straight l
 always at its two ends, so checking the ends is enough:
 
 - If the compiler can tell which end is worse, the script checks only that one. `drop` isn't
-  negative in a lot that passes its test, so this price can only fall, and it is highest at the start.
+  negative in a well-formed lot, so this price can only fall, and it is highest at the start.
 - If it can't tell, the script checks both. With `high + rise * time since start - drop * time since start`,
   the worse end depends on which of `rise` and `drop` is larger.
 
@@ -265,7 +265,7 @@ number itself.
 ```console
 $ vow check violin.vow
 paid: proved
-returned: proved for every `Rented` that passes its test
+returned: proved for every well-formed `Rented`
 ```
 
 Both promises are proved. Can you make Eve wait a thousand years for the next rental?
@@ -355,7 +355,7 @@ promise free: anyone can dismiss
 $ vow check notice.vow
 earned: proved
 sole: proved
-free: proved for every `Job` that passes its test
+free: proved for every well-formed `Job`
 ```
 
 Read `where` as a condition on every version of the job. See what each part buys you.
@@ -366,7 +366,7 @@ Read `where` as a condition on every version of the job. See what each part buys
 - `by anyone`. The worker can't draw after the end. If only the boss could `dismiss`, they could keep the
   last wages waiting forever.
 - `job.money >= ...`. The boss could promise wages and not lock them. `where` holds as long as the state
-  exists: actions must preserve it, and a wallet can test it before the work starts (chapter 7).
+  exists: actions must preserve it, and a wallet can check it before the work starts (chapter 7).
 
 Remove the funding and accounting conditions together and check `free` again.
 
