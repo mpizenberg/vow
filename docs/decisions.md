@@ -184,6 +184,20 @@ So at most half of the supply is ever out, and every action checks that the stat
 rest. The prover drops this check where another one implies it, but never because of what is only true
 of genuine states. A member proves itself by its seal in the same way.
 
+## Claims, one for each state
+
+*Rejected for now: no claims, or several for one state.*
+
+**Without claims**, all 13 protocols that have one could be written with tokens issued beforehand: a state is genuine if it
+holds most of them. For shares this is enough, though nothing checks a new state on chain. For loans or policies that belong
+to a pool, two scripts have to trust each other's tokens, and a proof only covers one of them: a policy that
+gave its cover back for too little passed every promise. With a claim, one proof covers both.
+
+**Several claims** are no problem for proofs, and a prototype changed about 100 lines. Each costs about 2% of
+the fees. But a price that divides by one claim keeps its last holder in as long as others are out, and the language has no
+answer to that. Nothing needs it yet: a second class with a fixed value can be a token issued beforehand, or
+states that belong to the pool.
+
 ## A claim has a name when its state is the only one
 
 *Rejected: always a hash, or always a name.*

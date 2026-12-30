@@ -76,7 +76,8 @@ Issuing a claim moves a unit out of the state and returning it moves one back. `
 units outside the state. Whoever returns a claim
 owned it, so `by anyone` is often enough. At most 2^62 − 1 can be out, so that nobody ever has enough to
 fake a state. When the last claims return and nothing that the state
-`holds` is left, the state ends, and the ada deposited for it goes with them.
+`holds` is left, the state ends, and the ada deposited for it goes with them. A state has at most one claim, and one
+that belongs to another has none, see [why](decisions.md#claims-one-for-each-state).
 
 `as` gives the token a name of 1 to 31 bytes: a text, or a parameter of type `Bytes`. Then the script creates only one
 state, ever. The output that has to be spent for it is written in the script, so only its owner can, and once the
