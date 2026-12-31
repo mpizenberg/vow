@@ -28,8 +28,8 @@ and no other action takes claims back.
 ## Use
 
 `./verify` rebuilds everything, tests it, proves every promise, attacks every script and compares the
-fees with Aiken. It needs Roc 0.1.0, Aiken 1.1.24 (`AIKEN=path` if it is not the default), rustup,
-Perl and Python 3, and keeps every processor busy for about a minute and a half.
+fees with Aiken. It needs Roc 0.1.0, Aiken 1.1.24 (`AIKEN=path` if it is not the default), rustup
+and Python 3, and keeps every processor busy for about a minute and a half.
 
 ```sh
 roc build src/main.roc --specialize=no --output=vow

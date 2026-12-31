@@ -1,60 +1,61 @@
-#!/usr/bin/env perl
-# Does what a reader of the tutorial does: saves each file that it shows, runs each command, and writes
-# the chapters again with what the commands print now.
-#
-#   tests/replay VOW FOLDER        `tests/replay ./vow docs/tutorial` updates the tutorial itself
-use strict;
-use warnings;
-use Cwd 'abs_path';
-use File::Temp 'tempdir';
+#!/usr/bin/env python3
+"""Does what a reader of the tutorial does: saves each file that it shows, runs each command, and writes
+the chapters again with what the commands print now.
 
-my ($vow, $to) = map { abs_path($_) } @ARGV;
-my $root = abs_path(__FILE__ =~ s|[^/]*$|..|r);
-my $home = tempdir(CLEANUP => 1);
-mkdir "$home/$_" for "bin", "play";
-symlink $vow, "$home/bin/vow";
-symlink "$root/protocols", "$home/protocols";
-symlink "$root/measure", "$home/measure";
-$ENV{PATH} = "$home/bin:$ENV{PATH}";
-chdir "$home/play";
+  tests/replay VOW FOLDER        `tests/replay ./vow docs/tutorial` updates the tutorial itself
+"""
+import os, re, subprocess, sys, tempfile
+from pathlib import Path
 
-for my $chapter (sort glob "$root/docs/tutorial/*.md") {
-    open my $in, "<", $chapter or die "$chapter: $!";
-    my $text = do { local $/; <$in> };
-    $text =~ s{^```(\w*)\n(.*?)^```$}{ "```$1\n" . block($1, $2) . "```" }gmse;
-    open my $out, ">", $to . $chapter =~ s|.*/|/|r or die $!;
-    print $out $text;
-}
-chdir "/";
+vow, to = (Path(argument).resolve() for argument in sys.argv[1:])
+root = Path(__file__).resolve().parent.parent
 
-# A file starts with its name in a comment, and may go on in later blocks. A `diff` makes a changed copy.
-sub block {
-    my ($kind, $body) = @_;
-    if ($body =~ /^# (\w+\.(?:vow|journey))(, continued)?$/m && $-[0] == 0) {
-        open my $file, $2 ? ">>" : ">", $1 or die "$1: $!";
-        print $file $2 ? "\n$body" : $body;
-    }
-    copy($body) if $kind eq "diff";
-    return $body if $kind ne "console";
-    return join "\n", map { "\$ $_\n" . `($_) 2>&1` } $body =~ /^\$ (.*)$/mg;
-}
 
-# Each paragraph of a `diff` replaces the lines that it shows, or goes to the end if all its lines are new.
-sub copy {
-    my ($to, $from, $changes) = $_[0] =~ /^# (\S+), from (\S+)\n(.*)$/s or die "what does this change?\n$_[0]";
-    open my $in, "<", $from or die "$from: $!";
-    my $text = do { local $/; <$in> };
-    for my $change (split /\n\n/, $changes) {
-        my @lines = split /\n/, $change;
-        my ($old, $new) = map { my $kept = $_; join "", map { /^[ $kept](.*)/ ? "$1\n" : () } @lines } "-", "+";
-        if ($old eq "") {
-            $text .= "\n$new";
-        } else {
-            my $found = () = $text =~ /^\Q$old\E/mg;
-            die "$from has $found times:\n$old" if $found != 1;
-            $text =~ s/^\Q$old\E/$new/m;
-        }
-    }
-    open my $out, ">", $to or die "$to: $!";
-    print $out $text;
-}
+def block(match):
+    kind, body = match.groups()
+    # A file starts with its name in a comment, and may go on in later blocks.
+    if file := re.match(r"# (\w+\.(?:vow|journey))(, continued)?\n", body):
+        with open(file[1], "a" if file[2] else "w") as out:
+            out.write("\n" + body if file[2] else body)
+    if kind == "diff":
+        copy(body)
+    if kind == "console":
+        body = "\n".join(f"$ {command}\n{printed(command)}" for command in re.findall(r"^\$ (.*)$", body, re.M))
+    return f"```{kind}\n{body}```"
+
+
+def printed(command):
+    return subprocess.run(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+
+
+def copy(body):
+    """Makes a changed copy of a file. Each paragraph of a `diff` replaces the lines that it shows, or goes to the end if all
+    its lines are new."""
+    title, changes = body.split("\n", 1)
+    name, source = re.fullmatch(r"# (\S+), from (\S+)", title).groups()
+    text = "\n" + Path(source).read_text()
+    for change in changes.rstrip("\n").split("\n\n"):
+        lines = change.split("\n")
+        old, new = ("".join(line[1:] + "\n" for line in lines if line[0] in " " + kept) for kept in "-+")
+        if old == "":
+            text += "\n" + new
+        else:
+            found = text.count("\n" + old)
+            if found != 1:
+                sys.exit(f"{source} has {found} times:\n{old}")
+            text = text.replace("\n" + old, "\n" + new)
+    Path(name).write_text(text[1:])
+
+
+with tempfile.TemporaryDirectory() as home:
+    for folder in "bin", "play":
+        os.mkdir(f"{home}/{folder}")
+    os.symlink(vow, f"{home}/bin/vow")
+    for folder in "protocols", "measure":
+        os.symlink(root / folder, f"{home}/{folder}")
+    os.environ["PATH"] = f"{home}/bin:{os.environ['PATH']}"
+    os.chdir(f"{home}/play")
+    for chapter in sorted((root / "docs/tutorial").glob("*.md")):
+        text = re.sub(r"^```(\w*)\n(.*?)^```$", block, chapter.read_text(), flags=re.M | re.S)
+        (to / chapter.name).write_text(text)
+    os.chdir("/")

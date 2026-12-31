@@ -1,12 +1,12 @@
 #!/bin/sh
 # Rebuilds everything, runs all tests and proofs, and compares Vow with Aiken.
 #
-# Needs Roc 0.1.0, Aiken 1.1.24 (or its path in AIKEN), rustup and Perl.
+# Needs Roc 0.1.0, Aiken 1.1.24 (or its path in AIKEN), rustup and Python 3.
 # `verify JOB ...` is one of the jobs that it runs side by side.
 cd "$(dirname "$0")" || exit 1
 problem() { printf 'PROBLEM: %s\n' "$*"; }
 lines() { grep -cv '^ *\(#.*\|//.*\)*$' "$1"; }
-now() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+now() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 measure=measure/target/release/measure
 
 job() {
@@ -64,7 +64,9 @@ played() {
 # Reads a protocol, what to replace, by what, and what the compiler must say about it.
 broken() {
     IFS='	' read -r name old new answer
-    OLD=$old NEW=$new perl -0pe 'BEGIN { s/\\n/\n/g for @ENV{"OLD", "NEW"} } s/\Q$ENV{OLD}\E/$ENV{NEW}/g' "protocols/$name.vow" > "$dir/$name.vow"
+    python3 -c 'import sys
+old, new = (text.replace("\\n", "\n") for text in sys.argv[1:])
+print(sys.stdin.read().replace(old, new), end="")' "$old" "$new" < "protocols/$name.vow" > "$dir/$name.vow"
     cmp -s "$dir/$name.vow" "protocols/$name.vow" && problem "tests/broken.tsv: $name has no \`$old\`"
     "$out/vow" check "$dir/$name.vow" > "$dir/check" 2>&1
     grep -qF -- "$answer" "$dir/check" || problem "$name with \`$new\` for \`$old\` should say: $answer"
