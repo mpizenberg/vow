@@ -4,7 +4,7 @@ exchange	pool.b / lp.supply b, rounding for pool	pool.b / lp.supply b, rounding 
 option	lapse by writer, after until	lapse by writer	exclusive: NOT PROVED
 option	lapse by writer, after until	lapse by writer, after until, alone	`lapse` is used once and with no other action anyway, so `alone` changes nothing. Remove it.
 option	  where written.give == call.supply		covered: NOT PROVED
-option	exercise(n) by anyone	exercise(n) by writer	covered: NOT PROVED
+option	exercise(n) by anyone, before until\n  anywhere -> written : n call\n  anywhere -> writer : n * strike, rounding for writer	exercise(n) by writer, before until\n  anywhere -> written : n call	covered: NOT PROVED for exercise also needs the approval of written.writer.
 vault	pool.asset / share.supply asset, rounding for pool	pool.asset / share.supply asset, rounding for anywhere	fair: NOT PROVED
 vault	n * share.supply / pool.asset share, rounding for pool	n share	fair: NOT PROVED
 lending	lent: lent - loan.debt	lent: lent	`repay` can break what `Pool` says about a total: it would need -total loan.debt + pool.lent + loan.debt == 0.
@@ -123,3 +123,5 @@ exchange	 - total remove.n		solvent: NOT PROVED for sell_a + sell_b + add + remo
 exchange	(pool.b * size + total sell_b.n) / (pool.a * size + total sell_a.n)	total sell_b.n / total sell_a.n	`sell_a` uses `total sell_b.n`, which is always zero, because `sell_a` and `sell_b` can't share a transaction
 exchange	sell_b(n) by anyone	sell_b(n) by anyone, before 100	can't share a transaction: only `sell_b` needs 100 - now >= 0.
 vault	s * pool.asset / share.supply asset	s * pool.asset / (total redeem.s - share.supply) asset	`redeem` is never possible
+seedelf	  elf -> anywhere : rest	  anywhere -> anywhere : 1 ada\n  elf -> anywhere : rest	No script checks either end of this flow.
+subscription	  plan -> subscriber : rest	  subscriber -> anywhere : 1 ada\n  plan -> subscriber : rest	No script checks either end of this flow.

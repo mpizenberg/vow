@@ -1348,7 +1348,10 @@ flow = |scope, kinds, d, f, at| {
     }
     given = match from {
         State(k) => onto(d, k, Bool.False)?
-        Anywhere => d
+        Anywhere => match to {
+            Anywhere => return error(at, "No script checks either end of this flow. One of them has to be a state, or a person other than the one who approves.")
+            _ => d
+        }
         _ => return error(at, "Value can only come from `anywhere` or from a state.")
     }
     match to {

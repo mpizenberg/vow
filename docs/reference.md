@@ -152,7 +152,8 @@ script that needs one.
 - What an amount is divided by is at least 1, before and after every transaction. An action that would
   break this is refused. So one that divides by the claims that are left can't be used when the last ones return.
 - An action whose conditions can never all hold is refused, as far as the prover can tell.
-- What moves between a state and the only person who approves isn't checked, as with `anywhere`.
+- The only person who approves counts as `anywhere`: what they give or get isn't checked. A flow between the two
+  would check nothing, and is refused.
 - A `Party` that an action stores in a state must get something in the same transaction, if only their
   change. This proves that they can be paid later. A `Stealth` that an action stores is checked too, for
   8,000 lovelace.
