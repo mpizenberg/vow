@@ -3,6 +3,7 @@
 import Const
 import Data
 import Expr
+import Gen
 import Int
 import Model
 import Poly
@@ -41,51 +42,65 @@ Lower :: [].{
         _ => Bool.False
     }
 
-    Script : { kind : Model.Kind, code : List(U8), hash : List(U8), spends : List(Lower.Case), mints : List(Lower.Case), well_formed : Try(List(U8), [CannotTell]) }
+    # What a program takes before the context: the data in a slot of the parameters, the reference of the output
+    # that makes a state unique, or the hash of another script.
+    Argument : [Parameter(U64), SeedOf(Str), HashOf(Str)]
 
-    # What to compile, and what makes scripts of the results, in the same order.
-    Next : [Finished, Compile(List(Expr.Formula), (List(List(U8)) -> Try(List(Lower.Script), Syntax.Error)))]
+    # Flat bytes in CBOR, like all scripts of the ledger.
+    Program : { arguments : List(Lower.Argument), code : List(U8) }
 
-    ## Compiles every kind of state.
-    scripts : Tighten.Checked, List(Data), (Expr.Formula -> Uplc) -> Try(List(Lower.Script), Syntax.Error)
-    scripts = |checked, params, compile| {
-        var $done = []
-        while Bool.True {
-            match Lower.next(checked, params, $done)? {
-                Finished => return Ok($done)
-                Compile(formulas, finish) => {
-                    $done = $done.concat(finish(formulas.map(|f| Uplc.to_script(compile(f))))?)
-                }
-            }
-        }
+    Script : { kind : Model.Kind, program : Lower.Program, spends : List(Lower.Case), mints : List(Lower.Case), well_formed : Try(Lower.Program, [CannotTell]) }
+
+    # What to compile, for the states that share a script or to recognize those of one kind.
+    Source : { of : [Script(Str), WellFormed(Str)], arguments : List(Lower.Argument), formula : Expr.Formula }
+
+    ## The name that a formula gives to an argument.
+    name_of : Lower.Argument -> Str
+    name_of = |a| match a {
+        Parameter(k) => "param:${k.to_str()}"
+        SeedOf(kind) => "seed:${kind}"
+        HashOf(script) => "other:${script}"
     }
 
-    ## The next script to compile. It can contain the hashes of those that are done. States that belong
-    ## to another one share its script. Parameters are given as the slots they would take in a datum.
-    next : Tighten.Checked, List(Data), List(Lower.Script) -> Try(Lower.Next, Syntax.Error)
-    next = |unknown, params, done| {
-        checked = with_numbers(unknown, params)
+    ## Compiles every kind of state without looking for the cheapest scripts.
+    drafts : Tighten.Checked -> Try(List(Lower.Script), Syntax.Error)
+    drafts = |checked| {
+        { sources, finish } = Lower.scripts(checked)?
+        finish(sources.map(|s| Uplc.to_script(Gen.draft(s.arguments.map(Lower.name_of), s.formula))))
+    }
+
+    ## What to compile, and what makes scripts of the results, in the same order. States that belong to another
+    ## one share its script.
+    scripts : Tighten.Checked -> Try({ sources : List(Lower.Source), finish : List(List(U8)) -> Try(List(Lower.Script), Syntax.Error) }, Syntax.Error)
+    scripts = |checked| {
         protocol = checked.protocol
-        for k in protocol.kinds.keep_if(|x| x.seed.is_ok()) {
-            # A seal has one more byte, and the ledger allows 32.
-            length = match Expr.compute(k.id, |name| Ok(Const.CData(parameter(params, name)))) {
-                Ok(CBytes(b)) => b.len()
-                _ => 0
-            }
-            if length == 0 or length > 31 {
-                return Err({ at: { line: 1, col: 1 }, message: "The name of `${k.claim ?? ""}` should have 1 to 31 bytes." })
-            }
+        plans = protocol.kinds.keep_if(|k| k.script == k.name).map(|k| script(checked, k))
+        source = |of, formula| {
+            free = Expr.exprs(formula).join_map(Expr.free)
+            { of, formula, arguments: all_arguments(protocol).keep_if(|a| free.contains(Lower.name_of(a))) }
         }
-        left = protocol.kinds.keep_if(|k| k.script == k.name and !done.any(|s| s.kind.name == k.name)).map(|k| [k].concat(protocol.kinds.keep_if(|x| x.script == k.name and x.name != k.name)))
-        match left.find_first(|group| needs(protocol, group).all(|n| done.any(|s| s.kind.name == n))) {
-            Ok(group) => script(checked, params, done, group)
-            Err(_) if left.is_empty() => Ok(Finished)
-            Err(_) => {
-                names = left.join_map(|group| group.map(|k| k.name))
-                at = protocol.deals.find_first(|d| names.contains(d.state ?? "")).map_ok(|d| d.at) ?? { line: 1, col: 1 }
-                Err({ at, message: "${names->Str.join_with(" and ")} create each other, but a script can't contain the hash of one that contains its own." })
-            }
+        programs = plans.map(|p| source(Script(p.name), p.formula))
+        names = circular(programs)
+        if !names.is_empty() {
+            at = protocol.deals.find_first(|d| names.contains(d.state ?? "")).map_ok(|d| d.at) ?? { line: 1, col: 1 }
+            return Err({ at, message: "${names->Str.join_with(" and ")} create each other, but a script can't contain the hash of one that contains its own." })
         }
+        sources = programs.concat(protocol.kinds.join_map(|k| well_formed(protocol, k).map_ok(|f| [source(WellFormed(k.name), f)]) ?? []))
+        finish = |codes| {
+            compiled = List.map2(sources, codes, |s, code| { of: s.of, right: Validate.same(s.arguments.map(Lower.name_of), s.formula, code), program: { arguments: s.arguments, code } })
+            program = |of| compiled.find_first(|c| c.of == of).map_ok(|c| c.program)
+            if codes.len() != sources.len() or !compiled.all(|c| c.right) {
+                return Err({ at: { line: 1, col: 1 }, message: "A script of `${protocol.name}` doesn't do what the source says. This is a bug in the compiler." })
+            }
+            Ok(plans.join_map(|p| p.group.map(|kind| {
+                kind,
+                program: program(Script(p.name)) ?? { arguments: [], code: [] },
+                spends: p.spends,
+                mints: if kind.name == p.name { p.mints } else { [] },
+                well_formed: program(WellFormed(kind.name)).map_err(|_| CannotTell),
+            })))
+        }
+        Ok({ sources, finish })
     }
 
     ## The redeemer that takes case `index` of `count` with the given hints.
@@ -240,38 +255,39 @@ inline = |d| Expr.constr(2, [d])
 
 # ---- scripts ----
 
-# Numbers among the parameters take part in the arithmetic before it is compiled.
-with_numbers : Tighten.Checked, List(Data) -> Tighten.Checked
-with_numbers = |checked, params| {
-    numbers = checked.protocol.param_reads.join_map(|r| match Expr.compute(r.expr, |name| Ok(Const.CData(parameter(params, name)))) {
-        Ok(CInt(n)) => [{ name: r.name, value: Poly.constant(n) }]
-        _ => []
+# In the order in which programs take them.
+all_arguments : Model.Protocol -> List(Lower.Argument)
+all_arguments = |protocol| protocol.param_slots.map_with_index(|_, k| Parameter(k))
+    .concat(protocol.kinds.keep_if(|k| k.seed.is_ok()).map(|k| SeedOf(k.name)))
+    .concat(protocol.kinds.keep_if(|k| k.script == k.name).map(|k| HashOf(k.name)))
+
+# The scripts that can't be finished, because each needs the hash of another one first.
+circular : List(Lower.Source) -> List(Str)
+circular = |sources| {
+    waits = |s| s.arguments.any(|a| match a {
+        HashOf(name) => sources.any(|x| x.of == Script(name))
+        _ => Bool.False
     })
-    known = |r| {
-        filled = Rule.map(r, |p| Poly.replace(p, numbers))
-        { ..filled, facts: filled.facts.map(|f| Model.Fact.map(f, Poly.reduced)) }
+    left = sources.keep_if(waits)
+    if left.len() == sources.len() {
+        left.join_map(|s| match s.of {
+            Script(name) => [name]
+            WellFormed(_) => []
+        })
+    } else {
+        circular(left)
     }
-    { ..checked, spends: checked.spends.map(known), creates: checked.creates.map(known) }
 }
 
-parameter : List(Data), Str -> Data
-parameter = |params, name| params.get(U64.from_str(name.drop_prefix("param:")) ?? 0) ?? Data.I(Int.zero)
-
-needs : Model.Protocol, List(Model.Kind) -> List(Str)
-needs = |protocol, group| {
-    own = |name| group.any(|k| k.name == name)
-    protocol.deals.keep_if(|d| own(d.state ?? "")).join_map(|d| d.payments.join_map(|p| p.made.map_ok(|c| [c.kind]) ?? []).concat(match d.next {
-        Become(c) => [c.kind]
-        _ => []
-    })).drop_if(|name| own(name) or !protocol.kinds.any(|k| k.name == name and k.script == name))
-}
+Plan : { name : Str, group : List(Model.Kind), formula : Expr.Formula, spends : List(Lower.Case), mints : List(Lower.Case) }
 
 # A script for a kind of state and those that belong to it.
-script : Tighten.Checked, List(Data), List(Lower.Script), List(Model.Kind) -> Try(Lower.Next, Syntax.Error)
-script = |checked, params, done, group| {
-    whole = group.first() ? |_| { at: { line: 1, col: 1 }, message: "no state" }
-    rules = group.join_map(|k| checked.spends.keep_if(|r| r.kind == k.name).map(|r| (k, r)))
-    mints = if whole.claim.is_ok() { checked.creates.keep_if(|r| r.kind == whole.name) } else { [] }
+script : Tighten.Checked, Model.Kind -> Plan
+script = |checked, whole| {
+    group = [whole].concat(checked.protocol.kinds.keep_if(|k| k.script == whole.name and k.name != whole.name))
+    of_state = |all, k| all.keep_if(|r| r.kind == k.name).map(|r| { ..r, reads: r.reads.concat(checked.protocol.param_reads) })
+    rules = group.join_map(|k| of_state(checked.spends, k).map(|r| (k, r)))
+    mints = if whole.claim.is_ok() { of_state(checked.creates, whole) } else { [] }
     of_kind = |formula, k, r| Expr.Formula.All([
         recognized(group, formula, k.name, k.mark, spent_datum),
         match r.side {
@@ -280,14 +296,14 @@ script = |checked, params, done, group| {
         },
         formula,
     ])
-    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(k, r), k, r), expand(params, done, group, k, r, Spent)), Action(r)))
+    lowered = |list| list.map(|(k, r)| part(Expr.map(of_kind(spending(k, r), k, r), expand(checked.protocol, group, k, r, Spent)), Action(r)))
     (joint, single) = (rules.keep_if(|(_, r)| r.side.is_ok()), rules.drop_if(|(_, r)| r.side.is_ok()))
     # What ends beside its whole only checks that the script of the whole looks after it.
     guided = if joint.is_empty() { [] } else { [part(following(single.len()), Guided)] }
     spend_parts = lowered(single).concat(guided).concat(lowered(joint))
-    creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(params, done, group, whole, r, New)), Action(r)))
+    creating_parts = mints.map(|r| part(Expr.map(creating(whole, r), expand(checked.protocol, group, whole, r, New)), Action(r)))
     mint_parts = if whole.seal.is_ok() and !mints.is_empty() {
-        creating_parts.append(part(sealing(whole, params), Seals))
+        creating_parts.append(part(sealing(whole), Seals))
     } else { creating_parts }
     spend = choose(spend_parts, Expr.Item(Expr.fields(Expr.Context), 1))
     formula = Expr.settled(if whole.claim.is_ok() {
@@ -296,28 +312,12 @@ script = |checked, params, done, group| {
     } else {
         spend
     })
-    checks = group.join_map(|kind| well_formed(checked.protocol, params, kind).map_ok(|f| [{ kind: kind.name, formula: f }]) ?? [])
-    formulas = [formula].concat(checks.map(|w| w.formula))
-    Ok(Compile(formulas, |codes| {
-        if codes.len() != formulas.len() or !List.map2(formulas, codes, Validate.same).all(|same| same) {
-            return Err({ at: { line: 1, col: 1 }, message: "The script for `${whole.name}` doesn't do what the source says. This is a bug in the compiler." })
-        }
-        code = codes.first() ?? []
-        programs = List.map2(checks, codes.drop_first(1), |w, c| (w.kind, c))
-        Ok(group.map(|kind| {
-            kind,
-            code,
-            hash: Uplc.script_hash(code),
-            spends: spend_parts.map(|p| p.case),
-            mints: if kind.name == whole.name { mint_parts.map(|p| p.case) } else { [] },
-            well_formed: programs.find_first(|(name, _)| name == kind.name).map_ok(|(_, c)| c).map_err(|_| CannotTell),
-        }))
-    }))
+    { name: whole.name, group, formula, spends: spend_parts.map(|p| p.case), mints: mint_parts.map(|p| p.case) }
 }
 
 # Whether the output of a state that no script made is well-formed, so that proofs hold for it.
-well_formed : Model.Protocol, List(Data), Model.Kind -> Try(Expr.Formula, [CannotTell])
-well_formed = |protocol, params, kind| match Tighten.well_formed(protocol, kind) {
+well_formed : Model.Protocol, Model.Kind -> Try(Expr.Formula, [CannotTell])
+well_formed = |protocol, kind| match Tighten.well_formed(protocol, kind) {
     Err(CannotTell) => Err(CannotTell)
     Ok(facts) => {
         rule = { ..bare_rule(kind.name), reads: kind.reads.concat(protocol.param_reads) }
@@ -337,7 +337,7 @@ well_formed = |protocol, params, kind| match Tighten.well_formed(protocol, kind)
             Real(e, Address) => real_address(e)
             _ => fact(q, f, 0, [])
         })))
-        Ok(Expr.settled(Expr.map(formula, expand(params, [], [kind], kind, rule, Alone))))
+        Ok(Expr.settled(Expr.map(formula, expand(protocol, [kind], kind, rule, Alone))))
     }
 }
 
@@ -346,8 +346,8 @@ bare_rule = |kind| { name: "", kind, actions: [], hints: [], facts: [], changes:
 
 # Replaces the names of constants and of parts of the transaction, until none is left. The state is
 # an input, a new output, or all that there is.
-expand : List(Data), List(Lower.Script), List(Model.Kind), Model.Kind, Rule.Rule, [Spent, New, Alone] -> (Expr -> Expr)
-expand = |params, done, group, kind, r, place| {
+expand : Model.Protocol, List(Model.Kind), Model.Kind, Rule.Rule, [Spent, New, Alone] -> (Expr -> Expr)
+expand = |protocol, group, kind, r, place| {
     minting = place == New
     own = Model.variable(kind.name)
     beside = r.side.map_ok(Model.variable) ?? ""
@@ -358,9 +358,7 @@ expand = |params, done, group, kind, r, place| {
     }
     known = |name| {
         after = |prefix| name.drop_prefix(prefix)
-        if name.starts_with("param:") {
-            Expr.data(parameter(params, name))
-        } else if group.any(|k| name == "hash:${k.name}") {
+        if group.any(|k| name == "hash:${k.name}") {
             if minting { Expr.as_bytes(Expr.field(script_info, 0)) } else { Expr.as_bytes(Expr.field(Expr.field(Expr.Item(own_output, 0), 0), 0)) }
         } else if name.starts_with("script:") {
             if !minting and group.any(|k| k.name == after("script:")) {
@@ -369,7 +367,8 @@ expand = |params, done, group, kind, r, place| {
                 Expr.constr(1, [Expr.from_bytes(Expr.Free("hash:${after("script:")}"))])
             }
         } else if name.starts_with("hash:") {
-            Expr.bytes(done.find_first(|s| s.kind.name == after("hash:")).map_ok(|s| s.hash) ?? [])
+            other = protocol.kinds.find_first(|k| k.name == after("hash:")).map_ok(|k| k.script) ?? ""
+            Expr.as_bytes(Expr.Free(Lower.name_of(HashOf(other))))
         } else if name == "${own}.slots" {
             slots_in(own_datum, kind.mark)
         } else if name == "${own}.value" {
@@ -922,14 +921,11 @@ creating = |kind, rule| {
 
 # Seals are minted with claims, whose own check finds all of them in the new state. The names of
 # seals start with a zero, so a token whose name is empty can't vouch for itself, nor for others.
-sealing : Model.Kind, List(Data) -> Expr.Formula
-sealing = |kind, params| {
+sealing : Model.Kind -> Expr.Formula
+sealing = |kind| {
     name = Expr.as_bytes(Expr.Fst(Expr.Free("item")))
     (id, named) = match kind.seed {
-        Ok(_) => {
-            fixed = Expr.fill(kind.id, |n| Expr.data(parameter(params, n)))
-            (fixed, Expr.same_bytes(name, Expr.call(Prim.cons_bytes, [Expr.int(0), fixed])))
-        }
+        Ok(_) => (kind.id, Expr.same_bytes(name, Expr.call(Prim.cons_bytes, [Expr.int(0), kind.id])))
         Err(_) => (Expr.Call(Prim.slice_bytes, [Expr.int(1), Expr.int(28), name]), Expr.same_int(Expr.Call(Prim.index_bytes, [name, Expr.int(0)]), Expr.int(0)))
     }
     claims = Expr.Call(Prim.lookup_coin, [Expr.as_bytes(Expr.field(script_info, 0)), id, Expr.as_value(tx(4))])

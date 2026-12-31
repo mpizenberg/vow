@@ -114,15 +114,15 @@ sole: proved
 apart: proved
 
 $ vow play option.vow option.journey
-Written 1_019 bytes, Listed 637 bytes
+Listed 618 bytes, Written 1_019 bytes
 line 2: fee 177_601, 505 bytes, cpu 0, mem 0
-line 3: fee 241_894, 1_161 bytes, cpu 48_331_113, mem 123_112
+line 3: fee 241_740, 1_161 bytes, cpu 48_713_854, mem 124_908
 line 4: fee 222_843, 1_046 bytes, cpu 33_115_840, mem 65_253
 line 5: fee 219_294, 1_044 bytes, cpu 9_240_601, mem 35_098  rejected by Written script
-line 6: fee 203_462, 644 bytes, cpu 16_170_437, mem 57_080
-  NEVER USED: Written last exercise
+line 6: fee 203_462, 644 bytes, cpu 16_168_480, mem 57_080
   NEVER USED: Listed cancel
-total fee 845_800
+  NEVER USED: Written last exercise
+total fee 845_646
 ```
 
 In this story, Bob uses 400 of his claims, and then waits too long. His second try is valid from 4900 to 5100, so it
@@ -191,11 +191,12 @@ Gold and once as claims, and every rule about the two would be wrong.
 `Listed` and `Written` each have a script of their own:
 
 ```console
-$ vow build option.vow option.journey | grep '\.spend"\|\.mint"\|"hash": "'
+$ vow build option.vow | grep '\.spend"\|\.mint"\|"hash": "\|_hash'
+      "title": "call.listed.spend",
+          "title": "written_hash",
+      "hash": "4a397f8724113fed812459f0ef75adf2c852db273747a3542644f4ab",
       "title": "call.written.spend",
       "hash": "1860ac1cacb3c69292cbfb02d011f7811c263a93feda1611ad2b039f"
-      "title": "call.listed.spend",
-      "hash": "f3d81721a49382caffe25da7603ee241b503670cec66cca91867b01c",
       "title": "call.written.mint",
       "hash": "1860ac1cacb3c69292cbfb02d011f7811c263a93feda1611ad2b039f"
 ```
@@ -208,6 +209,10 @@ $ vow build option.vow option.journey | grep '\.spend"\|\.mint"\|"hash": "'
 
 `Written` appears twice with the same hash, because its script has two jobs: it runs when someone spends the state,
 and when someone mints its claims.
+
+`Listed` makes a `Written` when Bob buys, so its script has to know the hash of the other one. That is the
+`written_hash` in the list: a value that the script still needs. Whoever puts the contract on the chain gives it. `vow play`
+did so for us.
 
 Separate scripts are cheaper, but they have a consequence that is easy to miss. When Bob buys, the script of
 `Written` runs because claims are minted. It sees the new state, but it can't tell whether there really was a
@@ -313,14 +318,14 @@ sole: proved
 apart: proved
 
 $ vow play menu.vow menu.journey
-Written 1_019 bytes, Listed 650 bytes
+Listed 630 bytes, Written 1_019 bytes
 line 2: fee 182_397, 614 bytes, cpu 0, mem 0
-line 3: fee 244_180, 1_200 bytes, cpu 49_663_709, mem 127_956
+line 3: fee 244_012, 1_200 bytes, cpu 50_050_364, mem 129_752
 line 4: fee 209_450, 762 bytes, cpu 21_201_951, mem 64_583
+  NEVER USED: Listed cancel
   NEVER USED: Written exercise
   NEVER USED: Written lapse
-  NEVER USED: Listed cancel
-total fee 636_027
+total fee 635_859
 ```
 
 The numbering starts at zero, so `buy(1)` picks the *second* offer. Bob pays only 3 Usd, but his strike is 2 Usd.
@@ -362,16 +367,16 @@ None of them! Is this contract safe, then? Let's see what happens when Bob tries
 $ head -3 option.journey > buy.journey
 
 $ vow play wrong.vow buy.journey
-Written 1_019 bytes, Listed 647 bytes
+Listed 627 bytes, Written 1_019 bytes
 line 2: fee 177_601, 505 bytes, cpu 0, mem 0
-line 3: fee 241_756, 1_159 bytes, cpu 47_881_780, mem 120_217  UNEXPECTED: rejected by Written script
+line 3: fee 241_588, 1_159 bytes, cpu 48_272_349, mem 122_013  UNEXPECTED: rejected by Written script
+  NEVER USED: Listed cancel
+  NEVER USED: Listed buy
   NEVER USED: Written exercise
   NEVER USED: Written last exercise
   NEVER USED: Written lapse
   NEVER USED: Written buy
-  NEVER USED: Listed cancel
-  NEVER USED: Listed buy
-total fee 419_357
+total fee 419_189
 ```
 
 The two scripts don't agree. `Listed` wants Bob to get 2,000 claims for 1,000 Gold. `Written` has its `where`, and

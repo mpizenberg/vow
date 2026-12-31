@@ -125,7 +125,7 @@ $ vow check wrong.vow
 fair: NOT PROVED for redeem, for example with share.supply going from 2 to 1, pool.asset going from 1 to 0, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
-5902b0010100232323293754009229001914800c8a40064526ea800a4526ea8022452007229006c9bac00a914802c8a40064
+5902bb010100332223293754005229001914800c8a40064526ea800a4526ea8022452007229006c9bac00a914802c8a40064
 ```
 
 There were two shares for 1 Gold. Somebody returned one and took the whole Gold.
@@ -137,7 +137,7 @@ makes a command of it. The [README](README.md#before-you-start) says how to buil
 
 ```console
 $ vow counterexample wrong.vow fair | ../measure/target/release/measure
-ok 15515054 34473
+ok 15619338 34937
 ```
 
 `ok` means that the script accepts the transaction, and that is exactly the problem.
@@ -230,13 +230,8 @@ The wallet of someone who uses the contract knows nothing about Vow. It needs th
 in the datum and in the redeemer. `vow build` writes this down as a blueprint, which is a standard format
 ([CIP-57](https://cips.cardano.org/cip/CIP-57)) that Aiken and other tools use too:
 
-```
-# short.journey
-given asset = Gold
-```
-
 ```console
-$ vow build short.vow short.journey | head -44 | cut -c 1-160
+$ vow build short.vow | head -44 | cut -c 1-160
 {
   "preamble": { "title": "Vault", "description": "Needs protocol version 11", "version": "0.0.0", "plutusVersion": "v3" },
   "validators": [
@@ -279,14 +274,18 @@ $ vow build short.vow short.journey | head -44 | cut -c 1-160
           ]
         }
       },
-      "compiledCode": "59028b010100232323293754009229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd8375a0046ead400e4520052293375e004015699
-      "hash": "b1ab41f86efd24e04449a260fed15abd76f618ada4bea43741dfc45c"
+      "parameters": [{ "title": "asset_policy", "schema": { "$ref": "#/definitions/ByteArray" } }, { "title": "asset_name", "schema": { "$ref": "#/definitions/B
+      "compiledCode": "59026e0101002223293754005229001914800c8a40064526ea800a4526ea80224520072232329008c9bac00c91499abd8375a0046ead400e4520052293375e00401569919
 ```
 
 First comes the datum of a `Pool`. It is a list with one item, the hash that its shares are named after, and the
 description says how to compute it. A pool isn't `staked by` anyone, so its address has no staking part, and the script
 refuses one that does. Then comes the redeemer, with one alternative for each way to spend a pool. For `redeem`, the
 wallet has to give two positions: where the pool is among the inputs, and where it is among the outputs.
+
+Then come the `parameters`. We wrote `protocol Vault(asset: Asset)` and never said which asset, and the compiler didn't
+ask. It makes one script for all of them, so its proof is about all of them too. Whoever wants a vault for Gold gives the script
+the policy and the name of Gold, for example with `aiken blueprint apply`. Only then does it have an address.
 
 The rest of the file describes how to create a pool, which mints its shares, and defines names like `Int`. It ends
 with what you know from the other chapters: the promises, and what the contract assumes. If someone could create a

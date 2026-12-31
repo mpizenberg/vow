@@ -80,7 +80,7 @@ fake a state. When the last claims return and nothing that the state
 that belongs to another has none, see [why](decisions.md#claims-one-for-each-state).
 
 `as` gives the token a name of 1 to 31 bytes: a text, or a parameter of type `Bytes`. Then the script creates only one
-state, ever. The output that has to be spent for it is written in the script, so only its owner can, and once the
+state, ever. The script knows the output that has to be spent for it, so only its owner can, and once the
 state ends, there is no other. Journeys give this output to whoever creates the state first. Without `as`, a
 script can create any number of states, each with a hash for the name of its claim, which nothing else has. A state
 that another one `becomes` can't have a name.
@@ -269,8 +269,8 @@ which nobody else can do for them.
 | `vow rules F` | shows what each script checks, for any mix of actions |
 | `vow play F J` | runs a journey and shows what each transaction costs |
 | `vow counterexample F P` | gives a transaction that breaks promise `P`, with scripts that check the same as those of `vow build` but cost more |
-| `vow build F J` | gives the scripts, what goes in their datums and redeemers, and the status of every promise |
-| `vow interface F J` | gives what each action needs, moves, pays and creates, for programs that build transactions |
+| `vow build F` | gives the scripts, what goes in their datums and redeemers, and the status of every promise |
+| `vow interface F` | gives what each action needs, moves, pays and creates, for programs that build transactions |
 | `vow versus F J B` | compares with an Aiken blueprint: verdicts on altered transactions, then costs |
 
 `vow build` writes a blueprint ([CIP-57](https://cips.cardano.org/cip/CIP-57)), which other Cardano tools can read. It
@@ -280,16 +280,30 @@ payment of `rest` is the last one. It doesn't say which outputs a transaction ne
 does.
 
 Three entries are not in the standard. `wellFormed` is a program to apply to an output, as a script sees it, before
-using a state that no script made: it fails if the state isn't well-formed. `promises` and `assumptions` say what is
+using a state that no script made: it fails if the state isn't well-formed. It can have `parameters` of its own. `promises` and `assumptions` say what is
 known about the protocol.
 
-`vow interface` writes a JSON description of the protocol with the parameters supplied by the journey.
-The `given` lines alone suffice. It doesn't execute the transactions. `vow play` builds transactions from
-this JSON and the journey, and reports when its prediction differs from the scripts' verdict.
+`vow interface` writes a JSON description of the protocol. `vow play` builds transactions from this JSON and the
+journey, and reports when its prediction differs from the scripts' verdict.
+
+### Finishing a script
+
+The compiler doesn't need the values of parameters, so neither command asks for them. A script that depends on some takes them
+as arguments, before the datum, the redeemer and everything else that the ledger gives it. Whoever deploys it applies these
+arguments, and only then has the script and its hash. In a blueprint they are the `parameters` of a validator, which tools like
+`aiken blueprint apply` can apply. In an interface they are the `arguments` of a program, in the same order:
+
+- `{"Ref":"fee.num"}` is one slot of the value of a parameter, as in a datum.
+- `{"HashOf":"Loan"}` is the hash of the script of `Loan`, once it has its own arguments. Scripts never need each other's
+  hash in a circle.
+- `{"SeedOf":"Pool"}` is the reference of the output that creates the only `Pool`, for a claim named with `as`.
+
+Each argument is applied as Plutus data. [tests/deploy](../tests/deploy) does it for any protocol, with Aiken.
+
+### The interface
 
 The format is `vow/1`. [The types in Interface.roc](../src/Interface.roc) define the fields. Missing
-optional fields are omitted. Positions count from zero. Script bytes, hashes, byte literals and the CBOR
-of each parameter slot are hexadecimal.
+optional fields are omitted. Positions count from zero. Script bytes and byte literals are hexadecimal.
 
 - A reference such as `{"Ref":"box.menu.prices"}` names a value by its full path. The path starts
   with a parameter, state, action, fact, choice or `each`. A choice's `from` is always a path.

@@ -99,11 +99,11 @@ bob sell_a(1_000) on pool
 
 ```console
 $ vow play fair.vow fair.journey
-Pool 712 bytes
-line 5: fee 199_910, 697 bytes, cpu 14_241_215, mem 37_320
-line 6: fee 221_556, 1_179 bytes, cpu 18_945_721, mem 39_030
-line 7: fee 199_951, 688 bytes, cpu 18_943_764, mem 39_030
-total fee 621_417
+Pool 742 bytes
+line 5: fee 200_817, 697 bytes, cpu 18_018_083, mem 40_524
+line 6: fee 222_178, 1_179 bytes, cpu 19_398_203, mem 41_458
+line 7: fee 200_574, 688 bytes, cpu 19_392_332, mem 41_458
+total fee 623_569
 ```
 
 Compare the CPU in lines 6 and 7. Three trades cost the same as one, because the script only looks at the totals.
@@ -180,12 +180,12 @@ mallory sell_b(100) on pool
 
 ```console
 $ vow play liquid.vow thief.journey
-Pool 900 bytes
-line 5: fee 202_449, 689 bytes, cpu 14_509_754, mem 38_224
-line 6: fee 203_328, 682 bytes, cpu 22_559_115, mem 48_726
-line 7: fee 203_328, 682 bytes, cpu 22_561_072, mem 48_726
+Pool 931 bytes
+line 5: fee 203_371, 689 bytes, cpu 18_286_622, mem 41_428
+line 6: fee 203_965, 682 bytes, cpu 23_009_640, mem 51_154
+line 7: fee 203_965, 682 bytes, cpu 23_009_640, mem 51_154
   NEVER USED: Pool last sell_a + sell_b + add + remove
-total fee 609_105
+total fee 611_301
 ```
 
 (Alice gets all 200 claims when she opens the pool. In a journey, we don't have to show how half of them came to
@@ -377,12 +377,12 @@ sets the real one:
 
 ```console
 $ vow play fee.vow fee.journey
-Pool 905 bytes
-line 6: fee 202_897, 697 bytes, cpu 14_557_754, mem 38_524
-line 7: fee 225_792, 1_181 bytes, cpu 24_542_981, mem 53_752
-line 8: fee 204_187, 690 bytes, cpu 24_542_429, mem 53_752
+Pool 942 bytes
+line 6: fee 203_930, 697 bytes, cpu 18_382_622, mem 42_028
+line 7: fee 226_529, 1_181 bytes, cpu 24_820_644, mem 56_574
+line 8: fee 204_925, 690 bytes, cpu 24_821_530, mem 56_573
   NEVER USED: Pool last add + remove
-total fee 632_876
+total fee 635_384
 ```
 
 With `(1 + fee)`, the traders would get the fee instead of paying it:

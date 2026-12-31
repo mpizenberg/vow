@@ -325,7 +325,7 @@ rejected at 86_402_000 to 86_403_000: eve expire() on rental
 
 ```console
 $ vow play violin.vow violin.journey
-Shelf 429 bytes, Rented 429 bytes
+Shelf 429 bytes
 line 2: fee 175_709, 462 bytes, cpu 0, mem 0
 line 3: fee 205_056, 885 bytes, cpu 21_693_608, mem 47_411
 line 4: fee 195_601, 715 bytes, cpu 8_014_946, mem 30_264  rejected by Rented script
@@ -353,7 +353,7 @@ Mallory tries again. The first command copies only her part of the journey:
 
 ```console
 $ head -3 violin.journey > attempt.journey; vow play bounded.vow attempt.journey
-Shelf 455 bytes, Rented 455 bytes
+Shelf 455 bytes
 line 2: fee 175_709, 462 bytes, cpu 0, mem 0
 line 3: fee 204_005, 891 bytes, cpu 8_805_911, mem 33_963  UNEXPECTED: rejected by Shelf script
   NEVER USED: Shelf rent

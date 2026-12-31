@@ -1,7 +1,6 @@
 # What people can do with a protocol, precise enough for a program that knows nothing else to build their
 # transactions. The types here are the format: its JSON has the same names.
 
-import Data
 import Expr
 import Hex
 import Lower
@@ -18,8 +17,6 @@ Interface :: [].{
         format : Str,
         protocol : Str,
         parameters : List(Interface.Field),
-        # The slots of all parameters in CBOR, then the references that states can require to be spent `once`.
-        given : List(Str),
         types : Interface.Types,
         scripts : List(Interface.Script),
         states : List(Interface.State),
@@ -31,7 +28,12 @@ Interface :: [].{
     Value : [Ref(Str), Bytes(Str)]
     Output : [Next, Payment(U64)]
 
-    Script : { name : Str, hash : Str, code : Str, spend : List(Interface.Case), mint : List(Interface.Case) }
+    # The bytes of a script or another program, which first takes these arguments as data, in this order: the
+    # value of a slot of the parameters, the reference of the output to spend to create the only state of a kind, or
+    # the hash of a script that has its own arguments.
+    Program : { arguments : List([Ref(Str), SeedOf(Str), HashOf(Str)]), code : Str }
+
+    Script : { name : Str, program : Interface.Program, spend : List(Interface.Case), mint : List(Interface.Case) }
 
     # A redeemer has the parts of one case, inside a constructor with its position if there are several.
     # `reads` tells which ends of the interval of validity the script looks at.
@@ -77,11 +79,10 @@ Interface :: [].{
         constructor : Try(U64, [Missing]),
         holds : List({ name : Str, asset : Str }),
         always : List(Interface.Condition),
-        well_formed : Try(Str, [Missing]),
+        well_formed : Try(Interface.Program, [Missing]),
         claim : Try(Str, [Missing]),
-        # The value that names its tokens, instead of a hash.
+        # The value that names its tokens, instead of a hash. If it has a claim, there is only one such state.
         called : Try(Interface.Value, [Missing]),
-        once : Try(U64, [Missing]),
         of : Try(Str, [Missing]),
         sealed : Bool,
     }
@@ -121,25 +122,20 @@ Interface :: [].{
         then : [Stays, Becomes(Interface.Created), Ends(Str), EndsAnywhere],
     }
 
-    types : Syntax.Protocol -> Interface.Types
-    types = |syntax| syntax.types.map(|t| { name: t.name, fields: t.fields.map(field) })
-
     format : Str
     format = "vow/1"
 
-    of : Syntax.Protocol, Model.Protocol, List(Data), List(Lower.Script) -> Try(Str, Syntax.Error)
-    of = |syntax, protocol, given, scripts| {
+    of : Syntax.Protocol, Model.Protocol, List(Lower.Script) -> Try(Str, Syntax.Error)
+    of = |syntax, protocol, scripts| {
         file : Interface.File
         file = {
             format: Interface.format,
             protocol: syntax.name,
             parameters: syntax.params.map(field),
-            given: given.map(|d| Hex.encode(d.to_cbor())),
-            types: Interface.types(syntax),
+            types: syntax.types.map(|t| { name: t.name, fields: t.fields.map(field) }),
             scripts: scripts.keep_if(|s| s.kind.script == s.kind.name).map_try(|s| Ok({
                 name: s.kind.name,
-                hash: Hex.encode(s.hash),
-                code: Hex.encode(s.code),
+                program: program(protocol, s.program),
                 spend: s.spends.map_try(|c| case(protocol, c))?,
                 mint: s.mints.map_try(|c| case(protocol, c))?,
             }))?,
@@ -200,6 +196,16 @@ value : Scope, Expr -> Try(Interface.Value, Syntax.Error)
 value = |scope, e| match e {
     Lit(CBytes(b)) | Lit(CData(B(b))) => Ok(Bytes(Hex.encode(b)))
     _ => Ok(Ref(Interface.reference(scope, e)?))
+}
+
+program : Model.Protocol, Lower.Program -> Interface.Program
+program = |protocol, { arguments, code }| {
+    arguments: arguments.map(|a| match a {
+        Parameter(k) => Ref(protocol.param_slots.get(k) ?? "")
+        SeedOf(kind) => SeedOf(kind)
+        HashOf(script) => HashOf(script)
+    }),
+    code: Hex.encode(code),
 }
 
 field : Syntax.Param -> Interface.Field
@@ -335,14 +341,9 @@ state = |syntax, protocol, { kind, well_formed, .. }| {
         constructor: kind.mark.map_err(|_| Missing),
         holds: kind.holds.map(|h| h.asset).concat(seals).map(|a| { name: Rule.quantity(kind, a), asset: a.key }),
         always: conditions(scope, kind.invariants)?,
-        well_formed: well_formed.map_ok(Hex.encode).map_err(|_| Missing),
+        well_formed: well_formed.map_ok(|p| program(protocol, p)).map_err(|_| Missing),
         claim: kind.claim.map_err(|_| Missing),
         called: if (kind.claim.is_ok() or kind.of.is_ok()) and !kind.head.contains(Identity) { Ok(value(scope, Expr.from_bytes(kind.id))?) } else { Err(Missing) },
-        once: match kind.seed {
-            Err(Any) => Err(Missing)
-            Ok(Free(name)) if name.starts_with("param:") => Ok(U64.from_str(name.drop_prefix("param:")) ? |_| failure(scope, "the seed parameter"))
-            _ => return Err(failure(scope, "the seed parameter"))
-        },
         of: kind.of.map_err(|_| Missing),
         sealed: kind.seal.is_ok(),
     })

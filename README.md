@@ -34,12 +34,14 @@ Perl, and keeps every processor busy for about a minute and a half.
 ```sh
 roc build src/main.roc --specialize=no --output=vow
 ./vow check protocols/vault.vow
-./vow build protocols/vault.vow protocols/vault.journey
+./vow build protocols/vault.vow
 ```
 
 ## Reading the comparison
 
 - Fees are those of whole journeys, at mainnet prices, with scripts used by reference.
+- Our scripts take the values of parameters as arguments. The Aiken versions have them written into the code, which is
+  cheaper, so the comparison is slightly against us.
 - The Aiken versions in `bench` are written to be as cheap as possible: raw data, unchecked casts,
   positions in redeemers. They are not idiomatic. They make the same checks, which `verify` tests by
   comparing verdicts on altered transactions.
@@ -81,7 +83,7 @@ later improved, so only the second still tells how it does on contracts it has n
    [well-formed](docs/decisions.md#what-no-script-makes-may-not-be-well-formed), which a wallet has to check.
 3. `programmable` does what CIP-113 is for, but its tokens can't join a CIP-113 registry, and holdings of one
    owner [can't be joined](docs/decisions.md#an-action-is-about-one-state-of-a-kind).
-4. Six scripts are larger than Aiken's, though cheaper to use: bond, escrow, launchpad, lending, loans and
+4. Seven scripts are larger than Aiken's, though cheaper to use: bond, escrow, exchange, insurance, lending, loans and
    regulated.
 5. Compiling the largest contract takes 10 seconds. Checking its promises takes 0.3.
 6. Counterexamples are simplified one number at a time. Those that can only shrink together stay large, as in the

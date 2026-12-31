@@ -167,15 +167,15 @@ at 5000 to 5100: dan withdraw() on fund
 
 ```console
 $ vow play galleryfund.vow galleryfund.journey
-Campaign 936 bytes
-line 4: fee 213_994, 913 bytes, cpu 18_549_798, mem 53_094
-line 5: fee 221_507, 1_086 bytes, cpu 20_117_164, mem 49_420
-line 6: fee 205_038, 746 bytes, cpu 9_825_471, mem 36_115  rejected by Campaign script
-line 7: fee 203_378, 681 bytes, cpu 13_774_383, mem 51_977  UNEXPECTED: rejected by Campaign script
+Campaign 965 bytes
+line 4: fee 214_485, 913 bytes, cpu 18_702_082, mem 53_858
+line 5: fee 222_039, 1_086 bytes, cpu 20_365_448, mem 50_784
+line 6: fee 205_494, 746 bytes, cpu 9_873_471, mem 36_415  rejected by Campaign script
+line 7: fee 203_854, 681 bytes, cpu 13_870_383, mem 52_577  UNEXPECTED: rejected by Campaign script
   NEVER USED: Campaign withdraw
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
-total fee 638_879
+total fee 640_378
 ```
 
 Now take the original contract, with `>=`, and keep the promises and the journey as they are:
@@ -190,14 +190,14 @@ funded: proved
 sole: proved
 
 $ vow play ../protocols/crowdfunding.vow galleryfund.journey
-Campaign 936 bytes
-line 4: fee 213_994, 913 bytes, cpu 18_549_798, mem 53_094
-line 5: fee 221_508, 1_086 bytes, cpu 20_121_078, mem 49_420
-line 6: fee 205_038, 746 bytes, cpu 9_825_471, mem 36_115  rejected by Campaign script
-line 7: fee 204_729, 681 bytes, cpu 21_906_021, mem 65_227
+Campaign 965 bytes
+line 4: fee 214_485, 913 bytes, cpu 18_702_082, mem 53_858
+line 5: fee 222_039, 1_086 bytes, cpu 20_367_405, mem 50_784
+line 6: fee 205_494, 746 bytes, cpu 9_873_471, mem 36_415  rejected by Campaign script
+line 7: fee 205_205, 681 bytes, cpu 22_002_021, mem 65_827
   NEVER USED: Campaign refund
   NEVER USED: Campaign last refund
-total fee 640_231
+total fee 641_729
 ```
 
 Dan's transaction works, and the museum gets the money. `NEVER USED` tells us what we haven't tried yet: the
@@ -216,14 +216,14 @@ at 5100 to 5200: alice refund(10_000_000) on fund, carol refund(39_999_999) on f
 
 ```console
 $ vow play ../protocols/crowdfunding.vow shortfall.journey
-Campaign 936 bytes
-line 4: fee 213_994, 913 bytes, cpu 18_549_798, mem 53_094
-line 5: fee 221_508, 1_086 bytes, cpu 20_121_078, mem 49_420
-line 6: fee 203_378, 681 bytes, cpu 13_774_887, mem 51_977  rejected by Campaign script
-line 7: fee 206_709, 746 bytes, cpu 20_519_564, mem 51_716
-line 8: fee 207_521, 771 bytes, cpu 14_863_567, mem 53_799
+Campaign 965 bytes
+line 4: fee 214_485, 913 bytes, cpu 18_702_082, mem 53_858
+line 5: fee 222_039, 1_086 bytes, cpu 20_367_405, mem 50_784
+line 6: fee 203_854, 681 bytes, cpu 13_868_930, mem 52_577  rejected by Campaign script
+line 7: fee 207_241, 746 bytes, cpu 20_767_848, mem 53_080
+line 8: fee 207_998, 771 bytes, cpu 14_963_481, mem 54_399
   NEVER USED: Campaign withdraw
-total fee 849_732
+total fee 851_763
 ```
 
 This time Dan can't withdraw, and everybody gets their money back.

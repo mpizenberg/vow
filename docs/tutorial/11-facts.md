@@ -61,14 +61,14 @@ $ vow check dollars.vow
 recovered: proved for every well-formed `Sale`
 
 $ vow play dollars.vow dollars.journey
-Sale 428 bytes
+Sale 441 bytes
 line 4: fee 174_081, 425 bytes, cpu 0, mem 0
-line 5: fee 193_766, 675 bytes, cpu 6_908_418, mem 30_619  rejected by Sale script
-line 6: fee 193_381, 675 bytes, cpu 5_836_865, mem 25_288  rejected by Sale script
-line 7: fee 193_828, 675 bytes, cpu 7_100_999, mem 31_452  rejected by Sale script
-line 8: fee 194_843, 675 bytes, cpu 13_306_028, mem 41_277
+line 5: fee 194_037, 675 bytes, cpu 7_108_702, mem 31_683  rejected by Sale script
+line 6: fee 193_652, 675 bytes, cpu 6_037_149, mem 26_352  rejected by Sale script
+line 7: fee 194_099, 675 bytes, cpu 7_301_283, mem 32_516  rejected by Sale script
+line 8: fee 195_113, 675 bytes, cpu 13_506_312, mem 42_341
   NEVER USED: Sale cancel
-total fee 368_924
+total fee 369_194
 ```
 
 Bob's transaction is always valid from 900,000 to 1,000,000. Look at what he tries:
@@ -91,7 +91,7 @@ or somebody steals its token, the contract believes them. No proof can change th
 list what you rely on, so that nobody can say they didn't know:
 
 ```console
-$ vow build dollars.vow dollars.journey | grep believes
+$ vow build dollars.vow | grep believes
     "`buy` believes what the holder of `oracle` publishes as `quote`"
 ```
 
@@ -230,17 +230,17 @@ sole: proved
 inside: proved
 
 $ vow play coin.vow coin.journey
-Holding 577 bytes, Rules 918 bytes
-line 2: fee 203_333, 696 bytes, cpu 15_291_328, mem 42_542
-line 3: fee 213_299, 899 bytes, cpu 23_097_040, mem 50_711
+Rules 925 bytes, Holding 577 bytes
+line 2: fee 203_479, 696 bytes, cpu 15_387_328, mem 43_142
+line 3: fee 213_518, 899 bytes, cpu 23_429_596, mem 52_275
 line 4: fee 211_445, 954 bytes, cpu 26_588_864, mem 60_932
-line 5: fee 202_755, 695 bytes, cpu 14_438_137, mem 34_365
-line 6: fee 208_387, 952 bytes, cpu 9_233_209, mem 31_148  rejected by Holding script
-line 7: fee 202_755, 695 bytes, cpu 14_440_094, mem 34_365
+line 5: fee 202_902, 695 bytes, cpu 14_534_137, mem 34_965
+line 6: fee 208_388, 952 bytes, cpu 9_235_166, mem 31_148  rejected by Holding script
+line 7: fee 202_902, 695 bytes, cpu 14_536_094, mem 34_965
 line 8: fee 191_005, 575 bytes, cpu 6_238_825, mem 21_118  rejected by Holding script
-line 9: fee 208_457, 888 bytes, cpu 25_475_498, mem 60_866
+line 9: fee 208_457, 888 bytes, cpu 25_477_455, mem 60_866
 line 10: fee 188_439, 509 bytes, cpu 7_863_771, mem 24_947
-total fee 1_430_483
+total fee 1_431_142
 ```
 
 Bob gets 1,000 units and sends 300 to Carol. While the token is frozen, he can't send any. After that, he tries to

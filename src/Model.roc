@@ -261,6 +261,8 @@ Model :: [].{
     Protocol : {
         name : Str,
         params : List(Syntax.Param),
+        # What the source calls each piece of data that parameters are made of.
+        param_slots : List(Str),
         param_reads : List(Model.Read),
         param_facts : List(Model.Fact),
         # The data in parameters and in the fields of states.

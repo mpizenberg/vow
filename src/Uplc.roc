@@ -58,6 +58,12 @@ Uplc := [
         _ => Err(BadCbor(0))
     }
 
+    ## A script that has its first arguments.
+    applied : List(U8), List(Data) -> List(U8)
+    applied = |script, arguments| if arguments.is_empty() { script } else {
+        Uplc.to_script(arguments.fold(Uplc.from_script(script) ?? Error, |f, d| App(f, Const(CData(d)))))
+    }
+
     is_eq : Uplc, Uplc -> Bool
     is_eq = |a, b| match (a, b) {
         (Var(x), Var(y)) => x == y

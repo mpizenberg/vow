@@ -18,41 +18,46 @@ import Unique
 import Uplc
 
 Gen :: [].{
-    ## A script made without looking for a cheaper one, which takes no time.
-    draft : Expr.Formula -> Uplc
-    draft = |formula| {
+    ## A script made without looking for a cheaper one, which takes no time. Before the context, it takes the
+    ## free values of the formula.
+    draft : List(Str), Expr.Formula -> Uplc
+    draft = |arguments, formula| {
         (graph, goals) = Graph.goals(Graph.empty, formula)
-        Uplc.Lam(context, plain(graph, goals).best.term)
+        taking(plain(graph, arguments, goals))
     }
 
     ## The cheapest script found.
-    script : Expr.Formula -> Uplc
-    script = |formula| {
+    script : List(Str), Expr.Formula -> Uplc
+    script = |arguments, formula| {
         (bare, goals) = Graph.goals(Graph.empty, formula)
         (graph, templates) = Share.templates(bare, goals)
-        first = with_functions(graph, templates, plain(graph, goals))
+        first = with_functions(graph, templates, plain(graph, arguments, goals))
         # Few templates ever help, and those that don't help first rarely do before the end.
         again = |plan| with_functions(graph, first.templates, plan)
         # Functions and groups compete for the same savings, so either can come first.
         joined = Group.candidates(goals).keep_if(|c| c.members.len() > 2).fold(goals, Group.join)
         one = again(with_groups(graph, first))
-        two = again(with_groups(graph, again(plain(graph, joined))))
+        two = again(with_groups(graph, again(plain(graph, arguments, joined))))
         best = if one.best.fee < two.best.fee { one } else { two }
-        Uplc.Lam(context, without_names(graph, with_functions(graph, templates, with_groups(graph, best))).best.term)
+        taking(without_names(graph, with_functions(graph, templates, with_groups(graph, best))))
     }
 }
 
 Written : { term : Uplc, fee : U64 }
 
 # `unnamed` has the values that are computed at each use.
-Plan : { goals : List(Graph.Goal), templates : List(Share.Template), unnamed : List(U64), best : Written }
+Plan : { arguments : List(Str), goals : List(Graph.Goal), templates : List(Share.Template), unnamed : List(U64), best : Written }
 
 # Nothing shared but the values that a path uses again.
-plain : Graph, List(Graph.Goal) -> Plan
-plain = |graph, goals| {
-    blank = { goals, templates: [], unnamed: [], best: { term: Uplc.Error, fee: 18446744073709551615 } }
+plain : Graph, List(Str), List(Graph.Goal) -> Plan
+plain = |graph, arguments, goals| {
+    blank = { arguments, goals, templates: [], unnamed: [], best: { term: Uplc.Error, fee: 18446744073709551615 } }
     cheaper(graph, blank, blank)
 }
+
+# The script of a plan.
+taking : Plan -> Uplc
+taking = |{ arguments, best, .. }| lambda(arguments.map_with_index(|_, k| argument(k)).append(context), best.term)
 
 cheaper : Graph, Plan, Plan -> Plan
 cheaper = |graph, plan, changed| {
@@ -82,16 +87,20 @@ without_names = |graph, plan| {
 }
 
 written : Graph, Plan -> Written
-written = |graph, { goals, templates, unnamed, .. }| {
-    names = learn(graph, Graph.nothing(graph), Context, context)
-    start = { graph, names, unnamed, functions: [], templates, blocks: [], binds: [], next: context + 1, finish: unit }
+written = |graph, { arguments, goals, templates, unnamed, .. }| {
+    names = arguments.map_with_index(|name, k| (name, k)).fold(learn(graph, Graph.nothing(graph), Context, context), |known, (name, k)| learn(graph, known, Free(name), argument(k)))
+    start = { graph, names, unnamed, functions: [], templates, blocks: [], binds: [], next: argument(arguments.len()), finish: unit }
     (term, next) = emit(start, goals)
     hoist(tidy(term, next))
 }
 
-# The variable that holds the script's argument.
+# The variable that holds the script context.
 context : U64
 context = 1
+
+# The variables that hold what the script takes before it.
+argument : U64 -> U64
+argument = |k| context + 1 + k
 
 Bind : [
     Let(U64, Uplc),
@@ -259,8 +268,8 @@ find = |state, i| match state.names.get(i) {
     _ => Err(Unknown)
 }
 
-arguments : Share.Template, U64 -> Try(List(U64), [Different])
-arguments = |template, i| template.matches.find_first(|m| m.id == i).map_ok(|m| m.args).map_err(|_| Different)
+filling : Share.Template, U64 -> Try(List(U64), [Different])
+filling = |template, i| template.matches.find_first(|m| m.id == i).map_ok(|m| m.args).map_err(|_| Different)
 
 # The term for an expression, binding whatever later work can reuse.
 need : State, U64, Graph.Demand -> (State, Uplc)
@@ -272,15 +281,15 @@ need = |state, i, later| {
     if at_hand(state, i) {
         return need_inline(state, i, later)
     }
-    match state.functions.find_last(|f| arguments(f.template, i).is_ok()) {
+    match state.functions.find_last(|f| filling(f.template, i).is_ok()) {
         Ok(f) => {
-            args = arguments(f.template, i) ?? []
+            args = filling(f.template, i) ?? []
             (after, term) = need_all(state, Uplc.Var(f.name), args, later)
             return name_if_reused(after, i, if args.is_empty() { Uplc.Force(term) } else { term }, later)
         }
         Err(_) => {}
     }
-    match state.templates.find_first(|t| arguments(t, i).is_ok() and t.matches.any(|m| m.id != i and is_wanted(later, m.id))) {
+    match state.templates.find_first(|t| filling(t, i).is_ok() and t.matches.any(|m| m.id != i and is_wanted(later, m.id))) {
         Ok(t) => need(define(state, t), i, later)
         Err(_) => need_inline(state, i, later)
     }
@@ -612,5 +621,5 @@ expect {
         Switch(on, [All([long(0), long(1)]), All([long(1), long(2)]), is(3, 3)]),
         Switch(on, [Reject, Reject, is(4, 4)]),
     ])
-    Uplc.to_script(Gen.script(formula)).len() > 0
+    Uplc.to_script(Gen.script([], formula)).len() > 0
 }

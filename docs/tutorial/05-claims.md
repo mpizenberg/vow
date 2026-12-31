@@ -69,12 +69,12 @@ fair: proved
 exit: proved
 
 $ vow play vault.vow vault.journey
-Pool 643 bytes
-line 5: fee 197_448, 666 bytes, cpu 14_646_244, mem 35_722
-line 6: fee 197_223, 653 bytes, cpu 19_007_599, mem 36_298
-line 7: fee 218_739, 1_142 bytes, cpu 19_009_556, mem 36_298
-line 8: fee 214_784, 1_072 bytes, cpu 9_434_909, mem 33_086
-total fee 828_194
+Pool 671 bytes
+line 5: fee 197_957, 666 bytes, cpu 14_902_812, mem 36_950
+line 6: fee 197_792, 653 bytes, cpu 19_414_266, mem 38_358
+line 7: fee 219_308, 1_142 bytes, cpu 19_418_180, mem 38_358
+line 8: fee 215_263, 1_072 bytes, cpu 9_585_008, mem 33_918
+total fee 830_320
 ```
 
 `fair` is the promise for those who stay: whatever the others do, the price of a share never falls. `exit` is for
@@ -306,9 +306,9 @@ at 5000 to 5100: alice open(1_000_000) as vault
 
 ```console
 $ vow play launch.vow early.journey | head -3
-Pool 683 bytes
-line 5: fee 198_078, 672 bytes, cpu 11_638_609, mem 35_428  rejected by Pool script
-line 6: fee 198_642, 672 bytes, cpu 14_588_830, mem 41_511
+Pool 710 bytes
+line 5: fee 198_521, 672 bytes, cpu 11_738_751, mem 35_960  rejected by Pool script
+line 6: fee 199_136, 672 bytes, cpu 14_845_398, mem 42_739
 ```
 
 The minting policy checks it. It runs when the shares are minted, which is before any pool exists. For a state

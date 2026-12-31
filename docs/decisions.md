@@ -203,8 +203,8 @@ states that belong to the pool.
 *Rejected: always a hash, or always a name.*
 
 The name of a claim has to tell which state it comes from. A hash of a spent output does, for any number of states
-of one script. A name such as `vGOLD` only does if there is one state, so the script then has the output that creates
-it as a constant. The state doesn't store its identity, and the name is shorter. This saves 5,000 when the
+of one script. A name such as `vGOLD` only does if there is one state, so the script then takes the output that creates
+it as an argument. The state doesn't store its identity, and the name is shorter. This saves 5,000 when the
 vault opens, 4,000 in a deposit and 3,000 in a withdrawal, and 2% of the insurance's fees.
 
 A name for every claim would rule out states that contracts create or have to recognize. The script of a listing
@@ -497,6 +497,32 @@ alternatives follow what these tools accept, which is less than what the standar
 *Rejected: datums as constructors.* Some tools, such as Evolution SDK 0.8, don't know the types of the items of a
 list. But this would change every script to suit them.
 
+## A script is finished by whoever deploys it
+
+*Rejected: scripts that contain the values of the parameters.*
+
+The compiler took the values from a journey, which made up policy IDs and output references from the names in it. Its
+scripts worked in tests and nowhere else. It now compiles each script once, for all values, and proves once that it does what
+the source says. The script takes the values as arguments, and `vow play` applies them like any other client.
+
+This costs 593 lovelace a transaction in the ten protocols with parameters, 0.3% of the fees, because the script can't
+compute with the values in advance. Lending and insurance lose most, about 1,850. Each of the 23,556 script runs of the
+journeys and of the attacks on them had the same verdict as before, on the same transactions. The comparison with Aiken
+favors Aiken here, because its versions still have the values built in. All journeys are still cheaper in Vow.
+
+- *Rejected: one argument for each parameter.* `fee` would then be a list of two numbers, which the script takes apart. That
+  costs 515 more. Here each slot is an argument, in the order of the source, and a script only takes those that it uses.
+- *Rejected: values as raw constants, or written into the code.* This costs almost nothing, but CIP-57 discourages the first
+  and Aiken refuses it, and the second needs a tool of our own.
+- *Rejected: a second mode that knows the values.* It would save this 0.3%, and what we test wouldn't be what people
+  deploy.
+
+The hash of another script is an argument too, even in a protocol without parameters. So all scripts are made in one way and in
+any order. It made two of the four protocols cheaper and two dearer, by less than 0.05%.
+
+`hash` in the blueprint of a script with parameters is the hash before they are applied, because that is what Aiken writes and
+what its tools replace.
+
 ## A small prover for polynomials, not a SAT solver
 
 *Rejected: rocsat, Z3 and bit-vectors.*
@@ -550,18 +576,14 @@ A comparison can be written in many ways, with each variable on either side. Eac
 adds the fewest expressions to what its action computes already. This made 10 of 25 protocols cheaper, but `bond` dearer by
 up to 165 lovelace a transaction: its actions compute less, and look less alike.
 
-Numbers among the parameters take part in the arithmetic before it is compiled. A rate of 1/10 cancels
-against other constants instead of being multiplied by 1 on chain, which made the last lines cheaper
-where Aiken still won.
-
 The search compiles the largest script hundreds of times, which takes 10 seconds. It tries every candidate
 at the start and at the end, and only those that helped in between. A switch says which way each case
 takes and has each way once. When every case had its own copy, groups within groups took 87 seconds. Proving doesn't
 wait for it, and neither does a counterexample: any script that checks the same can show that it is accepted.
 
 Its results are kept in the cache folder of the system, one file for each script, named after a hash of the
-formula and of the code of the search. The formula has no names, comments or promises, so most edits need no new
-search. In 59 commits of this repository, three quarters of the search would have been in the cache, and a quarter
+formula and of the code of the search. The formula has no comments, no promises, no values of parameters and hardly any
+names, so most edits need no new search. In 59 commits of this repository, three quarters of the search would have been in the cache, and a quarter
 if the name were a hash of the compiler and the source. A file is not trusted: the comparison with the formula refuses
 a wrong script, and a new search replaces it. An old file can't give a dearer script either, because the search has
 another hash as soon as its code changes. `verify` starts without a cache.
@@ -685,7 +707,7 @@ false except for a sentence of the reference.
 | --- | --- | --- |
 | Eliminating an amount works with any factor that isn't negative | At a price or a bonus of zero, the check on what the state gets disappeared, and all of it could be taken | A factor that may be zero has to meet one that can't, or the amount stays in the redeemer |
 | Whoever makes up an old state only chooses what it says | A fee to the protocol, due when claims appear, could be skipped | Such an action can only pay someone whom the old state names |
-| Conditions on parameters are never decided when compiling | A correct source didn't build | They are settled like any other |
+| Conditions on parameters are never decided when compiling | A correct source didn't build | They are checked like any other |
 
 Writing CIP-113 in Vow showed a fifth. In `regulated`, a holding made by hand could carry the mark that a new one
 gets. If it stayed at its address in the same transaction, a transfer took it for the new holding, and the tokens

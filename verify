@@ -35,10 +35,12 @@ job() {
         "$out/vow" runs "$@" > "$dir/runs" || problem "$name: the attacks can't be run"
         cut -f 1 "$dir/runs" > "$dir/verdicts"
         cut -f 2 "$dir/runs" | $measure | sed 's/^fail.*/fail/' | cmp -s - "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
-        "$out/vow" build "$@" > "$dir/plutus.json"
-        title=$(sed -n 's/^ *"title": "\(.*\)\.spend",$/\1/p' "$dir/plutus.json" | head -1)
-        (cd bench && $aiken blueprint hash -i "$dir/plutus.json" -m "${title%.*}" -v "${title#*.}") > "$dir/hash" 2>&1 \
-            || problem "$name: Aiken can't read what \`vow build\` gives: $(cat "$dir/hash")"
+        # The values that journeys give, as a client that doesn't use `vow play` would write them.
+        tests/deploy "$out/vow" "$1" $(sed -n "s/^$name	//p" tests/deploy.tsv) > "$dir/deployed" 2> "$dir/log" \
+            || problem "$name: the scripts can't be finished: $(cat "$dir/log")"
+        while read -r code; do
+            cut -f 2 "$dir/runs" | grep -q "^$code " || problem "$name: \`tests/deploy\` finishes a script that \`vow play\` doesn't run"
+        done < "$dir/deployed"
         "$out/vow" versus "$@" bench/plutus.json > "$dir/versus" 2>&1 || problem "$name: $(cat "$dir/versus")"
         grep -q 'WRONG\|MORE\| [1-9][0-9]* disagreements$' "$dir/versus" && problem "$name: $(cat "$dir/versus")"
         tried=$(sed -n 's/.*: \([0-9]*\) attacks.*/\1/p' "$dir/versus" | awk '{ n += $1 } END { print n }')

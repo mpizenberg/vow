@@ -70,7 +70,7 @@ Elab :: [].{
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
         nameless = { source, names: params.names, shared: params.names, ids: [], kind: Err(NoState), transition: Bool.False, approver: "anywhere" }
         base = { ..nameless, ids: source.claims.map_try(|c| called(nameless, c))?.join() }
-        kinds = source.states.map_try(|s| kind(base, params.used, s))?
+        kinds = source.states.map_try(|s| kind(base, s))?
         undivided = source.actions.map_try(|a| deal(base, kinds, a))?
         deals = undivided.map(|d| divided(d, undivided, kinds, params.facts))
         for d in deals {
@@ -83,7 +83,7 @@ Elab :: [].{
         fields = source.states.map_try(|s| state_fields(source, s).map_ok(|d| data_in("${Model.variable(s.name)}.", d.names)))?
         claims = source.claims.join_map(|c| data_in("", [(c.name, Model.Val.AssetOf(claim_asset(base, c.name, c.of)))]))
         names = data_in("", params.names).concat(fields.join()).concat(claims)
-        Ok({ name: source.name, params: source.params, param_reads: params.reads, param_facts: params.facts, names, kinds, deals })
+        Ok({ name: source.name, params: source.params, param_slots: params.slots, param_reads: params.reads, param_facts: params.facts, names, kinds, deals })
     }
 
     ## The kind of state that a promise talks about: the first one it names, by itself, by its
@@ -165,60 +165,61 @@ promise_scope = |source, p, kind_name, given| {
 
 # ---- storage ----
 
-# `facts` is what the types say about the numbers.
-Decoded : { names : List((Str, Model.Val)), reads : List(Model.Read), facts : List(Model.Fact), used : U64 }
+# `facts` is what the types say about the numbers, and `slots` names what the data of each slot is.
+Decoded : { names : List((Str, Model.Val)), reads : List(Model.Read), facts : List(Model.Fact), slots : List(Str) }
 
 decode_all : Syntax.Protocol, List(Syntax.Param), (U64 -> Expr), Str -> Try(Decoded, Syntax.Error)
 decode_all = |source, fields, slot, prefix| {
     var $names = []
     var $reads = []
     var $facts = []
-    var $used = 0
+    var $slots = []
     for f in fields {
-        start = $used
+        start = $slots.len()
         d = decode(source, f.type, |k| slot(start + k), prefix.concat(f.name), f.at)?
         $names = $names.append((f.name, d.val))
         $reads = $reads.concat(d.reads)
         $facts = $facts.concat(d.facts)
-        $used = $used + d.used
+        $slots = $slots.concat(d.slots)
     }
-    Ok({ names: $names, reads: $reads, facts: $facts, used: $used })
+    Ok({ names: $names, reads: $reads, facts: $facts, slots: $slots })
 }
 
-decode : Syntax.Protocol, Syntax.Type, (U64 -> Expr), Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), used : U64 }, Syntax.Error)
+decode : Syntax.Protocol, Syntax.Type, (U64 -> Expr), Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), slots : List(Str) }, Syntax.Error)
 decode = |source, type, slot, path, at| {
     int = |k, name| { name, expr: Expr.as_int(slot(k)) }
     asset = { key: path, policy: Expr.as_bytes(slot(0)), name: Expr.as_bytes(slot(1)) }
     inner = |suffix| { ..asset, key: "${path}.${suffix}" }
-    one = |val| Ok({ val, reads: [], facts: [], used: 1 })
+    one = |val| Ok({ val, reads: [], facts: [], slots: [path] })
+    named = |suffixes| suffixes.map(|suffix| "${path}.${suffix}")
     positive = |name| Model.Fact.AtLeastZero(Poly.minus(Poly.named(name), Poly.of(1)))
     match type {
         ListOf(item) => one(Model.Val.Items(Expr.as_list(slot(0)), item))
-        Named("Int") | Named("Time") | Named("Duration") => Ok({ val: Model.Val.Num(Ratio.named(path)), reads: [int(0, path)], facts: [], used: 1 })
+        Named("Int") | Named("Time") | Named("Duration") => Ok({ val: Model.Val.Num(Ratio.named(path)), reads: [int(0, path)], facts: [], slots: [path] })
         Named("Party") => one(Model.Val.Party(slot(0)))
         Named("Owner") => one(Model.Val.Owner(slot(0)))
         Named("Key") => one(Model.Val.Key(slot(0)))
         Named("Bytes") => one(Model.Val.Raw(slot(0)))
-        Named("Stealth") => Ok({ val: Model.Val.Stealth(slot(0), slot(1)), reads: [], facts: [], used: 2 })
-        Named("Asset") => Ok({ val: Model.Val.AssetOf(asset), reads: [], facts: [], used: 2 })
+        Named("Stealth") => Ok({ val: Model.Val.Stealth(slot(0), slot(1)), reads: [], facts: [], slots: named(["g", "u"]) })
+        Named("Asset") => Ok({ val: Model.Val.AssetOf(asset), reads: [], facts: [], slots: named(["policy", "name"]) })
         Named("Money") => {
             amount = "${path}.amount"
-            Ok({ val: Model.Val.Money(inner("asset"), Ratio.named(amount)), reads: [int(2, amount)], facts: [], used: 3 })
+            Ok({ val: Model.Val.Money(inner("asset"), Ratio.named(amount)), reads: [int(2, amount)], facts: [], slots: named(["asset.policy", "asset.name", "amount"]) })
         }
         Named("Price") => {
             price = Ratio.over(Ratio.named("${path}.num"), Ratio.named("${path}.den"))
-            Ok({ val: Model.Val.Price(inner("asset"), price), reads: [int(2, "${path}.num"), int(3, "${path}.den")], facts: [positive("${path}.den")], used: 4 })
+            Ok({ val: Model.Val.Price(inner("asset"), price), reads: [int(2, "${path}.num"), int(3, "${path}.den")], facts: [positive("${path}.den")], slots: named(["asset.policy", "asset.name", "num", "den"]) })
         }
         Named("Fraction") | Named("Ratio") => {
             part = Ratio.over(Ratio.named("${path}.num"), Ratio.named("${path}.den"))
             whole = Model.Fact.AtLeastZero(Poly.minus(Poly.named("${path}.den"), Poly.named("${path}.num")))
             facts = [positive("${path}.den")].concat(if type == Named("Fraction") { [whole] } else { [] })
-            Ok({ val: Model.Val.Num(part), reads: [int(0, "${path}.num"), int(1, "${path}.den")], facts, used: 2 })
+            Ok({ val: Model.Val.Num(part), reads: [int(0, "${path}.num"), int(1, "${path}.den")], facts, slots: named(["num", "den"]) })
         }
         Named(name) => match source.types.find_first(|t| t.name == name) {
             Ok(record) => {
                 d = decode_all(source, record.fields, slot, "${path}.")?
-                Ok({ val: Model.Val.Group(d.names), reads: d.reads, facts: d.facts, used: d.used })
+                Ok({ val: Model.Val.Group(d.names), reads: d.reads, facts: d.facts, slots: d.slots })
             }
             Err(_) => error(at, "I don't know the type `${name}`.")
         }
@@ -226,7 +227,7 @@ decode = |source, type, slot, path, at| {
 }
 
 # An element of a list. Those that take several slots are lists of them.
-element : Syntax.Protocol, Syntax.Type, Expr, Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), used : U64 }, Syntax.Error)
+element : Syntax.Protocol, Syntax.Type, Expr, Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), slots : List(Str) }, Syntax.Error)
 element = |source, type, data, path, at| decode(source, type, |k| if Syntax.Type.is_plain(type) { data } else { Expr.Item(Expr.as_list(data), k) }, path, at)
 
 # The list that `each p in payouts` goes through, and a scope in which `p` is any element of it.
@@ -315,8 +316,8 @@ is_owner = |s, f| s.staked == By(f.name) and match f.type {
 
 # ---- states ----
 
-kind : Scope, U64, Syntax.State -> Try(Model.Kind, Syntax.Error)
-kind = |base, params, s| {
+kind : Scope, Syntax.State -> Try(Model.Kind, Syntax.Error)
+kind = |base, s| {
     own = Model.variable(s.name)
     claim = base.source.claims.find_first(|c| c.of == s.name).map_ok(|c| c.name).map_err(|_| NoClaim)
     d = state_fields(base.source, s)?
@@ -357,8 +358,7 @@ kind = |base, params, s| {
         units: holds.map(|h| { name: "${own}.${h.label}", asset: h.asset }).concat(units(own, d.names)),
         claim,
         id: id_of(base, s.name),
-        # One more parameter for each, after those of the source.
-        seed: base.source.claims.keep_if(|c| c.called.is_ok()).find_first_index(|c| c.of == s.name).map_ok(|i| Expr.Free("param:${(params + i).to_str()}")).map_err(|_| Any),
+        seed: if base.source.claims.any(|c| c.of == s.name and c.called.is_ok()) { Ok(Expr.Free("seed:${s.name}")) } else { Err(Any) },
         of: s.of,
         script: match (s.of, alike(base.source, s)) {
             (Ok(whole), _) => whole

@@ -10,15 +10,16 @@ import Promise
 import Rule
 import Syntax
 import Tighten
+import Uplc
 
 Blueprint :: [].{
-    # How to use a script to spend the states of one kind, or as a policy. `well_formed` is the program that
+    # How to use the script of a state to spend it, or as a policy. `well_formed` is the program that
     # recognizes such a state, and `Mint` has what the redeemer contains for each token.
-    Validator : { name : Str, hash : List(U8), code : List(U8), redeemer : Field, use : [Spend({ datum : Field, well_formed : Try(List(U8), [CannotTell]) }), Mint(Field)] }
+    Validator : { name : Str, state : Str, program : Lower.Program, redeemer : Field, use : [Spend({ datum : Field, well_formed : Try(Lower.Program, [CannotTell]) }), Mint(Field)] }
 
     validators : Syntax.Protocol, Tighten.Checked, List(Lower.Script) -> List(Blueprint.Validator)
     validators = |syntax, { protocol, .. }, scripts| {
-        validator = |s, purpose, redeemer, use| { name: "${Model.variable(syntax.name)}.${Model.variable(s.kind.name)}.${purpose}", hash: s.hash, code: s.code, redeemer, use }
+        validator = |s, purpose, redeemer, use| { name: "${Model.variable(syntax.name)}.${Model.variable(s.kind.name)}.${purpose}", state: s.kind.name, program: s.program, redeemer, use }
         spend = |s| {
             wanted = |origin| match origin {
                 Action(r) => r.kind == s.kind.name
@@ -35,11 +36,11 @@ Blueprint :: [].{
         scripts.map(spend).concat(scripts.drop_if(|s| s.mints.is_empty()).map(mint))
     }
 
-    ## Datums and redeemers of a transaction that are not as described.
-    surprises : List(Blueprint.Validator), Ledger.Tx -> List(Str)
-    surprises = |all, tx| {
+    ## Datums and redeemers of a transaction that are not as described, given the hash of the script of each state.
+    surprises : List(Blueprint.Validator), (Str -> List(U8)), Ledger.Tx -> List(Str)
+    surprises = |all, hash_of, tx| {
         described = |hash, fits_in| {
-            own = all.keep_if(|v| v.hash == hash)
+            own = all.keep_if(|v| hash_of(v.state) == hash)
             own.is_empty() or own.any(fits_in)
         }
         datums = tx.outputs.drop_if(|o| match (o.address.pay, o.datum) {
@@ -67,7 +68,7 @@ Blueprint :: [].{
     show = |syntax, checked, scripts| {
         judged = Promise.judge(syntax, checked)?
         all = Blueprint.validators(syntax, checked, scripts)
-        shown = all.map(show_validator)
+        shown = all.map(|v| show_validator(syntax, v))
         define = |f| (f.title, show_field({ ..f, title: "" }))
         plans = all.join_map(|v| match v.use {
             Mint(plan) => [define(plan)]
@@ -200,6 +201,15 @@ staking = |source, kind| match source.states.find_first(|s| s.name == kind.name)
     _ => "The address has no staking part"
 }
 
+# ---- arguments ----
+
+argument_of : Syntax.Protocol, Lower.Argument -> Field
+argument_of = |source, a| match a {
+    Parameter(k) => source.params.join_map(|p| slots(source, p.type, p.name)).get(k) ?? field("", "Data")
+    SeedOf(kind) => { ..field("${Model.variable(kind)}_seed", "cardano/transaction/OutputReference"), about: "the output to spend to create the only `${kind}`" }
+    HashOf(script) => { ..field("${Model.variable(script)}_hash", "ByteArray"), about: "the hash of the script of `${script}`, once it has its own parameters" }
+}
+
 # ---- redeemers ----
 
 redeemer_of : Syntax.Protocol, Model.Protocol, List(Lower.Case), (Lower.Origin -> Bool) -> Field
@@ -298,18 +308,28 @@ assumptions = |syntax, checked| {
 
 # ---- JSON ----
 
-show_validator : Blueprint.Validator -> Str
-show_validator = |v| {
+show_validator : Syntax.Protocol, Blueprint.Validator -> Str
+show_validator = |source, v| {
     (state, program) = match v.use {
-        Spend({ datum, well_formed }) => ([("datum", argument(datum, "spend"))], well_formed.map_ok(|code| [("wellFormed", text(Hex.encode(code)))]) ?? [])
+        Spend({ datum, well_formed }) => ([("datum", argument(datum, "spend"))], well_formed.map_ok(|p| [("wellFormed", object(show_program(source, p)))]) ?? [])
         Mint(_) => ([], [])
     }
     purpose = if state.is_empty() { "mint" } else { "spend" }
     object([("title", text(v.name))].concat(state).concat([
         ("redeemer", argument(v.redeemer, purpose)),
-        ("compiledCode", text(Hex.encode(v.code))),
-        ("hash", text(Hex.encode(v.hash))),
-    ]).concat(program))
+    ]).concat(show_program(source, v.program)).append(
+        # That of the code before it has its parameters, as other compilers do.
+        ("hash", text(Hex.encode(Uplc.script_hash(v.program.code)))),
+    ).concat(program))
+}
+
+show_program : Syntax.Protocol, Lower.Program -> List((Str, Str))
+show_program = |source, { arguments, code }| {
+    parameters = arguments.map(|a| {
+        f = argument_of(source, a)
+        object(titled(f.title).concat(described(f.about)).concat([("schema", show_schema(f.schema))]))
+    })
+    (if parameters.is_empty() { [] } else { [("parameters", array(parameters))] }).append(("compiledCode", text(Hex.encode(code))))
 }
 
 argument : Field, Str -> Str

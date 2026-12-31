@@ -4,7 +4,6 @@ import Blake2b
 import Cek
 import Data
 import G1
-import Gen
 import Hex
 import Int
 import Interface
@@ -27,20 +26,22 @@ Play :: [].{
 
     Played : { at : Syntax.Pos, rejected : Bool, objections : List(Str), tx : Ledger.Tx, runs : List(Play.Run), well_formed : List(Play.WellFormed), fee : U64, size : U64 }
 
-    ## The slots of the parameters a journey gives.
-    params : Syntax.Protocol, Syntax.Journey -> Try(List(Data), Syntax.Error)
-    params = |source, journey| source.params.map_try(|p| match journey.givens.find_first(|g| g.name == p.name) {
-        Ok(g) => slots(Interface.types(source), p.type, g.value, g.at)
-        Err(_) => error(p.at, "The journey doesn't give `${p.name}`.")
-    }).map_ok(|given| given.join().concat(seeds(source)))
+    # A script with its arguments, which makes it one that the ledger can run.
+    Script : { name : Str, code : List(U8), hash : List(U8) }
 
-    play : Str, Syntax.Journey -> Try(List(Play.Played), Syntax.Error)
+    ## Gives the scripts of an interface the values in a journey, and plays it.
+    play : Str, Syntax.Journey -> Try({ scripts : List(Play.Script), done : List(Play.Played) }, Syntax.Error)
     play = |text, journey| {
         iface = Interface.read(text)?
-        journey.events.fold_try((start(iface), []), |(w, done), e| {
+        given = iface.parameters.map_try(|p| match journey.givens.find_first(|g| g.name == p.name) {
+            Ok(g) => slots(iface.types, Syntax.Type.from_str(p.type), g.value, g.at)
+            Err(_) => error({ line: 1, col: 1 }, "The journey doesn't give `${p.name}`.")
+        })?
+        first = start(iface, given.join())
+        journey.events.fold_try((first, []), |(w, done), e| {
             (next, played) = event(w, e)?
             Ok((next, done.append(played)))
-        }).map_ok(|(_, done)| done)
+        }).map_ok(|(_, done)| { scripts: first.scripts, done })
     }
 
     ## A transaction that uses a rule, with the numbers that a counterexample gives. The rest is made
@@ -50,9 +51,8 @@ Play :: [].{
     example = |source, checked, r, numbers| {
         nowhere = { line: 1, col: 1 }
         value = |name| numbers.find_first(|(n, _)| n == name).map_ok(|(_, n)| n) ?? Int.zero
-        given = source.params.join_map(|p| filled(source, p.type, p.name, "each", value)).concat(seeds(source))
-        text = Interface.of(source, checked.protocol, given, Lower.scripts(checked, given, Gen.draft)?)?
-        w = start(Interface.read(text)?)
+        given = source.params.join_map(|p| filled(source, p.type, p.name, "each", value))
+        w = start(Interface.read(Interface.of(source, checked.protocol, Lower.drafts(checked)?)?)?, given)
         actions = w.iface.actions.keep_if(|a| r.actions.contains(a.name))
         choice_name = actions.join_map(|a| a.choose).first().map_ok(|c| c.name) ?? "each"
         fill = |type, path| filled(source, type, path, choice_name, value)
@@ -118,19 +118,30 @@ Play :: [].{
 World : {
     iface : Interface.File,
     params : List(Known),
+    scripts : List(Play.Script),
     live : List({ label : Str, kind : Str, input : Ledger.Input }),
     spent : List(Ledger.Ref),
     # Transactions so far, which makes references differ.
     count : U64,
 }
 
-start : Interface.File -> World
-start = |iface| {
-    { iface, params: known(iface, iface.parameters, iface.given.map(decoded)).0, live: [], spent: [], count: 0 }
+start : Interface.File, List(Data) -> World
+start = |iface, given| {
+    params = known(iface, iface.parameters, given).0
+    scripts = iface.scripts.map(|s| {
+        code = finished(iface, params, s.program)
+        { name: s.name, code, hash: Uplc.script_hash(code) }
+    })
+    { iface, params, scripts, live: [], spent: [], count: 0 }
 }
 
-decoded : Str -> Data
-decoded = |hex| Data.from_cbor(bytes_of(hex)) ?? Data.B([])
+# A program with its arguments.
+finished : Interface.File, List(Known), Interface.Program -> List(U8)
+finished = |iface, params, { arguments, code }| Uplc.applied(bytes_of(code), arguments.map(|a| match a {
+    Ref(name) => params.find_first(|k| k.name == name).map_ok(|k| k.data) ?? Data.B([])
+    SeedOf(kind) => Ledger.ref_data(seed_of(kind))
+    HashOf(name) => Data.B(iface.scripts.find_first(|s| s.name == name).map_ok(|s| Uplc.script_hash(finished(iface, params, s.program))) ?? [])
+}))
 
 bytes_of : Str -> List(U8)
 bytes_of = |hex| Hex.decode(hex) ?? []
@@ -289,16 +300,23 @@ datum_slots = |o| match o.datum {
 state_of : World, Str -> Try(Interface.State, [Missing])
 state_of = |w, kind| w.iface.states.find_first(|s| s.name == kind).map_err(|_| Missing)
 
-script_of : World, Str -> Interface.Script
-script_of = |w, kind| match w.iface.scripts.find_first(|x| Ok(x.name) == state_of(w, kind).map_ok(|s| s.script)) {
+# The script with the name that a kind of state gives.
+script_of : World, List({ name : Str, ..a }), Str -> { name : Str, ..a }
+script_of = |w, scripts, kind| match scripts.find_first(|x| Ok(x.name) == state_of(w, kind).map_ok(|s| s.script)) {
     Ok(s) => s
     Err(_) => {
         crash "no script"
     }
 }
 
+cases_of : World, Str -> Interface.Script
+cases_of = |w, kind| script_of(w, w.iface.scripts, kind)
+
+code_of : World, Str -> List(U8)
+code_of = |w, kind| script_of(w, w.scripts, kind).code
+
 hash_of : World, Str -> List(U8)
-hash_of = |w, kind| bytes_of(script_of(w, kind).hash)
+hash_of = |w, kind| script_of(w, w.scripts, kind).hash
 
 data_at : Scene, Str -> Try(Data, [Absent])
 data_at = |scene, name| match scene.known.find_first(|k| k.name == name) {
@@ -449,9 +467,6 @@ wallet_ref = |w, who| { id: Blake2b.hash256("${who}'s coins ${w.count.to_str()}"
 seed_of : Str -> Ledger.Ref
 seed_of = |kind| { id: Blake2b.hash256("the seed of ${kind}".to_utf8()), index: 0 }
 
-seeds : Syntax.Protocol -> List(Data)
-seeds = |source| source.claims.keep_if(|c| c.called.is_ok()).map(|c| Ledger.ref_data(seed_of(c.of)))
-
 state_id : Ledger.Ref -> List(U8)
 state_id = |ref| Blake2b.hash224([ref.index.to_u8_wrap()].concat(ref.id))
 
@@ -500,7 +515,7 @@ event = |w, e| {
     index_of = |l| outputs.find_first_index(|n| n == l.output) ?? 0
     bare = run(w, draft, tx, e)
     well_formed = draft.live.join_map(|l| match (state_of(w, l.kind).map_ok(|s| s.well_formed), bare.tx.outputs.get(index_of(l))) {
-        (Ok(Ok(code)), Ok(output)) => [Play.well_formed(l.kind, bytes_of(code), Ledger.output_data(output))]
+        (Ok(Ok(program)), Ok(output)) => [Play.well_formed(l.kind, finished(w.iface, w.params, program), Ledger.output_data(output))]
         _ => []
     })
     new_states = draft.live.join_map(|l| bare.tx.outputs.get(index_of(l)).map_ok(|output| unsound(w, l.kind, output, e)) ?? [])
@@ -868,7 +883,7 @@ act : Scene, Draft, { label : Str, kind : Str, input : Ledger.Input }, List({ wh
 act = |scene, d, live, planned, label, e| {
     w = scene.world
     at = e.at
-    cases = script_of(w, live.kind).spend
+    cases = cases_of(w, live.kind).spend
     names = planned.map(|p| p.action.name)
     (index, case) = case_for(cases, names, Acts) ? |_| { at, message: "`${names->Str.join_with("` and `")}` can't happen together on `${live.label}`." }
     payer = planned.first().map_ok(|p| p.who) ?? ""
@@ -1055,7 +1070,7 @@ by_rule = |scene, protocol, input, r, published, given, value, e| {
         data_at(scene, name).map_ok(address_of).map_err(|_| { at: e.at, message: "I can't find `${name}`." })
     }
     # A promise may break in a part of what a case allows. The amounts of the other actions are zero.
-    cases = script_of(w, r.kind).spend
+    cases = cases_of(w, r.kind).spend
     (index, case) = case_for(cases, r.actions, if Rule.is_closing(r) { Closes } else { Acts }) ? |_| { at: e.at, message: "I can't build a transaction that uses `${r.name}`." }
     evaluate = |p| Poly.evaluate(Rule.through_finals(kind, r, p), |name| Ok(value(name))) ?? Int.zero
     number = |factor| match factor {
@@ -1130,7 +1145,7 @@ minting = |scene, draft, c, output, names, chosen, seed, position, e| {
     if s.claim.is_err() or scene.live.map_ok(|l| l.kind) == Ok(c.state) {
         return Ok(draft)
     }
-    cases = script_of(w, c.state).mint
+    cases = cases_of(w, c.state).mint
     (index, case) = case_for(cases, names, Acts) ? |_| { at: e.at, message: "Nothing creates a `${c.state}` like this." }
     (sealing, _) = case_for(cases, [], Seals) ?? (0, case)
     signed = witnesses(informed(scene, fields_of(w.iface, s, Model.variable(s.name), output)), draft, actors_of(e), case)
@@ -1218,8 +1233,8 @@ open = |w, d, u, name, e| {
     action.creates.fold_try({ ..d, published: d.published.concat(args.published), objections: d.objections.concat(against) }, |before, c| {
         made = born(scene, c, number, [], e)?
         label = u.label ?? "unnamed"
-        once = match state_of(w, c.state).map_ok(|s| s.once) {
-            Ok(Ok(index)) => w.iface.given.get(index).map_ok(|x| [ref_of(decoded(x))]) ?? []
+        once = match state_of(w, c.state) {
+            Ok({ claim: Ok(_), called: Ok(_), .. }) => [seed_of(c.state)]
             _ => []
         }
         needed = once.drop_if(|seed| w.spent.contains(seed))
@@ -1233,12 +1248,6 @@ open = |w, d, u, name, e| {
             live: draft.live.append({ label, kind: c.state, output: label, from: Err(Nobody) }),
         }, u.who, made.gained))
     })
-}
-
-ref_of : Data -> Ledger.Ref
-ref_of = |d| match d {
-    Constr(_, [B(id), I(index)]) => { id, index: index.to_u64() ?? 0 }
-    _ => { id: [], index: 0 }
 }
 
 # ---- transactions ----
@@ -1284,7 +1293,7 @@ assemble = |w, d, e| {
     kinds = Unique.of(d.states.map(|s| s.kind).concat(d.mints.map(|m| m.kind)))
     # States that belong to another one share its script.
     references = kinds.fold([], |all, k| if all.any(|x| hash_of(w, x) == hash_of(w, k)) { all } else { all.append(k) }).map(|k| {
-        holder = { address: wallet("scripts"), value: Ledger.ada(20000000), datum: Err(NoDatum), script: Ok(bytes_of(script_of(w, k).code)) }
+        holder = { address: wallet("scripts"), value: Ledger.ada(20000000), datum: Err(NoDatum), script: Ok(code_of(w, k)) }
         { ref: { id: Blake2b.hash256("${k}'s script".to_utf8()), index: 0 }, output: holder }
     })
     read = Ledger.sorted({ ..Ledger.empty, references: references.concat(d.published) }).references
@@ -1328,11 +1337,11 @@ assemble = |w, d, e| {
         })
     }
     plan = |cases, index, hints| cases.get(index).map_ok(|case| Lower.redeemer(cases.len(), index, fill(case, hints))) ?? Data.I(Int.zero)
-    spends = d.states.map(|s| (Ledger.Purpose.Spend(s.input.ref), plan(script_of(w, s.kind).spend, s.case, s.hints)))
+    spends = d.states.map(|s| (Ledger.Purpose.Spend(s.input.ref), plan(cases_of(w, s.kind).spend, s.case, s.hints)))
     mints = kinds.keep_if(|k| d.mints.any(|m| m.kind == k)).map(|k| {
         own = d.mints.keep_if(|m| m.kind == k).sort_with(|a, b| Ledger.byte_order(a.name, b.name))
         index = minted.find_first_index(|(p, _)| p == hash_of(w, k)) ?? 0
-        plans = own.map(|m| if m.amount.is_negative() { Data.I(Int.zero) } else { plan(script_of(w, k).mint, m.case, m.hints) })
+        plans = own.map(|m| if m.amount.is_negative() { Data.I(Int.zero) } else { plan(cases_of(w, k).mint, m.case, m.hints) })
         (Ledger.Purpose.Mint(hash_of(w, k)), Data.Array([Data.I(Int.of_u64(index))].concat(plans)))
     })
     Ok((Ledger.sorted({ ..draft, redeemers: spends.concat(mints) }), names))
@@ -1350,7 +1359,7 @@ run = |w, d, tx, e| {
     }
     runs = |t| t.redeemers.map(|(purpose, _)| {
         kind = kind_of(purpose)
-        code = bytes_of(script_of(w, kind).code)
+        code = code_of(w, kind)
         program = Uplc.from_script(code) ?? Uplc.Error
         context = Ledger.context(t, purpose)
         { kind, purpose, code, context, outcome: Cek.run_script(program, context) }

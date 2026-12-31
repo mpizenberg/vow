@@ -111,7 +111,7 @@ How does the script know that Bob has signed, if several people have? It doesn't
 where to look, in the redeemer, and the script checks that it finds Bob there:
 
 ```console
-$ vow build box.vow box.journey | grep -A 4 redeemer
+$ vow build box.vow | grep -A 4 redeemer
       "redeemer": {
         "title": "open",
         "description": "position of the signer, or of the withdrawal if a script approves",

@@ -76,7 +76,7 @@ prevent this, because it has no say in what other scripts accept. All that the c
 `vow build` lists what a contract has to assume:
 
 ```console
-$ vow build shop.vow shop.journey | grep -A 4 assumptions
+$ vow build shop.vow | grep -A 4 assumptions
   "assumptions": [
     "Another contract in the same transaction may count a payment of this protocol as its own",
     "The issuers of the assets don't freeze or seize them",
@@ -338,8 +338,8 @@ earned: proved
 sole: proved
 ```
 
-`gallery` and `fee` are parameters of the *protocol*. They are the same for all sales, and are written into the
-script when it is compiled. You could also make them fields of each sale. Then every seller would choose their own
+`gallery` and `fee` are parameters of the *protocol*. They are the same for all sales, because they are part of the
+script. You could also make them fields of each sale. Then every seller would choose their own
 fee, and most would choose zero. A journey sets them on its first lines, for example with
 `given fee = 1_000_000 ada`.
 

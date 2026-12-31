@@ -8,10 +8,8 @@ import Attack
 import Blueprint
 import Cache
 import Cek
-import Const
 import Data
 import Elab
-import Gen
 import Hex
 import Int
 import Interface
@@ -50,11 +48,9 @@ main! = |args| {
             text = blueprint!(blueprint, file)?
             played!(file, story, [text], |ours, others| others.map(|theirs| "${attack(ours, stem(file), text)}\n${versus(costs(ours), costs(theirs))}")->Str.join_with("\n"))?
         }
-        # The scripts, with the parameters that a journey gives.
-        [command, file, story] if command == "build" or command == "interface" => {
+        [command, file] if command == "build" or command == "interface" => {
             source = read!(file)?
-            journey_text = read!(story)?
-            build!(source, journey_text, if command == "build" { Blueprint } else { Interface }).map_err(|e| (file.display(), e))
+            build!(source, if command == "build" { Blueprint } else { Interface }).map_err(|e| (file.display(), e))
         }
         # What the scripts let an attacker change, to be reviewed by a person.
         ["accepted", file, story] => played!(file, story, [], |ours, _| {
@@ -67,7 +63,7 @@ main! = |args| {
         # a tab, and its input.
         ["runs", file, story] => played!(file, story, [], |ours, _| attacked(ours.done).join_map(executions).map(|r| "${answer(r.outcome)}\t${run(r)}")->Str.join_with("\n"))?
         _ => {
-            Stderr.line!("Usage: vow check PROTOCOL, vow play PROTOCOL JOURNEY, vow build PROTOCOL JOURNEY. docs/reference.md lists all commands.") ? |_| Exit(2)
+            Stderr.line!("Usage: vow check PROTOCOL, vow play PROTOCOL JOURNEY, vow build PROTOCOL. docs/reference.md lists all commands.") ? |_| Exit(2)
             return Err(Exit(2))
         }
     }
@@ -103,8 +99,8 @@ blueprint! = |path, file| {
     }
 }
 
-# A journey with some scripts.
-Version : { scripts : List(Lower.Script), validators : List(Blueprint.Validator), done : List(Play.Played) }
+# A journey with some scripts, before and after they get their arguments.
+Version : { open : List(Lower.Script), validators : List(Blueprint.Validator), scripts : List(Play.Script), done : List(Play.Played) }
 
 # What to show of a journey with our scripts, and with those of each blueprint.
 played! : OsStr, OsStr, List(Str), (Version, List(Version) -> a) => Try(Try(a, (Str, Syntax.Error)), [Exit(I32)])
@@ -117,17 +113,17 @@ played! = |file, story, blueprints, show| {
         syntax = in_source(Parser.parse(source))?
         protocol = in_source(Elab.protocol(syntax))?
         journey = in_story(Parser.journey(journey_text))?
-        params = in_story(Play.params(syntax, journey))?
         checked = in_source(Tighten.checked(protocol))?
-        compiled = in_source(Cache.scripts!(checked, params))?
-        version = |scripts| {
-            iface = in_source(Interface.of(syntax, checked.protocol, params, scripts))?
-            Ok({ scripts, validators: Blueprint.validators(syntax, checked, scripts), done: in_story(Play.play(iface, journey))? })
+        compiled = in_source(Cache.scripts!(checked))?
+        version = |open| {
+            iface = in_source(Interface.of(syntax, checked.protocol, open))?
+            { scripts, done } = in_story(Play.play(iface, journey))?
+            Ok({ open, validators: Blueprint.validators(syntax, checked, open), scripts, done })
         }
         ours = version(compiled)?
         var $others = []
         for text in blueprints {
-            $others = $others.append(version(compiled.fold([], |before, s| before.append(replaced(s, stem(file), text, before))))?)
+            $others = $others.append(version(compiled.map(|s| { ..s, program: replaced(s, stem(file), text, compiled) }))?)
         }
         Ok(show(ours, $others))
     }
@@ -199,15 +195,14 @@ breaking = |syntax, checked, rule, numbers| match Play.example(syntax, checked, 
     _ => Err(NoExample)
 }
 
-build! : Str, Str, [Blueprint, Interface] => Try(Str, Syntax.Error)
-build! = |source, journey_text, output| {
+build! : Str, [Blueprint, Interface] => Try(Str, Syntax.Error)
+build! = |source, output| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
-    params = Play.params(syntax, Parser.journey(journey_text)?)?
-    scripts = Cache.scripts!(checked, params)?
+    scripts = Cache.scripts!(checked)?
     match output {
         Blueprint => Blueprint.show(syntax, checked, scripts)
-        Interface => Interface.of(syntax, checked.protocol, params, scripts)
+        Interface => Interface.of(syntax, checked.protocol, scripts)
     }
 }
 
@@ -216,10 +211,6 @@ rules = |source| {
     checked = Tighten.checked(Elab.protocol(Parser.parse(source)?)?)?
     Ok(checked.spends.concat(checked.creates).map(|r| show_rule(checked.protocol, r))->Str.join_with("\n\n"))
 }
-
-# States that belong to another one share its script.
-distinct : List(Lower.Script) -> List(Lower.Script)
-distinct = |scripts| scripts.fold([], |all, s| if all.any(|t| t.hash == s.hash) { all } else { all.append(s) })
 
 show_rule : Model.Protocol, Rule.Rule -> Str
 show_rule = |protocol, r| {
@@ -249,10 +240,8 @@ replayed = |source, events| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
     journey = Parser.journey(events)?
-    params = Play.params(syntax, journey)?
-    scripts = Lower.scripts(checked, params, Gen.draft)?
-    text = Interface.of(syntax, checked.protocol, params, scripts)?
-    Play.play(text, journey)
+    text = Interface.of(syntax, checked.protocol, Lower.drafts(checked)?)?
+    Play.play(text, journey).map_ok(|played| played.done)
 }
 
 # Who else has to approve is said in the words of the source.
@@ -319,8 +308,9 @@ expect {
 expect replayed("protocol P\n\nstate Box(who: Party)\n  holds ada\n\nseal() by who\n  box -> who : rest\n", "alice creates box(alice) holding 4000000 ada as b\nalice seal() on b\n").map_ok(|done| done.all(Play.accepted)) == Ok(Bool.True)
 
 report : Version -> Str
-report = |{ scripts, validators, done }| {
-    sizes = scripts.map(|s| "${s.kind.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
+report = |{ open, validators, scripts, done }| {
+    sizes = scripts.map(|s| "${s.name} ${grouped(s.code.len())} bytes")->Str.join_with(", ")
+    hash_of = |state| open.find_first(|s| s.kind.name == state).map_ok(|s| hash_in(scripts, s.kind.script)) ?? []
     lines = done.map(|p| {
         cpu = p.runs.fold(0, |n, r| n + r.outcome.cost.cpu)
         mem = p.runs.fold(0, |n, r| n + r.outcome.cost.mem)
@@ -334,18 +324,19 @@ report = |{ scripts, validators, done }| {
             "  ${prefix}rejected${by}${malformed.map(|name| ": ${name} is not well-formed")->Str.join_with("")}"
         }
         unfit = if refused.is_empty() and !malformed.is_empty() and !p.runs.is_empty() { "  UNEXPECTED: leaves a state that is not well-formed" } else { "" }
-        fooled = p.well_formed.join_map(|w| Attack.impostors(w.context, scripts.find_first(|s| s.kind.name == w.kind).map_ok(|s| s.kind.head.len()) ?? 0).keep_if(|x| Play.well_formed(w.kind, w.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: ${w.kind} is well-formed with ${x.what}"))->Str.join_with("")
+        fooled = p.well_formed.join_map(|w| Attack.impostors(w.context, open.find_first(|s| s.kind.name == w.kind).map_ok(|s| s.kind.head.len()) ?? 0).keep_if(|x| Play.well_formed(w.kind, w.code, x.data).outcome.result.is_ok()).map(|x| "  UNEXPECTED: ${w.kind} is well-formed with ${x.what}"))->Str.join_with("")
         in_company = Play.judge(p, Attack.in_company(p.tx), |_, code| code)
         disturbed = if Play.accepted({ ..p, runs: in_company }) == Play.accepted(p) { "" } else { "  UNEXPECTED: another verdict when other contracts take part" }
         forged = Attack.forgeries(p.tx).keep_if(|v| Play.accepted({ ..p, runs: Play.judge(p, v.tx, |_, code| code) })).map(|v| "  UNEXPECTED: accepts ${v.what}")->Str.join_with("")
-        surprising = if Play.accepted(p) { Blueprint.surprises(validators, p.tx).map(|what| "  UNEXPECTED: `vow build` describes ${what} differently")->Str.join_with("") } else { "" }
+        surprising = if Play.accepted(p) { Blueprint.surprises(validators, hash_of, p.tx).map(|what| "  UNEXPECTED: `vow build` describes ${what} differently")->Str.join_with("") } else { "" }
         foreseen = if Play.accepted(p) == (p.objections.is_empty() and malformed.is_empty()) { "" } else { "  UNEXPECTED: `vow interface` tells another verdict (${p.objections->Str.join_with(", ")})" }
         stolen = if Play.accepted(p) { Attack.thefts(p).map(|what| "  UNEXPECTED: ${what} can be stolen")->Str.join_with("") } else { "" }
         "line ${p.at.line.to_str()}: fee ${grouped(p.fee)}, ${grouped(p.size)} bytes, cpu ${grouped(cpu)}, mem ${grouped(mem)}${verdict}${unfit}${fooled}${disturbed}${forged}${stolen}${surprising}${foreseen}"
     })
     # A case that no transaction takes may never have worked.
-    unused = distinct(scripts).join_map(|s| {
-        taken = done.keep_if(|p| Play.accepted(p)).join_map(|p| p.runs.keep_if(|r| r.code == s.code).join_map(|r| match (r.purpose, p.tx.redeemers.find_first(|(q, _)| q == r.purpose)) {
+    unused = open.keep_if(|s| s.kind.script == s.kind.name).join_map(|s| {
+        code = scripts.find_first(|x| x.name == s.kind.name).map_ok(|x| x.code).map_err(|_| Missing)
+        taken = done.keep_if(|p| Play.accepted(p)).join_map(|p| p.runs.keep_if(|r| Ok(r.code) == code).join_map(|r| match (r.purpose, p.tx.redeemers.find_first(|(q, _)| q == r.purpose)) {
             (Mint(_), Ok((_, Array(plans)))) => plans.drop_first(1).map(|plan| (Bool.True, plan))
             (_, Ok((_, redeemer))) => [(Bool.False, redeemer)]
             _ => []
@@ -389,9 +380,18 @@ answer = |outcome| match outcome.result {
 }
 
 attack : Version, Str, Str -> Str
-attack = |{ scripts, done, .. }, name, blueprint| {
+attack = |{ open, scripts, done, .. }, name, blueprint| {
     # The other scripts believe they are ours, so that both see the same transactions.
-    other = |kind, code| scripts.find_first(|s| s.kind.name == kind).map_ok(|s| replaced(s, name, blueprint, scripts.drop_if(|t| t.kind.name == s.kind.name)).code) ?? code
+    other = |kind, code| match open.find_first(|s| s.kind.name == kind) {
+        Ok(s) => {
+            theirs = replaced(s, name, blueprint, open)
+            Uplc.applied(theirs.code, theirs.arguments.map(|a| match a {
+                HashOf(script) => Data.B(hash_in(scripts, script))
+                _ => Data.B([])
+            }))
+        }
+        Err(_) => code
+    }
     results = done.map(|p| { line: p.at.line, found: Attack.disagreements(p, other) })
     results.map(|r| {
         "line ${r.line.to_str()}: ${r.found.tried.to_str()} attacks, ${r.found.accepted.len().to_str()} accepted, ${r.found.different.len().to_str()} disagreements${r.found.different.take_first(5).map(|d| "\n  ${d}")->Str.join_with("")}"
@@ -408,23 +408,16 @@ title = |state, protocol| "${protocol}.${Model.variable(state)}.else"
 section : Str, Str, Str -> Try(Str, [NotFound])
 section = |state, protocol, blueprint| blueprint.split_first("\"${title(state, protocol)}\"").map_ok(|x| x.after)
 
-# The validator with the same name, applied to its parameters.
-replaced : Lower.Script, Str, Str, List(Lower.Script) -> Lower.Script
-replaced = |s, protocol, blueprint, others| {
+hash_in : List(Play.Script), Str -> List(U8)
+hash_in = |scripts, name| scripts.find_first(|s| s.name == name).map_ok(|s| s.hash) ?? []
+
+# The validator with the same name. Its parameter `loan_hash` is the hash of the validator `loan`.
+replaced : Lower.Script, Str, Str, List(Lower.Script) -> Lower.Program
+replaced = |s, protocol, blueprint, all| {
     before_code = (section(s.kind.name, protocol, blueprint) ?? "").split_first("\"compiledCode\": \"").map_ok(|x| x) ?? { before: "", after: "" }
     declared = before_code.before.split_first("\"parameters\"").map_ok(|x| x.after.split_on("\"title\": \"").drop_first(1).map(|t| t.split_on("\"").first() ?? "")) ?? []
     code = Hex.decode(before_code.after.split_on("\"").first() ?? "") ?? []
-    linked({ ..s, code }, declared, others)
-}
-
-# Gives a validator its parameters: `loan_hash` is the hash of the validator `loan`.
-linked : Lower.Script, List(Str), List(Lower.Script) -> Lower.Script
-linked = |s, declared, others| {
-    given = declared.map(|name| Data.B(others.find_first(|o| "${Model.variable(o.kind.name)}_hash" == name).map_ok(|o| o.hash) ?? []))
-    program = Uplc.from_script(s.code) ?? Uplc.Error
-    applied = given.fold(program, |t, d| Uplc.App(t, Uplc.Const(Const.CData(d))))
-    code = Uplc.to_script(applied)
-    { ..s, code, hash: Uplc.script_hash(code) }
+    { arguments: declared.map(|name| HashOf(all.find_first(|o| "${Model.variable(o.kind.name)}_hash" == name).map_ok(|o| o.kind.name) ?? "")), code }
 }
 
 # Nobody pays for a transaction that is meant to be refused.
@@ -448,7 +441,7 @@ costs = |{ scripts, done, .. }| {
             mem: paid.fold(0, |n, r| n + r.outcome.cost.mem),
         }
     }),
-    bytes: distinct(scripts).fold(0, |n, s| n + s.code.len()),
+    bytes: scripts.fold(0, |n, s| n + s.code.len()),
 }
 
 versus : Costs, Costs -> Str

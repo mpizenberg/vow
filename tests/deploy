@@ -1,0 +1,45 @@
+#!/usr/bin/env perl
+# Does what a client does that only has the output of `vow interface` and `vow build`: gives each script its arguments with
+# Aiken, and prints the script that it deploys.
+#
+#   tests/deploy VOW PROTOCOL NAME=CBOR ...
+#
+# A name is that of a parameter or a part of it, such as `fee.num`, or of a state for the output that makes it unique.
+use strict;
+use warnings;
+use File::Temp 'tempdir';
+use JSON::PP;
+
+my ($vow, $protocol, @values) = @ARGV;
+my %value = map { split /=/ } @values;
+my $aiken = $ENV{aiken} || "aiken";
+my $folder = tempdir(CLEANUP => 1);
+my $interface = decode_json(`$vow interface $protocol`);
+my %arguments = map { $_->{name} => $_->{program}{arguments} } @{ $interface->{scripts} };
+my %code = map { $_->{name} => $_->{program}{code} } @{ $interface->{scripts} };
+my %finished;
+
+print finished($_->{name})->{compiledCode}, "\n" for grep { @{ $_->{spend} } || @{ $_->{mint} } } @{ $interface->{scripts} };
+
+sub finished {
+    my ($name) = @_;
+    return $finished{$name} //= do {
+        my $file = "$folder/$name.json";
+        system("$vow build $protocol > $file") == 0 or die "no blueprint";
+        my ($title) = map { $_->{title} } grep { $_->{compiledCode} eq $code{$name} } validators($file);
+        my ($module, $validator) = split /\./, $title;
+        for my $argument (@{ $arguments{$name} }) {
+            my ($kind, $of) = %$argument;
+            # A hash has 28 bytes.
+            my $data = $kind eq "HashOf" ? "581c" . finished($of)->{hash} : $value{$of} // die "no value for $of";
+            my $said = `$aiken blueprint apply -i $file -o $file -m $module -v $validator $data 2>&1`;
+            die $said if $?;
+        }
+        (grep { $_->{title} eq $title } validators($file))[0];
+    };
+}
+
+sub validators {
+    open my $in, "<", $_[0] or die $!;
+    return @{ decode_json(do { local $/; <$in> })->{validators} };
+}

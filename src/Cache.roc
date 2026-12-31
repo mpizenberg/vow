@@ -1,14 +1,12 @@
 # Remembers the cheapest scripts, because the search for each takes seconds.
 #
-# The search only sees a formula, so names, comments and promises can change without a new one. A file
-# of the cache is not trusted: like any script, it must do what its formula says, or a new search replaces it.
+# The search only sees a formula and what it takes, so comments, promises, most names and the values of
+# parameters can change without a new one. A file of the cache is not trusted: like any script, it must do what its formula says, or a new search replaces it.
 
 import pf.Env
 import pf.OsStr
 import pf.Path
 import Blake2b
-import Data
-import Expr
 import Gen
 import Hex
 import Lower
@@ -35,21 +33,13 @@ import "Uplc.roc" as uplc_source : Str
 
 Cache :: [].{
     ## Compiles every kind of state to the cheapest script found, now or earlier.
-    scripts! : Tighten.Checked, List(Data) => Try(List(Lower.Script), Syntax.Error)
-    scripts! = |checked, params| {
+    scripts! : Tighten.Checked => Try(List(Lower.Script), Syntax.Error)
+    scripts! = |checked| {
         folder = folder!()
-        var $done = []
-        while Bool.True {
-            match Lower.next(checked, params, $done)? {
-                Finished => return Ok($done)
-                Compile(formulas, finish) => {
-                    built = match finish(each!(formulas, |f| recalled!(folder, f))) {
-                        Ok(scripts) => scripts
-                        Err(_) => finish(each!(formulas, |f| searched!(folder, f)))?
-                    }
-                    $done = $done.concat(built)
-                }
-            }
+        { sources, finish } = Lower.scripts(checked)?
+        match finish(each!(sources, |s| recalled!(folder, s))) {
+            Ok(scripts) => Ok(scripts)
+            Err(_) => finish(each!(sources, |s| searched!(folder, s)))
         }
     }
 }
@@ -90,25 +80,25 @@ each! = |items, f!| {
     $all
 }
 
-recalled! : Try(Path, [NoFolder]), Expr.Formula => List(U8)
-recalled! = |folder, formula| match folder {
-    Ok(f) => Path.read_bytes!(file(f, formula)) ?? searched!(folder, formula)
-    Err(_) => searched!(folder, formula)
+recalled! : Try(Path, [NoFolder]), Lower.Source => List(U8)
+recalled! = |folder, source| match folder {
+    Ok(f) => Path.read_bytes!(file(f, source)) ?? searched!(folder, source)
+    Err(_) => searched!(folder, source)
 }
 
-searched! : Try(Path, [NoFolder]), Expr.Formula => List(U8)
-searched! = |folder, formula| {
-    code = Uplc.to_script(Gen.script(formula))
+searched! : Try(Path, [NoFolder]), Lower.Source => List(U8)
+searched! = |folder, source| {
+    code = Uplc.to_script(Gen.script(source.arguments.map(Lower.name_of), source.formula))
     # Without its file, a script is only slower to compile again.
     _ = match folder {
-        Ok(f) => Path.create_all!(f).is_ok() and Path.write_bytes!(file(f, formula), code).is_ok()
+        Ok(f) => Path.create_all!(f).is_ok() and Path.write_bytes!(file(f, source), code).is_ok()
         Err(_) => Bool.False
     }
     code
 }
 
-file : Path, Expr.Formula -> Path
-file = |folder, formula| folder.join(Hex.encode(Blake2b.hash224(version.concat(Str.inspect(formula).to_utf8()))))
+file : Path, Lower.Source -> Path
+file = |folder, source| folder.join(Hex.encode(Blake2b.hash224(version.concat(Str.inspect((source.arguments, source.formula)).to_utf8()))))
 
 # Where the system keeps what can be deleted at any time.
 folder! : () => Try(Path, [NoFolder])

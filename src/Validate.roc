@@ -14,19 +14,16 @@ import Prim
 import Uplc
 
 Validate :: [].{
-    same : Expr.Formula, List(U8) -> Bool
-    same = |formula, script| match Uplc.from_script(script) {
+    ## `arguments` has the free values of the formula that the script takes before the context.
+    same : List(Str), Expr.Formula, List(U8) -> Bool
+    same = |arguments, formula, script| match Uplc.from_script(script) {
         Err(_) => Bool.False
         Ok(term) => {
-            tree = eval(Uplc.App(term, Uplc.Var(context)), [(context, Known(Expr.Context))], |_| Accept)
+            tree = eval(term, [], |f| apply_all(f, arguments.map(|name| Known(Expr.Free(name))).append(Known(Expr.Context)), |_| Accept))
             agree(paths(tree), wanted(formula))
         }
     }
 }
-
-# A name that no script uses.
-context : U64
-context = 18446744073709551615
 
 Value := [
     Known(Expr),
@@ -277,20 +274,20 @@ sample = |least, more| {
 }
 
 compiled : Expr.Formula -> List(U8)
-compiled = |f| Uplc.to_script(Gen.script(f))
+compiled = |f| Uplc.to_script(Gen.script([], f))
 
-expect Validate.same(sample(1, []), compiled(sample(1, [])))
+expect Validate.same([], sample(1, []), compiled(sample(1, [])))
 # The branch that a second choice by the same value can't take doesn't matter.
 expect {
     tag = Expr.as_int(Expr.field(Expr.Context, 0))
     twice = |other| Expr.Formula.Switch(tag, [Expr.Formula.Switch(tag, [sample(1, []), other]), sample(2, [])])
-    Validate.same(twice(sample(3, [])), compiled(twice(Expr.Formula.Reject)))
+    Validate.same([], twice(sample(3, [])), compiled(twice(Expr.Formula.Reject)))
 }
 # A loop in the only branch that can accept.
 expect {
     loop = Expr.Formula.Each(Expr.as_map(Expr.field(Expr.Context, 1)), Expr.as_list(Expr.field(Expr.Context, 0)), Expr.Formula.All([]))
     f = Expr.Formula.Switch(Expr.tag(Expr.Context), [Expr.Formula.Reject, loop])
-    Validate.same(f, compiled(f))
+    Validate.same([], f, compiled(f))
 }
 # Nothing follows the end of a list, for a formula as for a script.
 expect {
@@ -299,15 +296,25 @@ expect {
     accepts = Cek.run_script(Uplc.from_script(compiled(ends)) ?? Uplc.Error, short).result.is_ok()
     accepts and Expr.holds(ends, |_| Ok(Const.CData(short)))
 }
-# A different number, a missing check, an extra one, and a check that reads too much.
-expect !Validate.same(sample(1, []), compiled(sample(0, [])))
-expect !Validate.same(sample(1, [Expr.has_tag(Expr.Context, 2)]), compiled(sample(1, [])))
-expect !Validate.same(sample(1, []), compiled(sample(1, [Expr.has_tag(Expr.Context, 2)])))
+# Arguments keep their order, and a loop can use them.
 expect {
-    wide = Uplc.App(Uplc.Lam(77, Gen.script(sample(1, []))), Gen.script(sample(1, [])))
-    Validate.same(sample(1, []), Uplc.to_script(wide))
+    slots = Expr.as_list(Expr.field(Expr.Context, 0))
+    f = Expr.Formula.All([
+        Expr.less(Expr.as_int(Expr.Free("low")), Expr.as_int(Expr.Free("high"))),
+        Expr.Formula.Each(slots, slots, Expr.less(Expr.as_int(Expr.Free("low")), Expr.as_int(Expr.Free("item")))),
+    ])
+    script = Uplc.to_script(Gen.script(["low", "high"], f))
+    Validate.same(["low", "high"], f, script) and !Validate.same(["high", "low"], f, script)
+}
+# A different number, a missing check, an extra one, and a check that reads too much.
+expect !Validate.same([], sample(1, []), compiled(sample(0, [])))
+expect !Validate.same([], sample(1, [Expr.has_tag(Expr.Context, 2)]), compiled(sample(1, [])))
+expect !Validate.same([], sample(1, []), compiled(sample(1, [Expr.has_tag(Expr.Context, 2)])))
+expect {
+    wide = Uplc.App(Uplc.Lam(77, Gen.script([], sample(1, []))), Gen.script([], sample(1, [])))
+    Validate.same([], sample(1, []), Uplc.to_script(wide))
 }
 expect {
-    reads_more = Uplc.Lam(77, Uplc.App(Uplc.Lam(78, Uplc.App(Gen.script(sample(1, [])), Uplc.Var(77))), Uplc.App(Uplc.Builtin(Prim.un_b), Uplc.Var(77))))
-    !Validate.same(sample(1, []), Uplc.to_script(reads_more))
+    reads_more = Uplc.Lam(77, Uplc.App(Uplc.Lam(78, Uplc.App(Gen.script([], sample(1, [])), Uplc.Var(77))), Uplc.App(Uplc.Builtin(Prim.un_b), Uplc.Var(77))))
+    !Validate.same([], sample(1, []), Uplc.to_script(reads_more))
 }
