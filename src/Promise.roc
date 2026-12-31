@@ -403,8 +403,10 @@ can = |source, checked, who, name, args, conditions, at| {
         Proved if is_open => if_well_formed(protocol, kind)
         _ => conditional(protocol, kind, verdict)
     }
-    if asked.any(|x| !allowed.contains(x)) {
-        return Ok(Broken("${name} also needs someone else's approval", [], Err(NoRule)))
+    missing = asked.drop_if(|x| allowed.contains(x))
+    if !missing.is_empty() {
+        names = protocol.names.concat(deal.names)
+        return Ok(Broken("${name} also needs the approval of ${missing.map(|x| Model.Approval.to_str(x, names))->Str.join_with(" and ")}", [], Err(NoRule)))
     }
     if !deal.given.is_empty() {
         return Ok(Broken("${name} also needs a statement from outside", [], Err(NoRule)))

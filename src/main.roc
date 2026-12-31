@@ -255,6 +255,9 @@ replayed = |source, events| {
     Play.play(text, journey)
 }
 
+# Who else has to approve is said in the words of the source.
+expect check("protocol P(boss: Owner)\n\nstate Box(friend: Owner, keepers: List<Key>)\n\nopen(guest: Owner) by friend, boss, guest, 2 of keepers\n  box -> anywhere : rest\n\npromise alone: friend can open\n") == Ok("alone: NOT PROVED for open also needs the approval of boss and open.guest and 2 of box.keepers.")
+
 # A person who must get the rest is part of what a script checks.
 expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")
 

@@ -89,11 +89,7 @@ Model :: [].{
             IsZero(p) => "${p.to_str()} == 0"
             SameData(a, b) => "${Model.called(names, a)} == ${Model.called(names, b)}"
             Before(a, b) => "${Model.called(names, a)} < ${Model.called(names, b)}"
-            Approved(a) => "approved by ${match a {
-                Signature(e) | Credential(e) => Model.called(names, e)
-                Secret(_, u) => "whoever knows the secret of ${Model.called(names, u)}"
-                OutOf(n, list, _) => "${n.to_str()} of ${Model.called(names, list)}"
-            }}"
+            Approved(a) => "approved by ${Model.Approval.to_str(a, names)}"
             Real(e, shape) => "${Model.called(names, e)} is ${match shape {
                 Address => "an address"
                 Credential => "a key or a script"
@@ -128,6 +124,14 @@ Model :: [].{
             (Secret(g, u), Secret(h, v)) => g == h and u == v
             (OutOf(n, xs, a_kind), OutOf(m, ys, b_kind)) => n == m and xs == ys and a_kind == b_kind
             _ => Bool.False
+        }
+
+        ## Who approves, where `names` says what the source calls the data in it.
+        to_str : Model.Approval, List(Model.Read) -> Str
+        to_str = |approval, names| match approval {
+            Signature(e) | Credential(e) => Model.called(names, e)
+            Secret(_, u) => "whoever knows the secret of ${Model.called(names, u)}"
+            OutOf(n, list, _) => "${n.to_str()} of ${Model.called(names, list)}"
         }
 
         ## The approval of one member of a group.

@@ -167,7 +167,7 @@ To see that the compiler doesn't say yes to everything, let's break the promise 
 
 ```console
 $ vow check wrong.vow
-openable: NOT PROVED for open also needs someone else's approval.
+openable: NOT PROVED for open also needs the approval of box.friend.
 ```
 
 That is right: Carol can't open it without Bob.
