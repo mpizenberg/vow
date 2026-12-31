@@ -112,7 +112,7 @@ Lower :: [].{
             part = Poly.linear_in(p, v)
             { v, factor: part.factor, rest: part.rest }
         })
-        exact = splits.find_first(|s| !is_unit(s.factor) and Poly.divide(s.rest, s.factor).is_ok())
+        exact = splits.find_first(|s| !Poly.is_unit(s.factor) and Poly.divide(s.rest, s.factor).is_ok())
         match exact {
             Ok(s) => {
                 other = Poly.plus(Poly.named(s.v), Poly.divide(s.rest, s.factor) ?? Poly.zero)
@@ -138,9 +138,6 @@ Lower :: [].{
 }
 
 # ---- numbers ----
-
-is_unit : Poly -> Bool
-is_unit = |p| p == Poly.of(1) or p == Poly.of(-1)
 
 times : Expr, Expr -> Expr
 times = |a, b| match (a, b) {

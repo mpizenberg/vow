@@ -47,7 +47,7 @@ Tighten :: [].{
         # A state only ends with all its seals, so nothing belongs to it any more.
         left = match r.next {
             Ends(_) | Closes if kind.seal.is_ok() => {
-                totals = Unique.of(Tighten.hypotheses(kind.invariants).join_map(Poly.vars).keep_if(is_total))
+                totals = Unique.of(kind.invariants.join_map(Model.Fact.vars).keep_if(is_total))
                 totals.map(|v| Model.Fact.IsZero(Poly.replace(Poly.named(v), Rule.finals(kind, r))))
             }
             _ => []
@@ -73,7 +73,7 @@ Tighten :: [].{
             _ => []
         })
         facts = Unique.of(values.concat(kind.shape).concat(natural(kind)).concat(kind.invariants).concat(groups))
-        if Tighten.hypotheses(facts).join_map(Poly.vars).any(|v| v == "now" or is_total(v)) { Err(CannotTell) } else { Ok(facts) }
+        if facts.join_map(Model.Fact.vars).any(|v| v == "now" or is_total(v)) { Err(CannotTell) } else { Ok(facts) }
     }
 
     ## What is known without trusting the maker of a state that nothing checks. Its numbers may be
@@ -128,7 +128,7 @@ invariants = |protocol, kind| {
         mixed = protocol.deals.any(|x| x.action != d.action and Rule.together(x, d))
         parts = Rule.divisors(d).map(|p| Poly.replace(p, none)).join_map(Poly.factors)
         parts.map(|p| Model.Fact.AtLeastZero(Poly.minus(p, Poly.of(1)))).keep_if(|f| {
-            Tighten.hypotheses([f]).join_map(Poly.vars).all(|v| stored.contains(v)) and !Tighten.follows(implied(kind, d, mixed), f)
+            Model.Fact.vars(f).all(|v| stored.contains(v)) and !Tighten.follows(implied(kind, d, mixed), f)
         })
     })
     Unique.of(kind.invariants.concat(divisors))
@@ -145,7 +145,7 @@ spending = |protocol, kind| {
         # A condition on data only follows from the same one.
         given = r.facts.concat(kind.invariants)
         missing = kept.drop_if(|f| given.contains(f) or Tighten.follows(Tighten.known(protocol, kind, r), f))
-        match missing.find_first(|f| Tighten.hypotheses([f]).any(|p| Poly.vars(p).any(is_total))) {
+        match missing.find_first(|f| Model.Fact.vars(f).any(is_total)) {
             # No transaction shows all states, so no script can check their sum.
             Ok(f) => refused(protocol, r, "`${r.name}` can break what `${kind.name}` says about a total: it would need ${Model.Fact.to_str(f, protocol.names)}.")
             Err(_) => Ok(lean(protocol, kind, { ..r, facts: r.facts.concat(missing) }))
@@ -254,7 +254,7 @@ new_beside = |protocol, kind, r| r.payments.map_with_index(|p, i| (p, i)).join_m
 same_parts : Model.Protocol, Model.Kind, Rule.Rule -> List(Model.Fact)
 same_parts = |protocol, kind, r| match protocol.kinds.find_first(|k| Ok(k.name) == kind.of.map_err(|_| NotFound)) {
     Ok(whole) => {
-        stated = Tighten.hypotheses(whole.invariants).join_map(Poly.vars)
+        stated = whole.invariants.join_map(Model.Fact.vars)
         Rule.finals(kind, r).keep_if(|x| stated.contains("total ${x.name}")).map(|x| Model.Fact.IsZero(Poly.minus(x.value, Poly.named(x.name))))
     }
     Err(_) => []

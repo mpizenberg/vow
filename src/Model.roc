@@ -67,6 +67,13 @@ Model :: [].{
             _ => []
         }
 
+        ## The numbers it is about.
+        vars : Model.Fact -> List(Str)
+        vars = |fact| match fact {
+            AtLeastZero(p) | IsZero(p) => Poly.vars(p)
+            _ => []
+        }
+
         map : Model.Fact, (Poly -> Poly) -> Model.Fact
         map = |fact, f| match fact {
             AtLeastZero(p) => Model.Fact.AtLeastZero(f(p))

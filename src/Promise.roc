@@ -82,7 +82,7 @@ sure = |protocol, kind, r, goals| {
     # A time-dependent promise must hold at any moment in the interval, even if a field
     # that controls the direction of a price has the wrong sign.
     now = Poly.named("now")
-    window = if Tighten.hypotheses(goals).any(|p| Poly.mentions(p, "now")) {
+    window = if goals.any(|g| Model.Fact.vars(g).contains("now")) {
         [Poly.minus(now, Poly.named("now.from")), Poly.minus(Poly.named("now.until"), now)]
     } else { [] }
     if !Tighten.is_checked(kind) and !may_repeat(kind) {
@@ -139,7 +139,7 @@ ratio_of = |source, protocol, kind, e| match Elab.in_promise(source, protocol, k
 # state can only change a total that the state keeps.
 about : Model.Protocol, Model.Kind, List(Poly), Syntax.Pos -> Try({}, Syntax.Error)
 about = |protocol, kind, polys, at| {
-    kept = Tighten.hypotheses(kind.invariants).join_map(Poly.vars)
+    kept = kind.invariants.join_map(Model.Fact.vars)
     others = protocol.kinds.drop_if(|k| k.name == kind.name)
     named = polys.join_map(Poly.vars).map(|v| v.drop_prefix("final "))
     match named.find_first(|v| others.any(|k| v.starts_with("${Model.variable(k.name)}.") or k.claim.map_ok(|c| "${c}.supply") == Ok(v))) {

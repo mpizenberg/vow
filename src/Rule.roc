@@ -121,6 +121,13 @@ Rule :: [].{
         Unique.of(moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| r.by))
     }
 
+    ## The numbers in what an action needs, moves and pays.
+    mentioned : Model.Deal -> List(Str)
+    mentioned = |d| {
+        amounts = d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount))
+        d.facts.join_map(Model.Fact.vars).concat(amounts.join_map(|r| [r.num, r.den]).join_map(Poly.vars))
+    }
+
     ## The ends of a transaction's interval where `p` can be lowest. What grows or falls evenly is
     ## never lower in between.
     ends : Poly -> List(Str)
@@ -190,12 +197,11 @@ Rule :: [].{
     ## With `alone`, the source says so itself.
     totals_met : Model.Protocol, Model.Deal -> Try({}, Syntax.Error)
     totals_met = |protocol, d| {
-        amounts = d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| [r.num, r.den])
         fields = match d.next {
             Become(c) => numbers(c).map(|x| x.value)
             _ => []
         }
-        used = d.facts.join_map(numbers_of).concat(amounts.concat(fields).join_map(Poly.vars))
+        used = Rule.mentioned(d).concat(fields.join_map(Poly.vars))
         apart = |x| x.state == d.state and x.action != d.action and !x.alone and !Rule.together(d, x)
         match protocol.deals.keep_if(|x| !d.alone and apart(x)).join_map(|x| x.params.map(|n| (x, "total ${n}"))).find_first(|(_, n)| used.contains(n)) {
             Err(_) => Ok({})
@@ -550,7 +556,7 @@ rule = |kind, all, deals| {
         reads: first.reads.concat(found),
     }
     # Nothing else says that numbers chosen by the builder are not negative.
-    used = solved.facts.join_map(numbers_of).concat(datum_numbers(solved).map(|x| x.value).concat(solved.nets.map(|n| n.amount)).join_map(Poly.vars))
+    used = solved.facts.join_map(Model.Fact.vars).concat(datum_numbers(solved).map(|x| x.value).concat(solved.nets.map(|n| n.amount)).join_map(Poly.vars))
     checked = Rule.unsure(r).keep_if(|v| used.contains(v)).map(|v| Model.Fact.AtLeastZero(Poly.named(v)))
     Ok({ ..r, facts: tidy(solved.facts.concat(checked), Rule.unsure(r), not_zero) })
 }
@@ -568,7 +574,7 @@ solve = |sum, not_zero, by_finals| {
         seen = visible($sum).get($i) ?? { name: "", value: Poly.zero }
         $i = $i + 1
         # Rounded amounts go first: what remains is then never negative.
-        match $sum.unknown.find_last(|u| is_unit(Poly.linear_in(seen.value, u).factor)) {
+        match $sum.unknown.find_last(|u| Poly.is_unit(Poly.linear_in(seen.value, u).factor)) {
             Ok(u) => {
                 part = Poly.linear_in(seen.value, u)
                 gap = Poly.minus(Poly.named(seen.name), part.rest)
@@ -593,15 +599,6 @@ solve = |sum, not_zero, by_finals| {
     }
     { ..$sum, unknown: $hints }
 }
-
-polys_of : Model.Fact -> List(Poly)
-polys_of = |f| match f {
-    AtLeastZero(p) | IsZero(p) => [p]
-    _ => []
-}
-
-numbers_of : Model.Fact -> List(Str)
-numbers_of = |f| polys_of(f).join_map(Poly.vars)
 
 made_numbers : Sum -> List({ name : Str, value : Poly })
 made_numbers = |sum| sum.made.map_ok(numbers) ?? []
@@ -636,9 +633,6 @@ in_creation = |c, f| {
     }),
     holds: c.holds.map(|m| { ..m, amount: Ratio.of(f(m.amount.num)) }),
 }
-
-is_unit : Poly -> Bool
-is_unit = |p| p == Poly.of(1) or p == Poly.of(-1)
 
 # Fourier-Motzkin: some value of `name` satisfies all facts exactly when every lower bound is at
 # most every upper bound. Where a factor is zero, the rest alone must not be negative, which only a
@@ -812,10 +806,10 @@ opening = |kind, d| {
 expect {
     now = Poly.named("now")
     deal = { action: "a", at: { line: 1, col: 1 }, alone: Bool.False, state: Err(Creates), inputs: [], params: [], choices: [], given: [], facts: [], window: [], needs_claims: Bool.False, names: [], moves: [], payments: [], next: Stay, creates: [], side: Err(NoSide), reads: [] }
-    ends = |p| Rule.throughout(deal, [Model.Fact.AtLeastZero(p)]).map_ok(|fs| fs.join_map(numbers_of).keep_if(|v| v.starts_with("now"))) ?? []
+    ends = |p| Rule.throughout(deal, [Model.Fact.AtLeastZero(p)]).map_ok(|fs| fs.join_map(Model.Fact.vars).keep_if(|v| v.starts_with("now"))) ?? []
     unclear = Poly.minus(Poly.named("a"), Poly.named("b"))
     ends(now) == ["now.from"]
-        and Rule.throughout(deal, [Model.Fact.IsZero(now)]).map_ok(|fs| fs.join_map(numbers_of)) == Ok(["now.from", "now.until"])
+        and Rule.throughout(deal, [Model.Fact.IsZero(now)]).map_ok(|fs| fs.join_map(Model.Fact.vars)) == Ok(["now.from", "now.until"])
         and ends(Poly.negate(now)) == ["now.until"]
         and ends(Poly.times(now, unclear)).any(|v| v == "now.from")
         and ends(Poly.times(now, unclear)).any(|v| v == "now.until")

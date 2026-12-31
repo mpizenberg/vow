@@ -86,6 +86,9 @@ Poly := { terms : List({ vars : List(Str), factor : Int }) }.{
         _ => Err(NotConstant)
     }
 
+    is_unit : Poly -> Bool
+    is_unit = |a| a == Poly.of(1) or a == Poly.of(-1)
+
     vars : Poly -> List(Str)
     vars = |a| a.terms.fold([], |found, t| t.vars.fold(found, |acc, v| if acc.contains(v) { acc } else { acc.append(v) }))
 

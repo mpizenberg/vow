@@ -74,9 +74,8 @@ Elab :: [].{
         undivided = source.actions.map_try(|a| deal(base, kinds, a))?
         deals = undivided.map(|d| divided(d, undivided, kinds, params.facts))
         for d in deals {
-            polys = d.facts.join_map(polys_of).concat(d.moves.map(|m| m.amount).concat(d.payments.map(|p| p.amount)).join_map(|r| [r.num, r.den]))
             known = deals.keep_if(|x| x.state == d.state).join_map(|x| x.params)
-            match polys.join_map(Poly.vars).find_first(|v| v.starts_with("total ") and !known.contains(v.drop_prefix("total "))) {
+            match Rule.mentioned(d).find_first(|v| v.starts_with("total ") and !known.contains(v.drop_prefix("total "))) {
                 Ok(v) => return error(d.at, "`${d.action}` needs `${v}`, but it only sees the actions on its own state. A state can keep a total in a field.")
                 Err(_) => {}
             }
@@ -386,7 +385,7 @@ kind = |base, params, s| {
     invariants = s.invariants.map_try(|e| {
         facts = condition(inside, e)?
         members = base.source.states.keep_if(|x| x.of == Ok(s.name)).map(|x| "total ${Model.variable(x.name)}.")
-        if facts.join_map(polys_of).join_map(Poly.vars).any(|v| v.starts_with("total ") and !members.any(|m| v.starts_with(m))) {
+        if facts.join_map(Model.Fact.vars).any(|v| v.starts_with("total ") and !members.any(|m| v.starts_with(m))) {
             return error(Syntax.Exp.pos(e), "A state only knows totals over the states that belong to it.")
         }
         lasts = |p| Poly.degree(p, "now") <= 1 and Rule.ends(p) == ["now.from"]
@@ -978,10 +977,7 @@ deal = |base, kinds, a| {
     }
     outside = given.map(|g| (g.name, g.val)).concat(facts.map(|f| (f.name, f.val)))
     finished = { ..acted, facts: acted.facts.concat(news(base.source, acted, own, outside, a.at)?) }
-    read = finished.facts.join_map(|f| match f {
-        AtLeastZero(p) | IsZero(p) => Poly.vars(p)
-        _ => []
-    }).concat(finished.moves.concat(finished.creates.join_map(|c| c.holds)).join_map(|m| Poly.vars(m.amount.num)))
+    read = finished.facts.join_map(Model.Fact.vars).concat(finished.moves.concat(finished.creates.join_map(|c| c.holds)).join_map(|m| Poly.vars(m.amount.num)))
     match beside {
         Ok(k) if !ended.any(|e| e.name == Model.variable(k.name)) => {
             name = Model.variable(k.name)
@@ -1097,12 +1093,6 @@ news = |source, d, own, outside, at| {
     # Those of the state that takes the place of this one.
     unlisted = moving.drop_if(|a| ends or is_held(a))
     Ok(Unique.of(checks.concat(created).concat(replaced).concat(pairs(unlisted, held.concat(unlisted)))))
-}
-
-polys_of : Model.Fact -> List(Poly)
-polys_of = |f| match f {
-    AtLeastZero(p) | IsZero(p) => [p]
-    _ => []
 }
 
 # What an action divides by is at least one. States are made so that they never break this. What

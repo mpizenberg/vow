@@ -244,7 +244,7 @@ case = |protocol, { origin, hints }| {
         Guided => (Guided, [], [], Bool.False)
         Seals => (Seals, [], [], Bool.False)
     }
-    mentions = |name| facts.any(|f| Model.Fact.bounds(f).any(|p| Poly.mentions(p, name)))
+    mentions = |name| facts.any(|f| Model.Fact.vars(f).contains(name))
     scope = Interface.scope_for(protocol, actions)
     choices = protocol.deals.keep_if(|d| actions.contains(d.action)).join_map(|d| d.choices.map(|c| c.name))
     Ok({
@@ -354,7 +354,7 @@ action = |protocol, d| {
     ref = |e| Interface.reference(scope, e)
     new = |c| Interface.created(protocol, scope, c)
     # Facts from outside are real because of who states them.
-    stated = |f| Model.Fact.bounds(f).any(|p| Poly.vars(p).any(|v| v.starts_with("fact:")))
+    stated = |f| Model.Fact.vars(f).any(|v| v.starts_with("fact:"))
     Ok({
         name: d.action,
         on: d.state.map_err(|_| Missing),
