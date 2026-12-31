@@ -44,6 +44,26 @@ for all values that meet some conditions, and no script checks these. The compil
 don't already say, `vow play` refuses a journey whose values break one, and
 [clients can check them too](#finishing-a-script).
 
+### A parameter, a field or a fact
+
+What a protocol doesn't fix can be in three places. Ask first who may choose it, then what it costs:
+
+| | Parameter | Field | Fact |
+| --- | --- | --- | --- |
+| Who chooses | whoever deploys the scripts | whoever creates the state | whoever holds the token of the state that says it |
+| Can it change? | no, other values make another script | yes, by an action | yes, for everybody at once |
+| What it costs | a script of its own, for each set of values | 44 lovelace a byte, in each output of the state | about 4,200 for each use |
+
+- **Use a parameter for what users must obey.** If the fee of a marketplace were a field, a seller could create a listing with a
+  fee of 0. Also use one where few sets of values serve many transactions, as in an exchange.
+- **Use a field for what differs from one state to the next**, such as a price or an owner, and for what an action changes. It is
+  also better if there are many sets of values with little use each, or if one transaction uses several of them.
+- **Use a fact for settings that change** and that many states share, such as a fee that a vote can lower.
+
+Assets and addresses are long, so they matter most: with fields, an exchange costs 3,400 more a transaction, and lending
+7,000. [Decisions](decisions.md#parameters-are-for-what-users-must-not-choose) has the measurements. Two rules
+limit the choice: `staked by` takes a field, and `as` takes a parameter or a text.
+
 ## One moment
 
 Everything in a transaction happens at once, so there is no order and no "then".

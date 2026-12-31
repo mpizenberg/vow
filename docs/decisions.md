@@ -520,6 +520,12 @@ favors Aiken here, because its versions still have the values built in. All jour
 The hash of another script is an argument too, even in a protocol without parameters. So all scripts are made in one way and in
 any order. It made two of the four protocols cheaper and two dearer, by less than 0.05%.
 
+Its argument has the name of the other script, because two hashes look alike, and a swap would still give addresses that seem
+valid. So a client gives each value once, by its name in the source, and `tests/deploy` finishes a chain of three scripts like this.
+
+What was deployed is the output of `vow interface` and these named values. A client should keep both, because
+another version of the compiler can make other scripts. The compiler never needs to read them again, so it has no format for that.
+
 `hash` in the blueprint of a script with parameters is the hash before they are applied, because that is what Aiken writes and
 what its tools replace.
 
@@ -543,6 +549,41 @@ would skip the check can also deploy another script, so users have to know which
   known to be positive needs no check in the script.
 - Scripts still accept a policy of up to 64 bytes in a field, because an exact check costs up to 800 more a transaction.
   Clients check it exactly.
+
+## Parameters are for what users must not choose
+
+*Rejected: a rule from costs alone, or a compiler that decides.*
+
+We rewrote six protocols with fields in place of parameters. All promises were still proved, and each transaction cost more, because
+each output repeats the values:
+
+| Moved to fields | Average for a transaction |
+| --- | ---: |
+| crowdfunding: the asset | +493 |
+| vault: the asset, without `as` | +1,153 |
+| marketplace: market, desk and fee | +1,591 |
+| bond: the asset | +1,943 |
+| exchange: both assets and the fee | +3,423 |
+| lending: three assets and three rates | +7,019 |
+
+Parameters have costs elsewhere. Each set of values needs a reference script, which costs about 0.2 ada to publish. That
+is repaid after 36 to 427 transactions, and a deposit of 4 to 10 ada comes back in the end. If a transaction uses two sets of
+values, it pays for two scripts, and fields are about 8,300 cheaper.
+
+But the marketplace with fields was wrong, and no promise said so: a seller could name themself as the market, with a fee
+of 0, in a well-formed listing. So who chooses comes before what it costs, and only the author knows that. Settings read as a fact cost 4,200
+more for each purchase, and can change.
+
+## What we didn't do about scripts that depend on others
+
+- **Recognizing an instance on chain.** A script can't tell from a hash that another one is the exchange with other
+  values. It would have to hash the whole code, and at 44 a byte that is 40,000 for each kilobyte in the transaction. A trusted
+  state that lists the instances, read as a fact, should be cheaper. We tried neither.
+- **Linking separate protocols.** A claim of another protocol can be a parameter of type `Asset`, but its policy is given by hand, and nothing
+  checks that it comes from there. `HashOf` could name a script of another file in the same way.
+- **States that create each other through payments** are refused, because each script would contain the hash of the other.
+  Others put one of the two hashes in a datum, as in the stableswap of Minswap. Then whoever creates that state chooses the
+  hash, so something else has to vouch for it.
 
 ## A small prover for polynomials, not a SAT solver
 

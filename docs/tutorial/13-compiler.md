@@ -221,7 +221,7 @@ both versions have to give the same answer. You can do this for your own contrac
 test, but it isn't a proof.
 
 So if you want to audit the compiler, you now know where to look. Read `Elab.roc`, `Rule.roc`, `Tighten.roc` and
-`Lower.roc`. They are about a quarter of its 13,800 lines. Vow uses no other libraries, so there is nothing else to
+`Lower.roc`. They are about a quarter of its 14,600 lines. Vow uses no other libraries, so there is nothing else to
 read, except for the Roc compiler and its platform.
 
 ## What a wallet gets

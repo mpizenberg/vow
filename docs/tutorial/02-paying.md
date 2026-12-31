@@ -340,7 +340,7 @@ sole: proved
 
 `gallery` and `fee` are parameters of the *protocol*. They are the same for all sales, because they are part of the
 script. You could also make them fields of each sale. Then every seller would choose their own
-fee, and most would choose zero. A journey sets them on its first lines, for example with
+fee, and most would choose zero. The [reference](../reference.md#a-parameter-a-field-or-a-fact) helps you choose. A journey sets them on its first lines, for example with
 `given fee = 1_000_000 ada`.
 
 If the gallery is also the seller, it gets two outputs, one for the price and one for the fee. That may look
