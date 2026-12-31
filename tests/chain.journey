@@ -1,0 +1,12 @@
+given money = Usd
+given house = house
+given fee = 1/50
+
+bob creates order(bob, alice) holding 1_000 Usd as order
+alice send() on order as good
+bob accept() on good
+
+bob creates order(bob, alice) holding 1_000 Usd as other
+alice send() on other as bad
+bob object() on bad as lost
+house refund() on lost

@@ -1,0 +1,26 @@
+# Each script contains the hash of the next, and two of them the same parameters.
+protocol Parcels(money: Asset, house: Party, fee: Fraction)
+
+state Order(buyer: Party, seller: Party)
+  holds money, staked by buyer
+
+state Parcel(buyer: Party, seller: Party)
+  holds money, staked by buyer
+
+state Dispute(buyer: Party)
+  holds money, staked by buyer
+
+send by seller
+  order becomes parcel(buyer, seller)
+
+accept by buyer
+  parcel -> house : parcel.money * fee money, rounding for house
+  parcel -> seller : rest
+
+object by buyer
+  parcel becomes dispute(buyer)
+
+refund by house
+  dispute -> buyer : rest
+
+promise earned: accept -> house : parcel.money * fee money

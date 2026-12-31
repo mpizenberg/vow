@@ -30,22 +30,13 @@ job() {
             || problem "random test \`$name\` fails: $(cat "$dir/log")"
         ;;
     play)
-        "$out/vow" play "$@" > "$dir/play" 2>&1 || problem "$name: $(cat "$dir/play")"
-        grep -q 'UNEXPECTED\|NEVER USED' "$dir/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$dir/play")"
-        "$out/vow" runs "$@" > "$dir/runs" || problem "$name: the attacks can't be run"
-        cut -f 1 "$dir/runs" > "$dir/verdicts"
-        cut -f 2 "$dir/runs" | $measure | sed 's/^fail.*/fail/' | cmp -s - "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
-        # The values that journeys give, as a client that doesn't use `vow play` would write them.
-        "$out/vow" interface "$1" | tests/deploy $(sed -n "s/^$name	//p" tests/deploy.tsv) > "$dir/deployed" 2> "$dir/log" \
-            || problem "$name: the scripts can't be finished: $(cat "$dir/log")"
-        while read -r code; do
-            cut -f 2 "$dir/runs" | grep -q "^$code " || problem "$name: \`tests/deploy\` finishes a script that \`vow play\` doesn't run"
-        done < "$dir/deployed"
+        played "$@"
         "$out/vow" versus "$@" bench/plutus.json > "$dir/versus" 2>&1 || problem "$name: $(cat "$dir/versus")"
         grep -q 'WRONG\|MORE\| [1-9][0-9]* disagreements$' "$dir/versus" && problem "$name: $(cat "$dir/versus")"
         tried=$(sed -n 's/.*: \([0-9]*\) attacks.*/\1/p' "$dir/versus" | awk '{ n += $1 } END { print n }')
         echo "$name $(tail -1 "$dir/versus" | cut -d' ' -f2-) $(lines "$1") $(lines "bench/validators/$name.ak") $tried" > "$dir/row"
         ;;
+    linked) played "tests/$name.vow" "tests/$name.journey" ;;
     broken) sed -n "${name}p" tests/broken.tsv | broken ;;
     tutorial)
         tests/replay "$out/vow" "$dir" || problem "the tutorial can't be replayed"
@@ -53,6 +44,21 @@ job() {
             || problem "commands of the tutorial print something else. \`tests/replay VOW docs/tutorial\` updates it"
         ;;
     esac
+}
+
+# Runs a journey and attacks on it, and finishes its scripts as a client that doesn't use `vow play` would.
+played() {
+    "$out/vow" play "$@" > "$dir/play" 2>&1 || problem "$name: $(cat "$dir/play")"
+    grep -q 'UNEXPECTED\|NEVER USED' "$dir/play" && problem "$name: $(grep 'UNEXPECTED\|NEVER USED' "$dir/play")"
+    "$out/vow" runs "$@" > "$dir/runs" || problem "$name: the attacks can't be run"
+    cut -f 1 "$dir/runs" > "$dir/verdicts"
+    cut -f 2 "$dir/runs" | $measure | sed 's/^fail.*/fail/' | cmp -s - "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
+    # The values that journeys give, as a client that doesn't use `vow play` would write them.
+    "$out/vow" interface "$1" | tests/deploy $(sed -n "s/^$name	//p" tests/deploy.tsv) > "$dir/deployed" 2> "$dir/log" \
+        || problem "$name: the scripts can't be finished: $(cat "$dir/log")"
+    while read -r code; do
+        cut -f 2 "$dir/runs" | grep -q "^$code " || problem "$name: \`tests/deploy\` finishes a script that \`vow play\` doesn't run"
+    done < "$dir/deployed"
 }
 
 # Reads a protocol, what to replace, by what, and what the compiler must say about it.
@@ -121,6 +127,7 @@ export XDG_CACHE_HOME="$out/cache"
 names=$(basename -s .vow protocols/*.vow)
 {
     echo "tutorial all"
+    echo "linked chain"
     "$out/fuzz" --list-targets | sed 's/^/fuzz /'
     printf 'play %s\n' $names
     awk '{ print "broken", NR }' tests/broken.tsv
