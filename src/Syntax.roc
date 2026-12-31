@@ -10,6 +10,8 @@ Syntax :: [].{
     Protocol : {
         name : Str,
         params : List(Syntax.Param),
+        # Conditions on the parameters.
+        rules : List(Syntax.Exp),
         types : List(Syntax.Record),
         states : List(Syntax.State),
         claims : List(Syntax.Claim),

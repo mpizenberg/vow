@@ -523,6 +523,27 @@ any order. It made two of the four protocols cheaper and two dearer, by less tha
 `hash` in the blueprint of a script with parameters is the hash before they are applied, because that is what Aiken writes and
 what its tools replace.
 
+## Whoever deploys a script checks its parameters
+
+*Rejected: trusting them, as we did, or checking them in the scripts.*
+
+Proofs hold for unknown parameters, but not for impossible ones. We ran the 1,055 script runs of `exchange` with bad
+values. With a fee of `0/0`, 109 runs passed that have to fail. With the same asset twice, a pool could open and every withdrawal we tried was refused,
+though `exit` was proved. Nothing said so.
+
+The facts that proofs use about parameters are now conditions with a program each, which a client runs once, for free. They are
+the same facts as for a state that no script made. Checking them when a state with a claim is created costs 1,155 on
+average, and 2,819 in lending, and doesn't help states without claims. Checking each time costs 1,863, and 5,045 in lending. Someone who
+would skip the check can also deploy another script, so users have to know which one they use in any case.
+
+- *Rejected: one program for all conditions.* It could only say no. With one for each, a client shows which failed, in the words of
+  the source, and there is no second description to keep in agreement.
+- `where` on the protocol states what the types can't. In lending, a `limit` above `safe` lets anyone liquidate a loan as
+  soon as it is made. In exchange, a `fee` of 1 takes all that people sell. Proofs can use these conditions, so a divisor that is
+  known to be positive needs no check in the script.
+- Scripts still accept a policy of up to 64 bytes in a field, because an exact check costs up to 800 more a transaction.
+  Clients check it exactly.
+
 ## A small prover for polynomials, not a SAT solver
 
 *Rejected: rocsat, Z3 and bit-vectors.*

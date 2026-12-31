@@ -67,6 +67,7 @@ bob redeem(500_700) on vault, carol redeem(900) on vault, alice redeem(999_000) 
 $ vow check vault.vow
 fair: proved
 exit: proved
+The proofs assume that `share_name` has 1 to 31 bytes.
 
 $ vow play vault.vow vault.journey
 Pool 671 bytes
@@ -79,6 +80,10 @@ total fee 830_320
 
 `fair` is the promise for those who stay: whatever the others do, the price of a share never falls. `exit` is for
 those who want to leave: they always can.
+
+The last line is about `share_name`. We never said what it is, so the compiler proves this for every name that can exist. On
+Cardano, a token can't have a name of more than 32 bytes, and the compiler needs one of them for itself. If Alice
+chose a longer one, `vow play` would refuse her journey.
 
 In the last line of the journey, everybody leaves. The pool then ends, although no action says so: a pool without
 shares and without Gold would be of no use to anyone. There is still the ada that Alice had to put in, because every
@@ -182,6 +187,7 @@ as the pool hasn't earned anything:
 $ vow check wrong.vow
 fair: NOT PROVED for deposit + redeem, for example with redeem.s = 0, share.supply going from 1 to 2, pool.asset going from 2 to 3, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
+The proofs assume that `share_name` has 1 to 31 bytes.
 ```
 
 The example is the smallest pool in which this goes wrong. There is one share, and it is worth 2 Gold. Someone buys
@@ -335,6 +341,7 @@ $ vow check fee.vow
 fair: proved
 exit: NOT PROVED for deposit + redeem, for example with `redeem` moving 0, share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
 steady: proved
+The proofs assume that `share_name` has 1 to 31 bytes.
 ```
 
 The fee stays in the pool, so the shares of the others are worth more after each withdrawal, and `fair` holds. But
@@ -361,6 +368,7 @@ fair: proved
 exit: NOT PROVED for deposit + redeem, for example with `redeem` moving 0, share.supply = 1, redeem.s = 1, pool.asset = 1, a transaction valid from 0 to 1.
 steady: NOT PROVED for close, for example with share.supply = 1, pool.asset = 1, close.s = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 out: proved
+The proofs assume that `share_name` has 1 to 31 bytes.
 ```
 
 `out` is a promise with a condition: `when` says for which pools it has to be true. The last holder can always close
@@ -384,6 +392,7 @@ fair: proved
 exit: proved
 steady: proved
 out: proved
+The proofs assume that `share_name` has 1 to 31 bytes.
 ```
 
 Together, `exit` and `out` cover everybody: those who leave while others stay, and the last one. Someone who can buy

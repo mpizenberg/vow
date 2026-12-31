@@ -64,18 +64,19 @@ Blueprint :: [].{
         datums.concat(redeemers)
     }
 
-    show : Syntax.Protocol, Tighten.Checked, List(Lower.Script) -> Try(Str, Syntax.Error)
-    show = |syntax, checked, scripts| {
+    show : Syntax.Protocol, Tighten.Checked, Lower.Compiled -> Try(Str, Syntax.Error)
+    show = |syntax, checked, { scripts, conditions }| {
         judged = Promise.judge(syntax, checked)?
         all = Blueprint.validators(syntax, checked, scripts)
         shown = all.map(|v| show_validator(syntax, v))
+        checks = conditions.map(|c| object([("title", text(c.says))].concat(show_program(syntax, c.program))))
         define = |f| (f.title, show_field({ ..f, title: "" }))
         plans = all.join_map(|v| match v.use {
             Mint(plan) => [define(plan)]
             Spend(_) => []
         })
         # Each definition only uses those before it.
-        used = definitions.fold_rev(plans, |d, later| if shown.concat(later.map(|(_, schema)| schema)).any(|t| t.contains(text(pointer(d.title)))) { [define(d)].concat(later) } else { later })
+        used = definitions.fold_rev(plans, |d, later| if shown.concat(checks).concat(later.map(|(_, schema)| schema)).any(|t| t.contains(text(pointer(d.title)))) { [define(d)].concat(later) } else { later })
         Ok(object([
             ("preamble", object([
                 ("title", text(syntax.name)),
@@ -85,6 +86,7 @@ Blueprint :: [].{
                 ("plutusVersion", text("v3")),
             ])),
             ("validators", array(shown)),
+            ("conditions", array(checks)),
             ("definitions", object(used)),
             ("promises", array(judged.map(show_promise))),
             ("assumptions", array(assumptions(syntax, checked).map(text))),

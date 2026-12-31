@@ -36,7 +36,7 @@ job() {
         cut -f 1 "$dir/runs" > "$dir/verdicts"
         cut -f 2 "$dir/runs" | $measure | sed 's/^fail.*/fail/' | cmp -s - "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
         # The values that journeys give, as a client that doesn't use `vow play` would write them.
-        tests/deploy "$out/vow" "$1" $(sed -n "s/^$name	//p" tests/deploy.tsv) > "$dir/deployed" 2> "$dir/log" \
+        "$out/vow" interface "$1" | tests/deploy $(sed -n "s/^$name	//p" tests/deploy.tsv) > "$dir/deployed" 2> "$dir/log" \
             || problem "$name: the scripts can't be finished: $(cat "$dir/log")"
         while read -r code; do
             cut -f 2 "$dir/runs" | grep -q "^$code " || problem "$name: \`tests/deploy\` finishes a script that \`vow play\` doesn't run"
@@ -112,7 +112,7 @@ for file in protocols/*.vow; do
 done | tee -a "$out/problems"
 {
     diff tests/verdicts.txt "$out/verdicts" || problem "promises have other verdicts than in tests/verdicts.txt"
-    grep -v ': proved' "$out/verdicts" && problem "a promise is not proved"
+    grep -v ': proved\|The proofs assume' "$out/verdicts" && problem "a promise is not proved"
 } | tee -a "$out/problems"
 
 echo "Trying random inputs, playing, attacking, breaking protocols and following the tutorial"

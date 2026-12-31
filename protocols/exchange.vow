@@ -1,4 +1,5 @@
 protocol Exchange(a: Asset, b: Asset, fee: Fraction)
+  where fee < 1
 
 state Pool holds a, b
 claim lp of Pool

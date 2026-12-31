@@ -1,4 +1,5 @@
 protocol Lending(asset: Asset, pledge: Asset, oracle: Asset, rate: Fraction, limit: Fraction, safe: Fraction)
+  where limit <= safe
 
 type Quote(price: Ratio, at: Time)
 

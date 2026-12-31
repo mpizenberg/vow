@@ -52,7 +52,7 @@ Tighten :: [].{
             }
             _ => []
         }
-        facts = r.facts.concat(inherited).concat(left).concat(protocol.param_facts)
+        facts = r.facts.concat(inherited).concat(left).concat(protocol.param_types.concat(protocol.param_rules).join_map(|c| c.facts))
         polys = Tighten.hypotheses(facts).map(|p| Rule.through_finals(kind, r, p))
         # A transaction is valid during some moment.
         polys.append(Poly.minus(Poly.minus(Poly.named("now.until"), Poly.named("now.from")), Poly.of(1)))

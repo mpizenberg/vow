@@ -70,9 +70,26 @@ Elab :: [].{
         params = decode_all(source, source.params, |k| Expr.Free("param:${k.to_str()}"), "")?
         nameless = { source, names: params.names, shared: params.names, ids: [], kind: Err(NoState), transition: Bool.False, approver: "anywhere" }
         base = { ..nameless, ids: source.claims.map_try(|c| called(nameless, c))?.join() }
-        kinds = source.states.map_try(|s| kind(base, s))?
-        undivided = source.actions.map_try(|a| deal(base, kinds, a))?
-        deals = undivided.map(|d| divided(d, undivided, kinds, params.facts))
+        types = param_types(source, params)?
+        stated = source.rules.map_try(|e| {
+            facts = condition(nameless, e)?
+            free = facts.join_map(Model.Fact.vars).drop_if(|v| params.reads.any(|r| r.name == v)).concat(facts.join_map(data_of).join_map(Expr.free).drop_if(is_param))
+            if free.is_empty() { Ok({ says: "`${Syntax.Exp.show(e)}`", about: Syntax.Exp.names(e), facts }) } else { error(Syntax.Exp.pos(e), "The conditions of a protocol can only be about its parameters.") }
+        })?
+        apart = |f| match f {
+            Different(a, b) => [a.policy, a.name, b.policy, b.name].join_map(Expr.free).all(is_param)
+            _ => Bool.False
+        }
+        bare_kinds = source.states.map_try(|s| kind(base, s))?
+        bare_deals = source.actions.map_try(|a| deal(base, bare_kinds, a))?
+        differ = Unique.of(bare_kinds.join_map(|k| k.shape).concat(bare_deals.join_map(|d| d.facts)).keep_if(apart))
+        rules = stated.concat(differ.join_map(|f| match f {
+            Different(a, b) => [{ says: "`${a.key}` is not `${b.key}`", about: [a.key, b.key].map(root), facts: [f] }]
+            _ => []
+        })).concat(claim_names(base)?).concat(large_enough(params, bare_deals))
+        kinds = bare_kinds.map(|k| { ..k, shape: k.shape.drop_if(apart) })
+        undivided = bare_deals.map(|d| { ..d, facts: d.facts.drop_if(apart) })
+        deals = undivided.map(|d| divided(d, undivided, kinds, types.concat(rules).join_map(|c| c.facts)))
         for d in deals {
             known = deals.keep_if(|x| x.state == d.state).join_map(|x| x.params)
             match Rule.mentioned(d).find_first(|v| v.starts_with("total ") and !known.contains(v.drop_prefix("total "))) {
@@ -83,7 +100,7 @@ Elab :: [].{
         fields = source.states.map_try(|s| state_fields(source, s).map_ok(|d| data_in("${Model.variable(s.name)}.", d.names)))?
         claims = source.claims.join_map(|c| data_in("", [(c.name, Model.Val.AssetOf(claim_asset(base, c.name, c.of)))]))
         names = data_in("", params.names).concat(fields.join()).concat(claims)
-        Ok({ name: source.name, params: source.params, param_slots: params.slots, param_reads: params.reads, param_facts: params.facts, names, kinds, deals })
+        Ok({ name: source.name, params: source.params, param_slots: params.slots, param_reads: params.reads, param_types: types, param_rules: rules, names, kinds, deals })
     }
 
     ## The kind of state that a promise talks about: the first one it names, by itself, by its
@@ -393,7 +410,7 @@ kind = |base, s| {
     })?.join()
     shape = d.names.map_try(|(name, v)| shapes(base.source, v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
     # Whoever locks assets in a state without claims is the only one who knows what is in it.
-    checked = if claim.is_ok() { shape?.join() } else { [] }
+    checked = if claim.is_ok() { shape?.join().map(by_scripts) } else { [] }
     well_formed = if claim.is_ok() or s.of.is_ok() { Err(CannotTell) } else { shape.map_ok(List.join).map_err(|_| CannotTell) }
     assets = holds.map(|h| h.asset).concat(tokens(known))
     Ok({ ..known, invariants: d.facts.concat(invariants), shape: checked.concat(pairs(assets, assets)), well_formed })
@@ -410,6 +427,65 @@ tokens = |k| {
     claims.concat(seals)
 }
 
+is_param : Str -> Bool
+is_param = |name| name.starts_with("param:")
+
+# The parameter that a path starts with.
+root : Str -> Str
+root = |path| path.split_on(".").first() ?? path
+
+# What makes each parameter a value of its type.
+param_types : Syntax.Protocol, Decoded -> Try(List(Model.Condition), Syntax.Error)
+param_types = |source, params| {
+    numbers = params.facts.concat(params.reads.map(|r| Model.Fact.AtLeastZero(Poly.named(r.name))))
+    List.map2(source.params, params.names, |p, (_, v)| (p, v)).map_try(|(p, v)| {
+        data = shapes(source, v, p.at) ? |e| { ..e, message: "`${p.name}` ${e.message}" }
+        own = numbers.keep_if(|f| Model.Fact.vars(f).any(|x| root(x) == p.name))
+        range = if p.type == Named("Fraction") { ", from 0 to 1" } else { "" }
+        Ok({ says: "`${p.name}` is a valid `${Syntax.Type.to_str(p.type)}`${range}", about: [p.name], facts: data.concat(own) })
+    })
+}
+
+# What lets a parameter be the name of a claim.
+claim_names : Scope -> Try(List(Model.Condition), Syntax.Error)
+claim_names = |scope| {
+    names = scope.source.claims.join_map(|c| c.called.map_ok(|e| [e]) ?? []).map_try(|e| Ok(match eval(scope, e)? {
+        Raw(name) if !Expr.free(name).is_empty() => [{ says: "`${Syntax.Exp.show(e)}` has 1 to 31 bytes", about: Syntax.Exp.names(e), facts: [Model.Fact.Real(name, claim_name)] }]
+        _ => []
+    }))?
+    Ok(names.join())
+}
+
+# A seal has one more byte than a claim, and the ledger allows 32.
+claim_name : Model.Shape
+claim_name = Length(1, 31)
+
+# Groups of approvers that the parameters list. Not even everyone together could act for a smaller one.
+large_enough : Decoded, List(Model.Deal) -> List(Model.Condition)
+large_enough = |params, deals| {
+    names = data_in("", params.names)
+    Unique.of(deals.join_map(|d| d.facts).join_map(|f| match f {
+        Approved(OutOf(n, list, _)) if Model.elements(list).is_empty() and Expr.free(list).all(is_param) => [(n, Expr.Call(Prim.list_data, [list]))]
+        _ => []
+    })).map(|(n, list)| {
+        name = Model.called(names, list)
+        { says: "`${name}` has at least ${n.to_str()} members", about: [root(name)], facts: [Model.Fact.Real(list, AtLeast(n))] }
+    })
+}
+
+# As long as any hash or name. Longer ones could make a transaction too large.
+short : Model.Shape
+short = Length(0, 64)
+
+# Scripts don't pay for more than the size of an asset's name. Programs that run outside a transaction check that such
+# an asset can exist.
+by_scripts : Model.Fact -> Model.Fact
+by_scripts = |f| match f {
+    Real(e, Policy) | Real(e, Length(0, 32)) => Real(e, short)
+    Every(each) => Every({ ..each, facts: each.facts.map(by_scripts) })
+    _ => f
+}
+
 # What has to be true of data for it to be such a value. Numbers are checked where they are used.
 shapes : Syntax.Protocol, Model.Val, Syntax.Pos -> Try(List(Model.Fact), Syntax.Error)
 shapes = |source, v, at| match v {
@@ -417,10 +493,10 @@ shapes = |source, v, at| match v {
     Owner(e) if Expr.free(e).any(|n| n.ends_with(".staking")) => Ok([])
     Party(e) => Ok([Model.Fact.Real(e, Address)])
     Owner(e) => Ok([Model.Fact.Real(e, Credential)])
-    Key(e) => Ok([Model.Fact.Real(e, Hash)])
-    Raw(e) => Ok([Model.Fact.Real(e, Bytes)])
+    Key(e) => Ok([Model.Fact.Real(e, Length(28, 28))])
+    Raw(e) => Ok([Model.Fact.Real(e, short)])
     Stealth(g, u) => Ok([Model.Fact.Real(g, Point), Model.Fact.Real(u, Point)])
-    AssetOf(a) | Money(a, _) | Price(a, _) => Ok([a.policy, a.name].map(|b| Model.Fact.Real(Expr.from_bytes(b), Bytes)))
+    AssetOf(a) | Money(a, _) | Price(a, _) => Ok([Model.Fact.Real(Expr.from_bytes(a.policy), Policy), Model.Fact.Real(Expr.from_bytes(a.name), Length(0, 32))])
     Group(fields) => fields.map_try(|(_, x)| shapes(source, x, at)).map_ok(|all| all.join())
     Items(_, ListOf(_)) => error(at, "is a list of lists, which a script can't check.")
     Items(list, type) => {
@@ -544,7 +620,8 @@ called : Scope, Syntax.Claim -> Try(List((Str, Expr)), Syntax.Error)
 called = |scope, c| match c.called {
     Err(Hashed) => Ok([])
     Ok(e) => match eval(scope, e)? {
-        Raw(name) if Expr.free(name).all(|n| n.starts_with("param:")) => {
+        Raw(Lit(CData(B(b)))) if b.is_empty() or b.len() > 31 => error(c.at, "The name of `${c.name}` should have 1 to 31 bytes.")
+        Raw(name) if Expr.free(name).all(is_param) => {
             many = scope.source.actions.any(|a| a.body.any(|line| match line.what {
                 Becomes(from, to, _) => from != to and to == Model.variable(c.of)
                 _ => Bool.False
@@ -1070,7 +1147,7 @@ news = |source, d, own, outside, at| {
         Real(e, _) => stored.contains(e) and !d.payments.any(|p| p.to == e)
         Every({ list, .. }) => stored.contains(Expr.Call(Prim.list_data, [list]))
         _ => Bool.False
-    }) }
+    }).map(by_scripts) }
     # Those among them that involve an asset from outside. The maker of a state chose the others.
     new_pairs = |assets| pairs(assets, assets).keep_if(|f| match f {
         Different(a, b) => from_outside(a.policy) or from_outside(b.policy)
@@ -1093,6 +1170,12 @@ news = |source, d, own, outside, at| {
     # Those of the state that takes the place of this one.
     unlisted = moving.drop_if(|a| ends or is_held(a))
     Ok(Unique.of(checks.concat(created).concat(replaced).concat(pairs(unlisted, held.concat(unlisted)))))
+}
+
+data_of : Model.Fact -> List(Expr)
+data_of = |f| match f {
+    SameData(a, b) | Before(a, b) => [a, b]
+    _ => []
 }
 
 # What an action divides by is at least one. States are made so that they never break this. What

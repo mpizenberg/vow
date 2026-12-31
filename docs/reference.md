@@ -28,6 +28,22 @@ promise exit: anyone can redeem(s)
 Protocols, states and types have a capital, and everything else is in `snake_case`. A claim is an asset, so it is
 written like one: `n asset`, `n share`. This is a convention, which the compiler doesn't check.
 
+## Protocol
+
+`protocol Lending(asset: Asset, rate: Fraction, limit: Fraction, safe: Fraction) where limit <= safe`
+
+The parameters of a protocol are the same for all its states, and whoever deploys the scripts chooses them. Promises are proved
+for all values that meet some conditions, and no script checks these. The compiler finds most of them:
+
+- Each value is one of its type. The policy of an `Asset` has 28 bytes, or none for ada, and its name at most 32. A
+  `Fraction` is from 0 to 1, and a number isn't negative.
+- Two assets that a state or an action uses under different names are different.
+- A name for a claim has 1 to 31 bytes, and a list has as many approvers as an action needs from it.
+
+`where` adds others, about parameters only, on the same line or on indented ones below. `vow check` lists what the types
+don't already say, `vow play` refuses a journey whose values break one, and
+[clients can check them too](#finishing-a-script).
+
 ## One moment
 
 Everything in a transaction happens at once, so there is no order and no "then".
@@ -279,9 +295,9 @@ Positions count from 0, in the transaction as scripts see it. Payments are in th
 payment of `rest` is the last one. It doesn't say which outputs a transaction needs, nor what they hold: `vow rules`
 does.
 
-Three entries are not in the standard. `wellFormed` is a program to apply to an output, as a script sees it, before
-using a state that no script made: it fails if the state isn't well-formed. It can have `parameters` of its own. `promises` and `assumptions` say what is
-known about the protocol.
+Four entries are not in the standard. `wellFormed` is a program to apply to an output, as a script sees it, before
+using a state that no script made: it fails if the state isn't well-formed. It can have `parameters` of its own. `conditions` are
+[programs that check the values of parameters](#finishing-a-script). `promises` and `assumptions` say what is known about the protocol.
 
 `vow interface` writes a JSON description of the protocol. `vow play` builds transactions from this JSON and the
 journey, and reports when its prediction differs from the scripts' verdict.
@@ -298,7 +314,14 @@ arguments, and only then has the script and its hash. In a blueprint they are th
   hash in a circle.
 - `{"SeedOf":"Pool"}` is the reference of the output that creates the only `Pool`, for a claim named with `as`.
 
-Each argument is applied as Plutus data. [tests/deploy](../tests/deploy) does it for any protocol, with Aiken.
+Each argument is applied as Plutus data.
+
+Before that, a client should check the values. For each condition, `conditions` has a program that takes the parameters `about`
+which it is, and nothing else: it returns if they meet the condition, and fails if they don't. `says` tells the condition in the
+words of the source, for people (`title` in a blueprint). No program can tell that two assets were swapped, or that nobody
+should trust an oracle.
+
+[tests/deploy](../tests/deploy) does all this for any protocol, with Aiken and the output of `vow interface`.
 
 ### The interface
 

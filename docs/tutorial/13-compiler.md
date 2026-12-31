@@ -285,7 +285,8 @@ wallet has to give two positions: where the pool is among the inputs, and where 
 
 Then come the `parameters`. We wrote `protocol Vault(asset: Asset)` and never said which asset, and the compiler didn't
 ask. It makes one script for all of them, so its proof is about all of them too. Whoever wants a vault for Gold gives the script
-the policy and the name of Gold, for example with `aiken blueprint apply`. Only then does it have an address.
+the policy and the name of Gold, for example with `aiken blueprint apply`. Only then does it have an address. Before that,
+they can run the small programs under `conditions`, which refuse values for which the proof doesn't hold.
 
 The rest of the file describes how to create a pool, which mints its shares, and defines names like `Int`. It ends
 with what you know from the other chapters: the promises, and what the contract assumes. If someone could create a

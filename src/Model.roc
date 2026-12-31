@@ -100,8 +100,10 @@ Model :: [].{
             Real(e, shape) => "${Model.called(names, e)} is ${match shape {
                 Address => "an address"
                 Credential => "a key or a script"
-                Hash => "a key"
-                Bytes => "at most 64 bytes"
+                Policy => "a policy"
+                Length(28, 28) => "a key"
+                Length(0, most) => "at most ${most.to_str()} bytes"
+                Length(least, most) => "${least.to_str()} to ${most.to_str()} bytes"
                 Point => "a point of the curve"
                 AtLeast(n) => "a list of at least ${n.to_str()}"
             }}"
@@ -111,11 +113,12 @@ Model :: [].{
     }
 
     # A script knows that an address is real by an output for it, and the others by what they contain.
-    # `AtLeast` is a list with that many elements.
-    Shape := [Address, Credential, Hash, Bytes, Point, AtLeast(U64)].{
+    # `Length` is bytes, from one length to another, and `AtLeast` a list with that many elements.
+    Shape := [Address, Credential, Policy, Length(U64, U64), Point, AtLeast(U64)].{
         is_eq : Model.Shape, Model.Shape -> Bool
         is_eq = |a, b| match (a, b) {
-            (Address, Address) | (Credential, Credential) | (Hash, Hash) | (Bytes, Bytes) | (Point, Point) => Bool.True
+            (Address, Address) | (Credential, Credential) | (Policy, Policy) | (Point, Point) => Bool.True
+            (Length(a_least, a_most), Length(b_least, b_most)) => a_least == b_least and a_most == b_most
             (AtLeast(n), AtLeast(m)) => n == m
             _ => Bool.False
         }
@@ -264,12 +267,18 @@ Model :: [].{
         # What the source calls each piece of data that parameters are made of.
         param_slots : List(Str),
         param_reads : List(Model.Read),
-        param_facts : List(Model.Fact),
+        # What values are of the types that the parameters have, and what else proofs take for granted about them.
+        # Whoever chooses the values checks it, and no script does.
+        param_types : List(Model.Condition),
+        param_rules : List(Model.Condition),
         # The data in parameters and in the fields of states.
         names : List(Model.Read),
         kinds : List(Model.Kind),
         deals : List(Model.Deal),
     }
+
+    # A condition on the parameters `about`, in the words of the source.
+    Condition : { says : Str, about : List(Str), facts : List(Model.Fact) }
 
     ## Whether a fact is about payments to everyone in a list.
     is_paid : Model.Fact -> Bool

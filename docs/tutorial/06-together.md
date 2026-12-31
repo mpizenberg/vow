@@ -74,6 +74,7 @@ everything on the table: what the pool holds, and what people bring. Then divide
 ```console
 $ vow check fair.vow
 solvent: proved
+The proofs assume that `a` is not `b`.
 ```
 
 It is proved, for any number of traders. Let's see what they get:
@@ -114,6 +115,24 @@ But there is something that the script doesn't look at. It checks what leaves th
 it. If Carol builds the transaction, she could give herself a part of Bob's Usd, and the script wouldn't notice. Bob
 has to notice. His wallet must check how much he gets before he signs. The proof of `solvent` protects the pool, and
 only the pool.
+
+And the pool is only safe if `a` is not `b`, says the compiler. Why would anyone make an exchange of Gold for Gold? By
+mistake, for example when they copy a line and forget to change it:
+
+```diff
+# same.journey, from fair.journey
+-given b = Usd
++given b = Gold
+```
+
+```console
+$ vow play fair.vow same.journey
+same.journey:3:1: The scripts of `Exchange` only work if `a` is not `b`.
+```
+
+The script would then count the same Gold twice, once as `a` and once as `b`, and nothing in this chapter would be true.
+It can't notice this by itself without a cost in each trade. But the two assets never change, so it is enough to check them once, before
+the first pool exists.
 
 > **Decision: this is where "one moment" pays off.** When trades run one after the other, whoever puts them in order
 > can place their own just before yours and just after it, and take the difference. In our
@@ -212,6 +231,7 @@ same transaction. So we should first take away what leaves, or add what comes, a
 $ vow check exchange.vow
 solvent: proved
 exit: proved
+The proofs assume that `a` is not `b`.
 ```
 
 When Mallory removes her half, `size` is 1/2. So the price is computed for 50 Gold and 200 Usd, and her 99 Gold only
@@ -299,6 +319,7 @@ nobody else uses the pool in the same transaction:
 ```console
 $ vow check single.vow
 solvent: proved
+The proofs assume that `a` is not `b`.
 ```
 
 This exchange is as safe as the other one, but everybody has to wait for their turn. `alone` also helps when a mix
@@ -319,6 +340,7 @@ We divided the product by the supply *twice*. The first design of Vow did it onl
 $ vow check wrong.vow
 solvent: NOT PROVED for sell_a + sell_b + add + remove, for example with sell_a.n = 0, sell_b.n = 1, lp.supply going from 2 to 1, pool.b going from 1 to 2, pool.a going from 5 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
+The proofs assume that `a` is not `b`.
 ```
 
 Suppose that our pool has 2 claims, and one of them leaves honestly, with half of everything. The pool goes from 100
@@ -364,10 +386,11 @@ you write `(1 + fee)` by mistake?
 $ vow check fee.vow
 solvent: proved
 exit: proved
+The proofs assume that `a` is not `b`.
 ```
 
-This is proved for every fee between 0 and 1, so you don't have to run it again when you change the fee. The journey
-sets the real one:
+This is proved for every fee between 0 and 1, so you don't have to run it again when you change the fee. `vow play` refuses
+any other. The journey sets the real one:
 
 ```diff
 # fee.journey, from fair.journey
@@ -404,6 +427,7 @@ With `(1 + fee)`, the traders would get the fee instead of paying it:
 $ vow check wrong.vow
 solvent: NOT PROVED for sell_a + sell_b + add + remove, for example with fee.den = 1, lp.supply going from 288376917820082 to 60004305420001, pool.a going from 51 to 1, pool.b going from 1 to 1, sell_a.n = 1, sell_b.n = 1, fee.num = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
+The proofs assume that `a` is not `b`.
 ```
 
 `exit` is still proved, because everyone can leave. There would just be less and less to take with them.

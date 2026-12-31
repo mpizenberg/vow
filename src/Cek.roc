@@ -42,8 +42,12 @@ Cek :: [].{
 
     ## Applies a script to its script context, as the ledger does.
     run_script : Uplc, Data -> Cek.Outcome
-    run_script = |script, context| {
-        out = Cek.eval(Uplc.App(script, Uplc.Const(Const.CData(context))))
+    run_script = |script, context| Cek.run(Uplc.App(script, Uplc.Const(Const.CData(context))))
+
+    ## A program that has all its arguments.
+    run : Uplc -> Cek.Outcome
+    run = |program| {
+        out = Cek.eval(program)
         accepted = match out.result {
             Ok(VConst(CUnit)) => out.result
             Ok(_) => Err(TypeMismatch("a script must return unit"))

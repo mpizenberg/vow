@@ -38,6 +38,12 @@ Play :: [].{
             Err(_) => error({ line: 1, col: 1 }, "The journey doesn't give `${p.name}`.")
         })?
         first = start(iface, given.join())
+        for c in iface.conditions {
+            if Cek.run(Uplc.from_script(finished(iface, first.params, c.program)) ?? Uplc.Error).result.is_err() {
+                at = journey.givens.find_last(|g| c.about.contains(g.name)).map_ok(|g| g.at) ?? { line: 1, col: 1 }
+                return error(at, "The scripts of `${iface.protocol}` only work if ${c.says}.")
+            }
+        }
         journey.events.fold_try((first, []), |(w, done), e| {
             (next, played) = event(w, e)?
             Ok((next, done.append(played)))
@@ -52,7 +58,7 @@ Play :: [].{
         nowhere = { line: 1, col: 1 }
         value = |name| numbers.find_first(|(n, _)| n == name).map_ok(|(_, n)| n) ?? Int.zero
         given = source.params.join_map(|p| filled(source, p.type, p.name, "each", value))
-        w = start(Interface.read(Interface.of(source, checked.protocol, Lower.drafts(checked)?)?)?, given)
+        w = start(Interface.read(Interface.of(source, checked.protocol, Lower.draft(checked)?)?)?, given)
         actions = w.iface.actions.keep_if(|a| r.actions.contains(a.name))
         choice_name = actions.join_map(|a| a.choose).first().map_ok(|c| c.name) ?? "each"
         fill = |type, path| filled(source, type, path, choice_name, value)

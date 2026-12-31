@@ -106,7 +106,7 @@ if_well_formed = |protocol, kind| if Tighten.well_formed(protocol, kind).is_ok()
 # Whether the fields of a state may name the same asset twice.
 may_repeat : Model.Kind -> Bool
 may_repeat = |kind| kind.shape.any(|f| match f {
-    Different(a, b) => [a.policy, b.policy].join_map(Expr.free).any(|n| !n.starts_with("param:"))
+    Different(_, _) => Bool.True
     _ => Bool.False
 })
 

@@ -18,16 +18,16 @@ import Unique
 import Uplc
 
 Gen :: [].{
-    ## A script made without looking for a cheaper one, which takes no time. Before the context, it takes the
-    ## free values of the formula.
-    draft : List(Str), Expr.Formula -> Uplc
+    ## A script made without looking for a cheaper one, which takes no time. Its arguments are the free values of the
+    ## formula, and the context if it reads one.
+    draft : List(Expr), Expr.Formula -> Uplc
     draft = |arguments, formula| {
         (graph, goals) = Graph.goals(Graph.empty, formula)
         taking(plain(graph, arguments, goals))
     }
 
     ## The cheapest script found.
-    script : List(Str), Expr.Formula -> Uplc
+    script : List(Expr), Expr.Formula -> Uplc
     script = |arguments, formula| {
         (bare, goals) = Graph.goals(Graph.empty, formula)
         (graph, templates) = Share.templates(bare, goals)
@@ -46,10 +46,10 @@ Gen :: [].{
 Written : { term : Uplc, fee : U64 }
 
 # `unnamed` has the values that are computed at each use.
-Plan : { arguments : List(Str), goals : List(Graph.Goal), templates : List(Share.Template), unnamed : List(U64), best : Written }
+Plan : { arguments : List(Expr), goals : List(Graph.Goal), templates : List(Share.Template), unnamed : List(U64), best : Written }
 
 # Nothing shared but the values that a path uses again.
-plain : Graph, List(Str), List(Graph.Goal) -> Plan
+plain : Graph, List(Expr), List(Graph.Goal) -> Plan
 plain = |graph, arguments, goals| {
     blank = { arguments, goals, templates: [], unnamed: [], best: { term: Uplc.Error, fee: 18446744073709551615 } }
     cheaper(graph, blank, blank)
@@ -57,7 +57,7 @@ plain = |graph, arguments, goals| {
 
 # The script of a plan.
 taking : Plan -> Uplc
-taking = |{ arguments, best, .. }| lambda(arguments.map_with_index(|_, k| argument(k)).append(context), best.term)
+taking = |{ arguments, best, .. }| lambda(arguments.map_with_index(|_, k| argument(k)), best.term)
 
 cheaper : Graph, Plan, Plan -> Plan
 cheaper = |graph, plan, changed| {
@@ -88,19 +88,19 @@ without_names = |graph, plan| {
 
 written : Graph, Plan -> Written
 written = |graph, { arguments, goals, templates, unnamed, .. }| {
-    names = arguments.map_with_index(|name, k| (name, k)).fold(learn(graph, Graph.nothing(graph), Context, context), |known, (name, k)| learn(graph, known, Free(name), argument(k)))
+    names = arguments.map_with_index(|e, k| (e, k)).fold(Graph.nothing(graph), |known, (e, k)| {
+        # One that no formula mentions has no place among the names.
+        (_, i) = Graph.insert(graph, e)
+        known.set(i, argument(k)) ?? known
+    })
     start = { graph, names, unnamed, functions: [], templates, blocks: [], binds: [], next: argument(arguments.len()), finish: unit }
     (term, next) = emit(start, goals)
     hoist(tidy(term, next))
 }
 
-# The variable that holds the script context.
-context : U64
-context = 1
-
-# The variables that hold what the script takes before it.
+# The variables that hold what the script takes.
 argument : U64 -> U64
-argument = |k| context + 1 + k
+argument = |k| k + 1
 
 Bind : [
     Let(U64, Uplc),
@@ -308,7 +308,9 @@ at_hand = |state, i| match Graph.node(state.graph, i) {
 
 need_inline : State, U64, Graph.Demand -> (State, Uplc)
 need_inline = |state, i, later| match Graph.node(state.graph, i) {
-    Context => (state, Uplc.Var(context))
+    Context => {
+        crash "nothing provides the context"
+    }
     Free(name) => {
         crash "nothing provides `${name}`"
     }
@@ -621,5 +623,5 @@ expect {
         Switch(on, [All([long(0), long(1)]), All([long(1), long(2)]), is(3, 3)]),
         Switch(on, [Reject, Reject, is(4, 4)]),
     ])
-    Uplc.to_script(Gen.script([], formula)).len() > 0
+    Uplc.to_script(Gen.script([Expr.Context], formula)).len() > 0
 }

@@ -7,15 +7,15 @@ import Syntax
 Parser :: [].{
     parse : Str -> Try(Syntax.Protocol, Syntax.Error)
     parse = |source| {
-        all = Lexer.tokens(source)?
-        first_line = all.first().map_ok(|t| t.at.line) ?? 0
-        header = all.keep_if(|t| t.at.line == first_line)
+        all = Lexer.blocks(Lexer.tokens(source)?)
+        header = all.first().map_ok(|b| b.head.concat(b.body.join())) ?? []
         (_, c1) = word(start(header), "protocol")?
         (name, c2) = name_token(c1, "the protocol's name")?
         (params, c3) = if peek(c2) == "(" { fields(c2)? } else { ([], c2) }
-        done(c3)?
-        blank = { name, params, types: [], states: [], claims: [], lets: [], actions: [], promises: [] }
-        Lexer.blocks(all.drop_first(header.len())).fold_try(blank, declaration)
+        (rules, c4) = if peek(c3) == "where" { clause_list(skip(c3))? } else { ([], c3) }
+        done(c4)?
+        blank = { name, params, rules, types: [], states: [], claims: [], lets: [], actions: [], promises: [] }
+        all.drop_first(1).fold_try(blank, declaration)
     }
 
     journey : Str -> Try(Syntax.Journey, Syntax.Error)

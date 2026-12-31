@@ -139,8 +139,8 @@ formulas = on_bytes({
     test: |bytes| {
         (formula, r1) = random_formula(bytes, 3, Bool.False)
         settled = Expr.settled(formula)
-        script = Uplc.to_script(Gen.script([], settled))
-        if !Validate.same([], settled, script) {
+        script = Uplc.to_script(Gen.script([Expr.Context], settled))
+        if !Validate.same([Expr.Context], settled, script) {
             crash "validation refuses the script of ${Str.inspect(formula)}"
         }
         (contexts, _) = several(r1, 4, random_context)

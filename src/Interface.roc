@@ -17,6 +17,9 @@ Interface :: [].{
         format : Str,
         protocol : Str,
         parameters : List(Interface.Field),
+        # What the values of the parameters have to be. Such a program only has its arguments, and accepts them if it
+        # returns.
+        conditions : List({ says : Str, about : List(Str), program : Interface.Program }),
         types : Interface.Types,
         scripts : List(Interface.Script),
         states : List(Interface.State),
@@ -125,13 +128,14 @@ Interface :: [].{
     format : Str
     format = "vow/1"
 
-    of : Syntax.Protocol, Model.Protocol, List(Lower.Script) -> Try(Str, Syntax.Error)
-    of = |syntax, protocol, scripts| {
+    of : Syntax.Protocol, Model.Protocol, Lower.Compiled -> Try(Str, Syntax.Error)
+    of = |syntax, protocol, { scripts, conditions }| {
         file : Interface.File
         file = {
             format: Interface.format,
             protocol: syntax.name,
             parameters: syntax.params.map(field),
+            conditions: conditions.map(|c| { says: c.says, about: c.about, program: program(protocol, c.program) }),
             types: syntax.types.map(|t| { name: t.name, fields: t.fields.map(field) }),
             scripts: scripts.keep_if(|s| s.kind.script == s.kind.name).map_try(|s| Ok({
                 name: s.kind.name,

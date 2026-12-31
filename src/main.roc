@@ -114,16 +114,16 @@ played! = |file, story, blueprints, show| {
         protocol = in_source(Elab.protocol(syntax))?
         journey = in_story(Parser.journey(journey_text))?
         checked = in_source(Tighten.checked(protocol))?
-        compiled = in_source(Cache.scripts!(checked))?
+        compiled = in_source(Cache.compiled!(checked))?
         version = |open| {
-            iface = in_source(Interface.of(syntax, checked.protocol, open))?
+            iface = in_source(Interface.of(syntax, checked.protocol, { ..compiled, scripts: open }))?
             { scripts, done } = in_story(Play.play(iface, journey))?
             Ok({ open, validators: Blueprint.validators(syntax, checked, open), scripts, done })
         }
-        ours = version(compiled)?
+        ours = version(compiled.scripts)?
         var $others = []
         for text in blueprints {
-            $others = $others.append(version(compiled.map(|s| { ..s, program: replaced(s, stem(file), text, compiled) }))?)
+            $others = $others.append(version(compiled.scripts.map(|s| { ..s, program: replaced(s, stem(file), text, compiled.scripts) }))?)
         }
         Ok(show(ours, $others))
     }
@@ -140,6 +140,11 @@ check = |source| {
         ([_, ..], Ok(r)) if breaking(syntax, checked, r, numbers).is_ok() => " `vow counterexample` gives a transaction that does it."
         _ => ""
     }
+    is_proved = |v| match v.verdict {
+        Proved | ProvedFor(_) => Bool.True
+        _ => Bool.False
+    }
+    assumed = if judged.any(is_proved) { checked.protocol.param_rules.map(|c| c.says) } else { [] }
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
         ProvedFor(kind) => "${v.name}: proved for every well-formed `${kind}`"
@@ -149,7 +154,7 @@ check = |source| {
             "${v.name}: NOT PROVED for ${place}${shown}.${evidence(numbers, rule)}"
         }
         Recounted(place, numbers, rule) => "${v.name}: NOT PROVED for ${place}.${evidence(numbers, Ok(rule))}"
-    })->Str.join_with("\n"))
+    }).concat(if assumed.is_empty() { [] } else { ["The proofs assume that ${assumed->Str.join_with(" and ")}."] })->Str.join_with("\n"))
 }
 
 # Numbers of a counterexample, in the words of the source.
@@ -199,10 +204,10 @@ build! : Str, [Blueprint, Interface] => Try(Str, Syntax.Error)
 build! = |source, output| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
-    scripts = Cache.scripts!(checked)?
+    compiled = Cache.compiled!(checked)?
     match output {
-        Blueprint => Blueprint.show(syntax, checked, scripts)
-        Interface => Interface.of(syntax, checked.protocol, scripts)
+        Blueprint => Blueprint.show(syntax, checked, compiled)
+        Interface => Interface.of(syntax, checked.protocol, compiled)
     }
 }
 
@@ -240,12 +245,48 @@ replayed = |source, events| {
     syntax = Parser.parse(source)?
     checked = Tighten.checked(Elab.protocol(syntax)?)?
     journey = Parser.journey(events)?
-    text = Interface.of(syntax, checked.protocol, Lower.drafts(checked)?)?
+    text = Interface.of(syntax, checked.protocol, Lower.draft(checked)?)?
     Play.play(text, journey).map_ok(|played| played.done)
 }
 
 # Who else has to approve is said in the words of the source.
 expect check("protocol P(boss: Owner)\n\nstate Box(friend: Owner, keepers: List<Key>)\n\nopen(guest: Owner) by friend, boss, guest, 2 of keepers\n  box -> anywhere : rest\n\npromise alone: friend can open\n") == Ok("alone: NOT PROVED for open also needs the approval of boss and open.guest and 2 of box.keepers.")
+
+# What proofs take for granted about parameters, whoever says it, is checked where they get their values.
+expect {
+    source =
+        \\protocol Bank(a: Asset, b: Asset, name: Bytes, keepers: List<Key>, fee: Fraction, part: Int, whole: Int)
+        \\  where part <= whole,
+        \\    part >= 1
+        \\
+        \\state Pot(owner: Owner) holds a, b
+        \\
+        \\claim share of Pot as name
+        \\
+        \\take(n) by 2 of keepers
+        \\  pot -> anywhere : n * fee * pot.a / part a, rounding for pot
+        \\
+        \\shut by owner
+        \\  pot -> anywhere : rest
+        \\
+        \\promise mine: owner can shut
+    good = [("a", "Gold"), ("b", "Usd"), ("name", "\"share\""), ("keepers", "[alice, bob]"), ("fee", "1/2"), ("part", "2"), ("whole", "3")]
+    given = |name, value| good.map(|(n, v)| "given ${n} = ${if n == name { value } else { v }}")->Str.join_with("\n")
+    says = |name, value, line, condition| replayed(source, given(name, value)).map_ok(List.len) == Err({ at: { line, col: 1 }, message: "The scripts of `Bank` only work if ${condition}." })
+    fraction = "`fee` is a valid `Fraction`, from 0 to 1"
+    replayed(source, given("", "")).is_ok()
+        and ["0/0", "3/0", "5/2"].all(|fee| says("fee", fee, 5, fraction))
+        and ["0/1", "1/1"].all(|fee| replayed(source, given("fee", fee)).is_ok())
+        and says("b", "Gold", 2, "`a` is not `b`")
+        and says("name", "\"\"", 3, "`name` has 1 to 31 bytes")
+        and says("name", "\"a name of thirty-two bytes, or so\"", 3, "`name` has 1 to 31 bytes")
+        and says("keepers", "[alice]", 4, "`keepers` has at least 2 members")
+        and says("part", "0", 6, "`part >= 1`")
+        and says("part", "4", 7, "`part <= whole`")
+        and check(source) == Ok("mine: proved\nThe proofs assume that `part <= whole` and `part >= 1` and `a` is not `b` and `name` has 1 to 31 bytes and `keepers` has at least 2 members.")
+}
+
+expect check("protocol P(n: Int) where total go.m >= n\n\nstate Box\n\ngo(m) by anyone\n  box -> anywhere : m ada\n") == Err({ at: { line: 1, col: 37 }, message: "The conditions of a protocol can only be about its parameters." })
 
 # A person who must get the rest is part of what a script checks.
 expect rules("protocol P\n\nstate Deal(buyer: Party, seller: Owner)\n\nrefund by seller\n  deal -> buyer : rest\n") == Ok("Deal: refund\n  no hints\n  fact approved by deal.seller\n  pays rest to deal.buyer")

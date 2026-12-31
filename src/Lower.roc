@@ -51,8 +51,9 @@ Lower :: [].{
 
     Script : { kind : Model.Kind, program : Lower.Program, spends : List(Lower.Case), mints : List(Lower.Case), well_formed : Try(Lower.Program, [CannotTell]) }
 
-    # What to compile, for the states that share a script or to recognize those of one kind.
-    Source : { of : [Script(Str), WellFormed(Str)], arguments : List(Lower.Argument), formula : Expr.Formula }
+    # What to compile: the script that some states share, what recognizes a well-formed state, or a condition on the
+    # parameters, by its position.
+    Source : { of : [Script(Str), WellFormed(Str), Condition(U64)], arguments : List(Lower.Argument), formula : Expr.Formula }
 
     ## The name that a formula gives to an argument.
     name_of : Lower.Argument -> Str
@@ -62,43 +63,61 @@ Lower :: [].{
         HashOf(script) => "other:${script}"
     }
 
-    ## Compiles every kind of state without looking for the cheapest scripts.
-    drafts : Tighten.Checked -> Try(List(Lower.Script), Syntax.Error)
-    drafts = |checked| {
-        { sources, finish } = Lower.scripts(checked)?
-        finish(sources.map(|s| Uplc.to_script(Gen.draft(s.arguments.map(Lower.name_of), s.formula))))
+    ## Everything that a program takes. A script and what recognizes a state are about something on chain, which
+    ## comes last.
+    taken : Lower.Source -> List(Expr)
+    taken = |{ of, arguments, .. }| arguments.map(|a| Expr.Free(Lower.name_of(a))).concat(match of {
+        Condition(_) => []
+        _ => [Expr.Context]
+    })
+
+    # The programs of a protocol. A condition on the parameters accepts their values if it returns.
+    Compiled : { scripts : List(Lower.Script), conditions : List({ says : Str, about : List(Str), program : Lower.Program }) }
+
+    ## Compiles a protocol without looking for the cheapest scripts.
+    draft : Tighten.Checked -> Try(Lower.Compiled, Syntax.Error)
+    draft = |checked| {
+        { sources, finish } = Lower.programs(checked)?
+        finish(sources.map(|s| Uplc.to_script(Gen.draft(Lower.taken(s), s.formula))))
     }
 
-    ## What to compile, and what makes scripts of the results, in the same order. States that belong to another
+    ## What to compile, and what makes programs of the results, in the same order. States that belong to another
     ## one share its script.
-    scripts : Tighten.Checked -> Try({ sources : List(Lower.Source), finish : List(List(U8)) -> Try(List(Lower.Script), Syntax.Error) }, Syntax.Error)
-    scripts = |checked| {
+    programs : Tighten.Checked -> Try({ sources : List(Lower.Source), finish : List(List(U8)) -> Try(Lower.Compiled, Syntax.Error) }, Syntax.Error)
+    programs = |checked| {
         protocol = checked.protocol
         plans = protocol.kinds.keep_if(|k| k.script == k.name).map(|k| script(checked, k))
         source = |of, formula| {
             free = Expr.exprs(formula).join_map(Expr.free)
             { of, formula, arguments: all_arguments(protocol).keep_if(|a| free.contains(Lower.name_of(a))) }
         }
-        programs = plans.map(|p| source(Script(p.name), p.formula))
-        names = circular(programs)
+        scripts = plans.map(|p| source(Script(p.name), p.formula))
+        names = circular(scripts)
         if !names.is_empty() {
             at = protocol.deals.find_first(|d| names.contains(d.state ?? "")).map_ok(|d| d.at) ?? { line: 1, col: 1 }
             return Err({ at, message: "${names->Str.join_with(" and ")} create each other, but a script can't contain the hash of one that contains its own." })
         }
-        sources = programs.concat(protocol.kinds.join_map(|k| well_formed(protocol, k).map_ok(|f| [source(WellFormed(k.name), f)]) ?? []))
+        conditions = protocol.param_types.concat(protocol.param_rules)
+        sources = scripts
+            .concat(protocol.kinds.join_map(|k| well_formed(protocol, k).map_ok(|f| [source(WellFormed(k.name), f)]) ?? []))
+            .concat(conditions.map_with_index(|c, i| source(Condition(i), Expr.settled(Expr.Formula.All(stated(c.facts, data_only(protocol.param_reads)))))))
         finish = |codes| {
-            compiled = List.map2(sources, codes, |s, code| { of: s.of, right: Validate.same(s.arguments.map(Lower.name_of), s.formula, code), program: { arguments: s.arguments, code } })
-            program = |of| compiled.find_first(|c| c.of == of).map_ok(|c| c.program)
+            compiled = List.map2(sources, codes, |s, code| { of: s.of, right: Validate.same(Lower.taken(s), s.formula, code), program: { arguments: s.arguments, code } })
+            program = |of| compiled.find_first(|c| c.of == of).map_ok(|c| c.program).map_err(|_| CannotTell)
+            missing = { arguments: [], code: [] }
             if codes.len() != sources.len() or !compiled.all(|c| c.right) {
-                return Err({ at: { line: 1, col: 1 }, message: "A script of `${protocol.name}` doesn't do what the source says. This is a bug in the compiler." })
+                return Err({ at: { line: 1, col: 1 }, message: "A program for `${protocol.name}` doesn't do what the source says. This is a bug in the compiler." })
             }
-            Ok(plans.join_map(|p| p.group.map(|kind| {
-                kind,
-                program: program(Script(p.name)) ?? { arguments: [], code: [] },
-                spends: p.spends,
-                mints: if kind.name == p.name { p.mints } else { [] },
-                well_formed: program(WellFormed(kind.name)).map_err(|_| CannotTell),
-            })))
+            Ok({
+                scripts: plans.join_map(|p| p.group.map(|kind| {
+                    kind,
+                    program: program(Script(p.name)) ?? missing,
+                    spends: p.spends,
+                    mints: if kind.name == p.name { p.mints } else { [] },
+                    well_formed: program(WellFormed(kind.name)),
+                })),
+                conditions: conditions.map_with_index(|c, i| { says: c.says, about: c.about, program: program(Condition(i)) ?? missing }),
+            })
         }
         Ok({ sources, finish })
     }
@@ -272,7 +291,7 @@ circular = |sources| {
     if left.len() == sources.len() {
         left.join_map(|s| match s.of {
             Script(name) => [name]
-            WellFormed(_) => []
+            _ => []
         })
     } else {
         circular(left)
@@ -333,12 +352,24 @@ well_formed = |protocol, kind| match Tighten.well_formed(protocol, kind) {
             },
             # A state that is much larger may not fit in the transactions that use it.
             Expr.at_most(Expr.Call(Prim.len_bytes, [Expr.Call(Prim.serialise, [Expr.Context])]), Expr.int(4000)),
-        ].concat(facts.map(|f| match f {
-            Real(e, Address) => real_address(e)
-            _ => fact(q, f, 0, [])
-        })))
+        ].concat(stated(facts, q)))
         Ok(Expr.settled(Expr.map(formula, expand(protocol, [kind], kind, rule, Alone))))
     }
+}
+
+# Facts about data that no transaction shows to be real.
+stated : List(Model.Fact), Quantities -> List(Expr.Formula)
+stated = |facts, q| facts.map(|f| match f {
+    Real(e, Address) => real_address(e)
+    _ => fact(q, f, 0, [])
+})
+
+# Numbers that don't depend on a transaction.
+data_only : List(Model.Read) -> Quantities
+data_only = |reads| {
+    read: |name| reads.find_first(|r| r.name == name).map_ok(|r| r.expr) ?? Expr.Free(name),
+    through_finals: |p| p,
+    everyone: { outputs: Expr.Context, datum: Expr.Context },
 }
 
 bare_rule : Str -> Rule.Rule
@@ -692,13 +723,17 @@ real = |e, shape, name| {
     match shape {
         # The ledger only accepts outputs for real addresses, so whoever is paid here can be paid later.
         Address => Expr.same_data(Expr.field(Expr.at(outputs, hint(name)), 0), e)
-        # As long as any hash or name. Longer ones could make a transaction too large.
-        Bytes => Expr.at_most(length, Expr.int(64))
-        Hash => Expr.same_int(length, Expr.int(28))
+        # Ada has none, and all others are hashes.
+        Policy => Expr.Formula.Switch(Expr.call(Prim.eq_int, [length, Expr.int(28)]), [Expr.same_int(length, Expr.int(0)), Expr.Formula.All([])])
+        Length(least, most) if least == most => Expr.same_int(length, Expr.int(most.to_i128()))
+        Length(least, most) => Expr.Formula.All([
+            if least == 0 { Expr.Formula.All([]) } else { Expr.at_most(Expr.int(least.to_i128()), length) },
+            Expr.at_most(length, Expr.int(most.to_i128())),
+        ])
         # Any point but the identity, whose first byte is the highest.
         Point => Expr.Formula.Check(Expr.Call(Prim.lt_bytes, [Expr.Call(Prim.g1_compress, [point(e)]), Expr.bytes([0xc0])]))
         # A key or a script.
-        Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Hash, name)])
+        Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Length(28, 28), name)])
         AtLeast(n) => Expr.Formula.Switch(Expr.Call(Prim.null_list, [Expr.Rest(Expr.as_list(e), n - 1)]), [Expr.Formula.All([]), Expr.Formula.Reject])
     }
 }

@@ -32,13 +32,13 @@ import "Unique.roc" as unique_source : Str
 import "Uplc.roc" as uplc_source : Str
 
 Cache :: [].{
-    ## Compiles every kind of state to the cheapest script found, now or earlier.
-    scripts! : Tighten.Checked => Try(List(Lower.Script), Syntax.Error)
-    scripts! = |checked| {
+    ## Compiles a protocol to the cheapest programs found, now or earlier.
+    compiled! : Tighten.Checked => Try(Lower.Compiled, Syntax.Error)
+    compiled! = |checked| {
         folder = folder!()
-        { sources, finish } = Lower.scripts(checked)?
+        { sources, finish } = Lower.programs(checked)?
         match finish(each!(sources, |s| recalled!(folder, s))) {
-            Ok(scripts) => Ok(scripts)
+            Ok(programs) => Ok(programs)
             Err(_) => finish(each!(sources, |s| searched!(folder, s)))
         }
     }
@@ -88,7 +88,7 @@ recalled! = |folder, source| match folder {
 
 searched! : Try(Path, [NoFolder]), Lower.Source => List(U8)
 searched! = |folder, source| {
-    code = Uplc.to_script(Gen.script(source.arguments.map(Lower.name_of), source.formula))
+    code = Uplc.to_script(Gen.script(Lower.taken(source), source.formula))
     # Without its file, a script is only slower to compile again.
     _ = match folder {
         Ok(f) => Path.create_all!(f).is_ok() and Path.write_bytes!(file(f, source), code).is_ok()
@@ -98,7 +98,7 @@ searched! = |folder, source| {
 }
 
 file : Path, Lower.Source -> Path
-file = |folder, source| folder.join(Hex.encode(Blake2b.hash224(version.concat(Str.inspect((source.arguments, source.formula)).to_utf8()))))
+file = |folder, source| folder.join(Hex.encode(Blake2b.hash224(version.concat(Str.inspect((Lower.taken(source), source.formula)).to_utf8()))))
 
 # Where the system keeps what can be deleted at any time.
 folder! : () => Try(Path, [NoFolder])
