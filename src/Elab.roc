@@ -86,7 +86,7 @@ Elab :: [].{
         rules = stated.concat(differ.join_map(|f| match f {
             Different(a, b) => [{ says: "`${a.key}` is not `${b.key}`", about: [a.key, b.key].map(root), facts: [f] }]
             _ => []
-        })).concat(claim_names(base)?).concat(large_enough(params, bare_deals))
+        })).concat(claim_names(base)?).concat(groups(params, bare_deals))
         kinds = bare_kinds.map(|k| { ..k, shape: k.shape.drop_if(apart) })
         undivided = bare_deals.map(|d| { ..d, facts: d.facts.drop_if(apart) })
         deals = undivided.map(|d| divided(d, undivided, kinds, types.concat(rules).join_map(|c| c.facts)))
@@ -446,32 +446,25 @@ param_types = |source, params| {
     })
 }
 
-# What lets a parameter be the name of a claim.
+# What lets a parameter be the name of a claim. A seal has one more byte, and the ledger allows 32.
 claim_names : Scope -> Try(List(Model.Condition), Syntax.Error)
 claim_names = |scope| {
     names = scope.source.claims.join_map(|c| c.called.map_ok(|e| [e]) ?? []).map_try(|e| Ok(match eval(scope, e)? {
-        Raw(name) if !Expr.free(name).is_empty() => [{ says: "`${Syntax.Exp.show(e)}` has 1 to 31 bytes", about: Syntax.Exp.names(e), facts: [Model.Fact.Real(name, claim_name)] }]
+        Raw(name) if !Expr.free(name).is_empty() => [{ says: "`${Syntax.Exp.show(e)}` has 1 to 31 bytes", about: Syntax.Exp.names(e), facts: [Model.Fact.Real(name, Length(1, 31))] }]
         _ => []
     }))?
     Ok(names.join())
 }
 
-# A seal has one more byte than a claim, and the ledger allows 32.
-claim_name : Model.Shape
-claim_name = Length(1, 31)
-
-# Groups of approvers that the parameters list. Not even everyone together could act for a smaller one.
-large_enough : Decoded, List(Model.Deal) -> List(Model.Condition)
-large_enough = |params, deals| {
-    names = data_in("", params.names)
-    Unique.of(deals.join_map(|d| d.facts).join_map(|f| match f {
-        Approved(OutOf(n, list, _)) if Model.elements(list).is_empty() and Expr.free(list).all(is_param) => [(n, Expr.Call(Prim.list_data, [list]))]
-        _ => []
-    })).map(|(n, list)| {
-        name = Model.called(names, list)
-        { says: "`${name}` has at least ${n.to_str()} members", about: [root(name)], facts: [Model.Fact.Real(list, AtLeast(n))] }
-    })
-}
+# Groups of approvers that the parameters list.
+groups : Decoded, List(Model.Deal) -> List(Model.Condition)
+groups = |params, deals| Unique.of(deals.join_map(|d| d.facts).join_map(Model.Fact.large_enough)).join_map(|f| match f {
+    Real(list, AtLeast(n)) if Expr.free(list).all(is_param) => {
+        name = Model.called(data_in("", params.names), list)
+        [{ says: "`${name}` has at least ${n.to_str()} members", about: [root(name)], facts: [f] }]
+    }
+    _ => []
+})
 
 # As long as any hash or name. Longer ones could make a transaction too large.
 short : Model.Shape

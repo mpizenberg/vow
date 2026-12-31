@@ -286,6 +286,8 @@ expect {
         and check(source) == Ok("mine: proved\nThe proofs assume that `part <= whole` and `part >= 1` and `a` is not `b` and `name` has 1 to 31 bytes and `keepers` has at least 2 members.")
 }
 
+expect ["", "a name of thirty-two bytes, or so"].all(|name| check("protocol P\n\nstate Box holds ada\nclaim key of Box as \"${name}\"\n") == Err({ at: { line: 4, col: 1 }, message: "The name of `key` should have 1 to 31 bytes." }))
+
 expect check("protocol P(n: Int) where total go.m >= n\n\nstate Box\n\ngo(m) by anyone\n  box -> anywhere : m ada\n") == Err({ at: { line: 1, col: 37 }, message: "The conditions of a protocol can only be about its parameters." })
 
 # A person who must get the rest is part of what a script checks.

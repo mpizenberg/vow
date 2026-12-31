@@ -67,10 +67,10 @@ Tighten :: [].{
     well_formed : Model.Protocol, Model.Kind -> Try(List(Model.Fact), [CannotTell])
     well_formed = |protocol, kind| {
         values = kind.well_formed?
-        groups = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| d.facts).join_map(|f| match f {
-            # Who else is in a group may only be known when the state is used.
-            Approved(OutOf(n, list, _)) if Expr.free(list).all(|v| v.starts_with("param:") or v.starts_with("${Model.variable(kind.name)}.")) => [Model.Fact.Real(Expr.Call(Prim.list_data, [list]), AtLeast(n))]
-            _ => []
+        # Who else is in a group may only be known when the state is used.
+        groups = protocol.deals.keep_if(|d| d.state == Ok(kind.name)).join_map(|d| d.facts).join_map(Model.Fact.large_enough).keep_if(|f| match f {
+            Real(list, _) => Expr.free(list).all(|v| v.starts_with("${Model.variable(kind.name)}."))
+            _ => Bool.False
         })
         facts = Unique.of(values.concat(kind.shape).concat(natural(kind)).concat(kind.invariants).concat(groups))
         if facts.join_map(Model.Fact.vars).any(|v| v == "now" or is_total(v)) { Err(CannotTell) } else { Ok(facts) }

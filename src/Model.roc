@@ -89,6 +89,13 @@ Model :: [].{
             _ => fact
         }
 
+        ## What a group of approvers in a list has to be, or not even everyone together can act.
+        large_enough : Model.Fact -> List(Model.Fact)
+        large_enough = |fact| match fact {
+            Approved(OutOf(n, list, _)) if Model.elements(list).is_empty() => [Model.Fact.Real(Expr.Call(Prim.list_data, [list]), AtLeast(n))]
+            _ => []
+        }
+
         ## `names` says what the source calls the data in it.
         to_str : Model.Fact, List(Model.Read) -> Str
         to_str = |fact, names| match fact {
