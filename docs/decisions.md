@@ -547,8 +547,10 @@ would skip the check can also deploy another script, so users have to know which
 - `where` on the protocol states what the types can't. In lending, a `limit` above `safe` lets anyone liquidate a loan as
   soon as it is made. In exchange, a `fee` of 1 takes all that people sell. Proofs can use these conditions, so a divisor that is
   known to be positive needs no check in the script.
-- Scripts still accept a policy of up to 64 bytes in a field, because an exact check costs up to 800 more a transaction.
-  Clients check it exactly.
+- Scripts still accept a policy and a name of up to 64 bytes in a field, because an exact check costs up to 800 more a
+  transaction. Clients check them exactly.
+- A counterexample makes up what its numbers don't say, so it has to meet these conditions too, and those of the states that it
+  starts from. Without that, one for a protocol `where name == "GOLD"` had another name.
 
 ## Parameters are for what users must not choose
 

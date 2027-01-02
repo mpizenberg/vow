@@ -20,7 +20,7 @@ Interface :: [].{
         parameters : List(Interface.Field),
         # What the values of the parameters have to be. Such a program only has its arguments, and accepts them if it
         # returns.
-        conditions : List({ says : Str, about : List(Str), program : Interface.Program }),
+        conditions : List({ says : Str, program : Interface.Program }),
         types : Interface.Types,
         scripts : List(Interface.Script),
         states : List(Interface.State),
@@ -136,7 +136,7 @@ Interface :: [].{
             format: Interface.format,
             protocol: syntax.name,
             parameters: syntax.params.map(field),
-            conditions: conditions.map(|c| { says: c.says, about: c.about, program: program(c.program) }),
+            conditions: conditions.map(|c| { says: c.says, program: program(c.program) }),
             types: syntax.types.map(|t| { name: t.name, fields: t.fields.map(field) }),
             scripts: scripts.keep_if(|s| s.kind.script == s.kind.name).map_try(|s| Ok({
                 name: s.kind.name,
@@ -326,7 +326,7 @@ conditions = |scope, facts| facts.map_try(|f| Ok(match f {
     Before(a, b) => [Before(value(scope, a)?, value(scope, b)?)]
     Different(a, b) => [Different(a.key, b.key)]
     Real(e, AtLeast(n)) => [Counts(n, Interface.reference(scope, e)?)]
-    Real(_, _) | Approved(_) | Every(_) => []
+    Real(_, _) | Possible(_) | Approved(_) | Every(_) => []
 })).map_ok(List.join)
 
 state : Syntax.Protocol, Model.Protocol, Lower.Script -> Try(Interface.State, Syntax.Error)

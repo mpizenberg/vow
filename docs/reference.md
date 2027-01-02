@@ -35,7 +35,7 @@ written like one: `n asset`, `n share`. This is a convention, which the compiler
 The parameters of a protocol are the same for all its states, and whoever deploys the scripts chooses them. Promises are proved
 for all values that meet some conditions, and no script checks these. The compiler finds most of them:
 
-- Each value is one of its type. The policy of an `Asset` has 28 bytes, or none for ada, and its name at most 32. A
+- Each value is one of its type. The policy of an `Asset` has 28 bytes and its name at most 32, or both are empty for ada. A
   `Fraction` is from 0 to 1, and a number isn't negative.
 - Two assets that a state or an action uses under different names are different.
 - A name for a claim has 1 to 31 bytes, and a list has as many approvers as an action needs from it.
@@ -336,8 +336,8 @@ arguments, and only then has the script and its hash. In a blueprint they are th
 
 Each argument is applied as Plutus data.
 
-Before that, a client should check the values. For each condition, `conditions` has a program that takes the parameters `about`
-which it is, and nothing else: it returns if they meet the condition, and fails if they don't. `says` tells the condition in the
+Before that, a client should check the values. For each condition, `conditions` has a program that only takes the
+parameters that it is about: it returns if they meet the condition, and fails if they don't. `says` tells the condition in the
 words of the source, for people (`title` in a blueprint). No program can tell that two assets were swapped, or that nobody
 should trust an oracle.
 

@@ -44,6 +44,8 @@ Model :: [].{
         Approved(Model.Approval),
         # Data has the shape that the ledger gives to such a value.
         Real(Expr, Model.Shape),
+        # The ledger can have such an asset.
+        Possible(Model.Asset),
         # Facts that hold for every element of a list, whose numbers `reads` names. If each is also `paid`,
         # `each paid` is what one gets, in an output of its own.
         Every({ list : Expr, reads : List(Model.Read), facts : List(Model.Fact), paid : Try({ to : Expr, asset : Model.Asset }, [Unpaid]) }),
@@ -56,6 +58,7 @@ Model :: [].{
             (Approved(p), Approved(q)) => p == q
             (Real(p, s), Real(q, t)) => p == q and s == t
             (Every(x), Every(y)) => x.list == y.list and x.facts == y.facts and x.paid == y.paid
+            (Possible(p), Possible(q)) => p.policy == q.policy and p.name == q.name
             (Different(p, q), Different(r, s)) => p.key == r.key and q.key == s.key
             _ => Bool.False
         }
@@ -108,13 +111,13 @@ Model :: [].{
             Real(e, shape) => "${Model.called(names, e)} is ${match shape {
                 Address => "an address"
                 Credential => "a key or a script"
-                Policy => "a policy"
                 Length(28, 28) => "a key"
                 Length(0, most) => "at most ${most.to_str()} bytes"
                 Length(least, most) => "${least.to_str()} to ${most.to_str()} bytes"
                 Point => "a point of the curve"
                 AtLeast(n) => "a list of at least ${n.to_str()}"
             }}"
+            Possible(a) => "${a.key} is an asset"
             Every({ list, paid, .. }) => if paid.is_ok() { "a payment to each of ${Model.called(names, list)}" } else { "real values in ${Model.called(names, list)}" }
             Different(a, b) => "${a.key} is not ${b.key}"
         }
@@ -122,10 +125,10 @@ Model :: [].{
 
     # A script knows that an address is real by an output for it, and the others by what they contain.
     # `Length` is bytes, from one length to another, and `AtLeast` a list with that many elements.
-    Shape := [Address, Credential, Policy, Length(U64, U64), Point, AtLeast(U64)].{
+    Shape := [Address, Credential, Length(U64, U64), Point, AtLeast(U64)].{
         is_eq : Model.Shape, Model.Shape -> Bool
         is_eq = |a, b| match (a, b) {
-            (Address, Address) | (Credential, Credential) | (Policy, Policy) | (Point, Point) => Bool.True
+            (Address, Address) | (Credential, Credential) | (Point, Point) => Bool.True
             (Length(a_least, a_most), Length(b_least, b_most)) => a_least == b_least and a_most == b_most
             (AtLeast(n), AtLeast(m)) => n == m
             _ => Bool.False
@@ -284,8 +287,8 @@ Model :: [].{
         deals : List(Model.Deal),
     }
 
-    # A condition on the parameters `about`, in the words of the source.
-    Condition : { says : Str, about : List(Str), facts : List(Model.Fact) }
+    # A condition on the parameters, in the words of the source.
+    Condition : { says : Str, facts : List(Model.Fact) }
 
     ## Whether a fact is about payments to everyone in a list.
     is_paid : Model.Fact -> Bool

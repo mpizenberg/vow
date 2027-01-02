@@ -73,7 +73,7 @@ Lower :: [].{
     })
 
     # The programs of a protocol. A condition on the parameters accepts their values if it returns.
-    Compiled : { scripts : List(Lower.Script), conditions : List({ says : Str, about : List(Str), program : Lower.Program }) }
+    Compiled : { scripts : List(Lower.Script), conditions : List({ says : Str, program : Lower.Program }) }
 
     ## Compiles a protocol without looking for the cheapest scripts.
     draft : Tighten.Checked -> Try(Lower.Compiled, Syntax.Error)
@@ -120,7 +120,7 @@ Lower :: [].{
                         well_formed: program(WellFormed(kind.name)),
                     }))
                 })?.join(),
-                conditions: conditions.map_with_index(|c, i| (c, i)).map_try(|(c, i)| Ok({ says: c.says, about: c.about, program: program(Condition(i)) ? |_| bug }))?,
+                conditions: conditions.map_with_index(|c, i| (c, i)).map_try(|(c, i)| Ok({ says: c.says, program: program(Condition(i)) ? |_| bug }))?,
             })
         }
         Ok({ sources, finish })
@@ -706,6 +706,7 @@ fact = |q, f, i, seen| {
                 _ => fact(inside, x, i, seen)
             }))))
         }
+        Possible(a) => possible(a)
         Different(a, b) => {
             nothing = Expr.Formula.All([])
             same_name = Expr.Call(Prim.eq_bytes, [a.name, b.name])
@@ -727,8 +728,6 @@ real = |e, shape, name| {
     match shape {
         # The ledger only accepts outputs for real addresses, so whoever is paid here can be paid later.
         Address => Expr.same_data(Expr.field(Expr.at(outputs, hint(name)), 0), e)
-        # Ada has none, and all others are hashes.
-        Policy => Expr.Formula.Switch(Expr.call(Prim.eq_int, [length, Expr.int(28)]), [Expr.same_int(length, Expr.int(0)), Expr.Formula.All([])])
         Length(least, most) if least == most => Expr.same_int(length, Expr.int(most.to_i128()))
         Length(least, most) => Expr.Formula.All([
             if least == 0 { Expr.Formula.All([]) } else { Expr.at_most(Expr.int(least.to_i128()), length) },
@@ -740,6 +739,14 @@ real = |e, shape, name| {
         Credential => Expr.Formula.All([Expr.less(Expr.tag(e), Expr.int(2)), only(1), real(Expr.Item(parts, 0), Length(28, 28), name)])
         AtLeast(n) => Expr.Formula.Switch(Expr.Call(Prim.null_list, [Expr.Rest(Expr.as_list(e), n - 1)]), [Expr.Formula.All([]), Expr.Formula.Reject])
     }
+}
+
+# The policy of an asset is a hash. Ada has no policy, and no name.
+possible : Model.Asset -> Expr.Formula
+possible = |{ policy, name, .. }| {
+    length = |bytes| Expr.Call(Prim.len_bytes, [bytes])
+    empty = |bytes| Expr.same_int(length(bytes), Expr.int(0))
+    Expr.Formula.Switch(Expr.call(Prim.eq_int, [length(policy), Expr.int(28)]), [Expr.Formula.All([empty(policy), empty(name)]), Expr.at_most(length(name), Expr.int(32))])
 }
 
 point : Expr -> Expr
@@ -1011,6 +1018,15 @@ expect {
     good = [Data.Constr(0, [hash]), Data.Constr(1, [hash])]
     bad = [Data.I(Int.zero), Data.Constr(2, [hash]), Data.Constr(0, []), Data.Constr(0, [short]), Data.Constr(0, [hash, hash]), Data.Constr(0, [Data.I(Int.one)])]
     good.all(accepts) and !bad.any(accepts)
+}
+
+# Only ada has no policy.
+expect {
+    accepts = |(policy, name)| {
+        bytes = |n| Expr.bytes(List.repeat(1, n))
+        Expr.holds(possible({ key: "", policy: bytes(policy), name: bytes(name) }), |_| Err(Absent))
+    }
+    [(0, 0), (28, 0), (28, 32)].all(accepts) and ![(0, 1), (0, 32), (27, 0), (29, 0), (28, 33)].any(accepts)
 }
 
 # Where anyone can be picked, so can nobody. A pointer could keep the state from being continued.

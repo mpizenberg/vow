@@ -38,12 +38,13 @@ Play :: [].{
             Ok(g) => slots(iface.types, Syntax.Type.from_str(p.type), g.value, g.at)
             Err(_) => error({ line: 1, col: 1 }, "The journey doesn't give `${p.name}`.")
         })?
-        first = start(iface, given.join())
-        for c in iface.conditions {
-            if Cek.run(Uplc.from_script(finished(iface, first.params, c.program)) ?? Uplc.Error).result.is_err() {
-                at = journey.givens.find_last(|g| c.about.contains(g.name)).map_ok(|g| g.at) ?? { line: 1, col: 1 }
-                return error(at, "The scripts of `${iface.protocol}` only work if ${c.says}.")
-            }
+        first = start(iface, given.join()) ? |{ says, program }| {
+            about = |name| program.arguments.any(|a| match a {
+                Ref(path) => path == name or path.starts_with("${name}.")
+                _ => Bool.False
+            })
+            at = journey.givens.find_last(|g| about(g.name)).map_ok(|g| g.at) ?? { line: 1, col: 1 }
+            { at, message: "The scripts of `${iface.protocol}` only work if ${says}." }
         }
         journey.events.fold_try((first, []), |(w, done), e| {
             (next, played) = event(w, e)?
@@ -52,18 +53,27 @@ Play :: [].{
     }
 
     ## A transaction that uses a rule, with the numbers that a counterexample gives. The rest is made
-    ## up: names of people and assets, and how much ada everyone has. What the scripts accept doesn't
-    ## depend on what they cost, so these are the first ones.
+    ## up: names of people and assets, and how much ada everyone has. If that doesn't meet what the source
+    ## says about parameters or states, there is none. What the scripts accept doesn't depend on what they cost, so
+    ## these are the first ones.
     example : Syntax.Protocol, Tighten.Checked, Rule.Rule, List((Str, Int)) -> Try(Play.Played, Syntax.Error)
     example = |source, checked, r, numbers| {
         nowhere = { line: 1, col: 1 }
         value = |name| numbers.find_first(|(n, _)| n == name).map_ok(|(_, n)| n) ?? Int.zero
-        given = source.params.join_map(|p| filled(source, p.type, p.name, "each", value))
-        w = start(Interface.read(Interface.of(source, checked.protocol, Lower.draft(checked)?)?)?, given)
+        iface = Interface.read(Interface.of(source, checked.protocol, Lower.draft(checked)?)?)?
+        # Enough for every group of approvers.
+        people = iface.actions.join_map(|a| a.by).fold(1, |most, who| match who {
+            Among(n, _) => most.max(n)
+            _ => most
+        })
+        made_up = |type, path, chosen| filled(iface.types, type, path, { chosen, people, value })
+        w = start(iface, iface.parameters.join_map(|p| made_up(Syntax.Type.from_str(p.type), p.name, "each"))) ? |c| { at: nowhere, message: "The example needs that ${c.says}." }
         actions = w.iface.actions.keep_if(|a| r.actions.contains(a.name))
         choice_name = actions.join_map(|a| a.choose).first().map_ok(|c| c.name) ?? "each"
-        fill = |type, path| filled(source, type, path, choice_name, value)
-        find = |kind| Ok({ kind, input: existing(w, state_of(w, kind) ? |_| { at: nowhere, message: "There is no state called `${kind}`." }, fill, value) })
+        fill = |type, path| made_up(type, path, choice_name)
+        window = { from: value("now.from").to_u64() ?? 0, until: value("now.until").to_u64() ?? 0 }
+        e = { at: nowhere, window: Ok(window), rejected: Bool.False, uses: [] }
+        find = |kind| Ok({ kind, input: existing(w, state_of(w, kind) ? |_| { at: nowhere, message: "There is no state called `${kind}`." }, fill, |name| Ok(value(name)), e)? })
         found = find(r.kind)?
         beside = match r.side {
             Ok(member) => Ok(find(member)?)
@@ -72,21 +82,19 @@ Play :: [].{
         bare = scene_of(w, Ok(found), beside, [])
         typed = actions.join_map(|a| a.asks.drop_if(|x| x.type == "Int").map(|x| argument(w, a.name, x, fill(Syntax.Type.from_str(x.type), "${a.name}.${x.name}"))))
         asked = informed(bare, typed.join_map(|x| x.known))
-        (told, published, sources) = actions.join_map(|a| a.given).fold((asked, [], []), |(before, inputs, hints), g| {
+        (told, published, sources) = actions.join_map(|a| a.given).fold_try((asked, [], []), |(before, inputs, hints), g| {
             input = match state_of(w, g.type) {
                 Ok(s) => {
-                    read = existing(w, s, |type, path| fill(type, "${g.name}.${path.drop_prefix("${Model.variable(s.name)}.")}"), value)
+                    read = existing(w, s, |type, path| fill(type, "${g.name}.${path.drop_prefix("${Model.variable(s.name)}.")}"), |_| Err(Untold), e)?
                     (policy, name) = asset_at(before, g.asset)
                     { ref: { ..read.ref, index: 1 }, output: { ..read.output, value: Ledger.set(read.output.value, policy, name, Int.of(Model.whole_supply)) } }
                 }
                 Err(_) => publish(before, g.name, g.asset, fill(Syntax.Type.from_str(g.type), g.name))
             }
-            (informed(before, seen(w, g, input)), inputs.append(input), hints.append((Reference(g.name), Published(input.ref))))
-        })
+            Ok((informed(before, seen(w, g, input)), inputs.append(input), hints.append((Reference(g.name), Published(input.ref)))))
+        })?
         choices = actions.join_map(|a| a.choose).map(|c| choice(told, c, 0))
         scene = informed(told, choices.join_map(|c| c.known))
-        window = { from: value("now.from").to_u64() ?? 0, until: value("now.until").to_u64() ?? 0 }
-        e = { at: nowhere, window: Ok(window), rejected: Bool.False, uses: [] }
         draft = by_rule(scene, checked.protocol, found.input, r, published, typed.concat(choices).join_map(|x| x.hints).concat(sources), value, e)?
         live = [{ label: "state", kind: found.kind, input: found.input }].concat(match beside {
             Ok(b) => [{ label: "other", kind: b.kind, input: b.input }]
@@ -132,14 +140,20 @@ World : {
     count : U64,
 }
 
-start : Interface.File, List(Data) -> World
+# The scripts for some values of the parameters, or the condition that these don't meet.
+start : Interface.File, List(Data) -> Try(World, { says : Str, program : Interface.Program })
 start = |iface, given| {
     params = known(iface, iface.parameters, given)
+    for c in iface.conditions {
+        if Cek.run(Uplc.from_script(finished(iface, params, c.program)) ?? Uplc.Error).result.is_err() {
+            return Err(c)
+        }
+    }
     scripts = iface.scripts.map(|s| {
         code = finished(iface, params, s.program)
         { name: s.name, code, hash: Uplc.script_hash(code) }
     })
-    { iface, params, scripts, live: [], spent: [], count: 0 }
+    Ok({ iface, params, scripts, live: [], spent: [], count: 0 })
 }
 
 # A program with its arguments.
@@ -177,10 +191,10 @@ secret_of : Str -> Int
 secret_of = |name| Int.from_bytes(Blake2b.hash256("${name}'s secret".to_utf8()))
 
 # One of the many registers of a person, which nobody else can tell is theirs.
-register : Str, Str -> List(Data)
+register : Str, Str -> { g : Data, u : Data }
 register = |name, which| {
     base = G1.times(G1.generator, Int.from_bytes(Blake2b.hash256("${name} ${which}".to_utf8())))
-    [base, G1.times(base, secret_of(name))].map(|point| Data.B(G1.compress(point)))
+    { g: Data.B(G1.compress(base)), u: Data.B(G1.compress(G1.times(base, secret_of(name)))) }
 }
 
 asset_of : Str -> (List(U8), List(U8))
@@ -212,7 +226,10 @@ slots = |types, type, value, at| {
         (Named("Bytes"), Called("last", [])) => Ok([Data.B(List.repeat(255, 28))])
         (Named("Bytes"), Called("policy", [Called(name, [])])) => Ok([Data.B(asset_of(name).0)])
         (Named("Key"), Called(who, [])) | (Named("Bytes"), Called(who, [])) => Ok([Data.B(key_of(who))])
-        (Named("Stealth"), Called(who, [])) => Ok(register(who, Str.inspect(at)))
+        (Named("Stealth"), Called(who, [])) => {
+            { g, u } = register(who, Str.inspect(at))
+            Ok([g, u])
+        }
         (Named("Asset"), Called(name, [])) => Ok(asset(name))
         (Named("Money"), Worth(n, _, name)) => Ok(asset(name).append(Data.I(n)))
         (Named("Price"), Worth(n, d, name)) => Ok(asset(name).append(Data.I(n)).append(Data.I(d)))
@@ -807,7 +824,7 @@ unmet = |scene, conditions, number, e| {
     }).map(|c| Str.inspect(c))
 }
 
-# What is wrong with a new state.
+# The conditions of its kind that a state breaks.
 unsound : World, Str, Ledger.Output, Syntax.Event -> List(Str)
 unsound = |w, kind, output, e| {
     scene = scene_of(w, Ok({ kind, input: { ref: { id: [], index: 0 }, output } }), Err(Nothing), [])
@@ -998,39 +1015,27 @@ act = |scene, d, live, planned, label, e| {
 
 # ---- counterexamples ----
 
-# Slots of a value of some type, with numbers from a counterexample. A list has the element that an
-# action chooses, or several people.
-filled : Syntax.Protocol, Syntax.Type, Str, Str, (Str -> Int) -> List(Data)
-filled = |source, type, path, chosen, value| {
-    number = |suffix| Data.I(value("${path}${suffix}"))
-    asset = |suffix| {
-        (policy, token) = asset_of("${path}${suffix}")
-        [Data.B(policy), Data.B(token)]
-    }
-    match type {
-        ListOf(item) => [Data.Array(if Syntax.Type.is_plain(item) {
-            ["1", "2", "3"].join_map(|k| filled(source, item, "${path} ${k}", chosen, value))
-        } else {
-            [Data.Array(filled(source, item, chosen, chosen, value))]
-        })]
-        Named("Fraction") | Named("Ratio") => [number(".num"), number(".den")]
-        Named("Price") => asset(".asset").concat([number(".num"), number(".den")])
-        Named("Money") => asset(".asset").append(number(".amount"))
-        Named("Asset") => asset("")
-        Named("Party") => [Ledger.address_data(wallet(path))]
-        Named("Owner") => [Ledger.Cred.to_data(Ledger.Cred.Key(key_of(path)))]
-        Named("Key") | Named("Bytes") => [Data.B(key_of(path))]
-        Named("Stealth") => register("someone", path)
-        Named(name) => match source.types.find_first(|t| t.name == name) {
-            Ok(t) => t.fields.join_map(|f| filled(source, f.type, "${path}.${f.name}", chosen, value))
-            Err(_) => [number("")]
-        }
-    }
-}
+# Slots of a value of some type, with numbers from a counterexample, which doesn't tell those that don't matter. A
+# list has the element that an action chooses, or as many as there are `people`.
+filled : Interface.Types, Syntax.Type, Str, { chosen : Str, people : U64, value : Str -> Int } -> List(Data)
+filled = |types, type, path, by| Interface.slots(types, type, path).map(|{ name, holds }| match holds {
+    Plain(ListOf(item)) => Data.Array(if Syntax.Type.is_plain(item) {
+        List.repeat(item, by.people).map_with_index(|_, k| filled(types, item, "${name} ${k.to_str()}", by)).join()
+    } else {
+        [Data.Array(filled(types, item, by.chosen, by))]
+    })
+    Plain(Named("Party")) => Ledger.address_data(wallet(name))
+    Plain(Named("Owner")) => Ledger.Cred.to_data(Ledger.Cred.Key(key_of(name)))
+    Plain(Named("Key")) | Plain(Named("Bytes")) | Policy | AssetName => Data.B(key_of(name))
+    Plain(_) => Data.I((by.value)(name))
+    Denominator => Data.I(if (by.value)(name).is_zero() { Int.one } else { (by.value)(name) })
+    Generator => register("someone", "").g
+    Multiple => register("someone", "").u
+})
 
-# A state with the numbers of a counterexample.
-existing : World, Interface.State, (Syntax.Type, Str -> List(Data)), (Str -> Int) -> Ledger.Input
-existing = |w, s, fill, value| {
+# A state with the numbers of a counterexample. What it holds doesn't matter if they don't tell it.
+existing : World, Interface.State, (Syntax.Type, Str -> List(Data)), (Str -> Try(Int, [Untold])), Syntax.Event -> Try(Ledger.Input, Syntax.Error)
+existing = |w, s, fill, amount, e| {
     own = Model.variable(s.name)
     identity = Blake2b.hash224("the state".to_utf8())
     fields = in_datum(s).join_map(|f| fill(Syntax.Type.from_str(f.type), "${own}.${f.name}"))
@@ -1041,13 +1046,14 @@ existing = |w, s, fill, value| {
     empty = output_of(w, s, identity, fields, owner, Ledger.ada(provision))
     ref = { id: Blake2b.hash256(own.to_utf8()), index: 0 }
     scene = scene_of(w, Ok({ kind: s.name, input: { ref, output: empty } }), Err(Nothing), identity)
-    tokens = s.holds.map(|h| (h.asset, value(h.name)))
-        .concat(s.claim.map_ok(|c| [(c, Int.minus(Int.of(Model.whole_supply), value("${c}.supply")))]) ?? [])
+    tokens = s.holds.join_map(|h| amount(h.name).map_ok(|n| [(h.asset, n)]) ?? [])
+        .concat(s.claim.map_ok(|c| [(c, Int.minus(Int.of(Model.whole_supply), amount("${c}.supply") ?? Int.zero))]) ?? [])
     holding = tokens.fold(empty.value, |v, (asset, n)| {
         (policy, name) = asset_at(scene, asset)
         Ledger.set(v, policy, name, n)
     })
-    { ref, output: { ..empty, value: holding } }
+    output = { ..empty, value: holding }
+    if unsound(w, s.name, output, e).is_empty() { Ok({ ref, output }) } else { error(e.at, "I can't make up a `${s.name}` that an action can leave.") }
 }
 
 # A draft that does what a rule says, with the numbers of a counterexample.

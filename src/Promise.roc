@@ -451,7 +451,7 @@ can = |source, checked, who, name, args, conditions, at| {
         })
         checks = r.facts.concat(mint).map(|f| Model.Fact.map(f, settled)).drop_if(|f| match f {
             # Whoever acts gives values that make sense.
-            Approved(_) | Real(_, _) | Every(_) | Different(_, _) => Bool.True
+            Approved(_) | Real(_, _) | Possible(_) | Every(_) | Different(_, _) => Bool.True
             # Seals prove that the states are genuine, but a state can't end before all have returned.
             IsZero(p) => Poly.vars(p).any(|v| v.contains(".seal of ") and !v.starts_with("${Model.variable(kind.name)}."))
             _ => Bool.False

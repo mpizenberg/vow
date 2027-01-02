@@ -252,6 +252,37 @@ replayed = |source, events| {
 # Who else has to approve is said in the words of the source.
 expect check("protocol P(boss: Owner)\n\nstate Box(friend: Owner, keepers: List<Key>)\n\nopen(guest: Owner) by friend, boss, guest, 2 of keepers\n  box -> anywhere : rest\n\npromise alone: friend can open\n") == Ok("alone: NOT PROVED for open also needs the approval of boss and open.guest and 2 of box.keepers.")
 
+# A counterexample has values that the source allows, or there is none.
+expect {
+    shown = |params, rest, fields, made, rule| check(
+        \\protocol P(a: Asset${params})${rest}
+        \\
+        \\type Cut(to: Party, part: Fraction)
+        \\
+        \\state Box(${fields}) holds a${rule}
+        \\claim share of Box
+        \\
+        \\state Other holds a
+        \\
+        \\open(n) by anyone
+        \\  anywhere -> new box(${made}) : n a
+        \\  box -> anywhere : n share
+        \\
+        \\add(n) by anyone
+        \\  anywhere -> box : n a
+        \\  box -> anywhere : n share
+        \\
+        \\take by 4 of keepers
+        \\  other -> anywhere : rest
+        \\
+        \\promise fair: never lowers box.a / share.supply
+    ).map_ok(|text| text.contains("`vow counterexample`"))
+    others = ", keepers: List<Key>, cuts: List<Cut>, an_asset_with_quite_a_long_name: Asset"
+    shown(others, "", "name: Bytes", "a.name", "") == Ok(Bool.True)
+        and shown("${others}, text: Bytes", " where text == \"GOLD\"", "name: Bytes", "a.name", "") == Ok(Bool.False)
+        and shown(others, "", "name: Bytes", "\"GOLD\"", "\n  where name == \"GOLD\"") == Ok(Bool.False)
+}
+
 # What proofs take for granted about parameters, whoever says it, is checked where they get their values.
 expect {
     source =

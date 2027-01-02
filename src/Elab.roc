@@ -75,7 +75,7 @@ Elab :: [].{
         stated = source.rules.map_try(|e| {
             facts = condition(nameless, e)?
             free = facts.join_map(Model.Fact.vars).drop_if(|v| params.reads.any(|r| r.name == v)).concat(facts.join_map(data_of).join_map(Expr.free).drop_if(is_param))
-            if free.is_empty() { Ok({ says: "`${Syntax.Exp.show(e)}`", about: Syntax.Exp.names(e), facts }) } else { error(Syntax.Exp.pos(e), "The conditions of a protocol can only be about its parameters.") }
+            if free.is_empty() { Ok({ says: "`${Syntax.Exp.show(e)}`", facts }) } else { error(Syntax.Exp.pos(e), "The conditions of a protocol can only be about its parameters.") }
         })?
         apart = |f| match f {
             Different(a, b) => [a.policy, a.name, b.policy, b.name].join_map(Expr.free).all(is_param)
@@ -85,7 +85,7 @@ Elab :: [].{
         bare_deals = source.actions.map_try(|a| deal(base, bare_kinds, a))?
         differ = Unique.of(bare_kinds.join_map(|k| k.shape).concat(bare_deals.join_map(|d| d.facts)).keep_if(apart))
         rules = stated.concat(differ.join_map(|f| match f {
-            Different(a, b) => [{ says: "`${a.key}` is not `${b.key}`", about: [a.key, b.key].map(root), facts: [f] }]
+            Different(a, b) => [{ says: "`${a.key}` is not `${b.key}`", facts: [f] }]
             _ => []
         })).concat(claim_names(base)?).concat(groups(params, bare_deals))
         kinds = bare_kinds.map(|k| { ..k, shape: k.shape.drop_if(apart) })
@@ -401,7 +401,7 @@ kind = |base, s| {
     })?.join()
     shape = d.names.map_try(|(name, v)| shapes(base.source, v, s.at).map_err(|e| { ..e, message: "`${name}` ${e.message}" }))
     # Whoever locks assets in a state without claims is the only one who knows what is in it.
-    checked = if claim.is_ok() { shape?.join().map(by_scripts) } else { [] }
+    checked = if claim.is_ok() { shape?.join().join_map(by_scripts) } else { [] }
     well_formed = if claim.is_ok() or s.of.is_ok() { Err(CannotTell) } else { shape.map_ok(List.join).map_err(|_| CannotTell) }
     assets = holds.map(|h| h.asset).concat(tokens(known))
     Ok({ ..known, invariants: d.facts.concat(invariants), shape: checked.concat(pairs(assets, assets)), well_formed })
@@ -433,7 +433,7 @@ param_types = |source, params| {
         data = shapes(source, v, p.at) ? |e| { ..e, message: "`${p.name}` ${e.message}" }
         own = numbers.keep_if(|f| Model.Fact.vars(f).any(|x| root(x) == p.name))
         range = if p.type == Named("Fraction") { ", from 0 to 1" } else { "" }
-        Ok({ says: "`${p.name}` is a valid `${Syntax.Type.to_str(p.type)}`${range}", about: [p.name], facts: data.concat(own) })
+        Ok({ says: "`${p.name}` is a valid `${Syntax.Type.to_str(p.type)}`${range}", facts: data.concat(own) })
     })
 }
 
@@ -441,7 +441,7 @@ param_types = |source, params| {
 claim_names : Scope -> Try(List(Model.Condition), Syntax.Error)
 claim_names = |scope| {
     names = scope.source.claims.join_map(|c| c.called.map_ok(|e| [e]) ?? []).map_try(|e| Ok(match eval(scope, e)? {
-        Raw(name) if !Expr.free(name).is_empty() => [{ says: "`${Syntax.Exp.show(e)}` has 1 to 31 bytes", about: Syntax.Exp.names(e), facts: [Model.Fact.Real(name, Length(1, 31))] }]
+        Raw(name) if !Expr.free(name).is_empty() => [{ says: "`${Syntax.Exp.show(e)}` has 1 to 31 bytes", facts: [Model.Fact.Real(name, Length(1, 31))] }]
         _ => []
     }))?
     Ok(names.join())
@@ -452,22 +452,22 @@ groups : Decoded, List(Model.Deal) -> List(Model.Condition)
 groups = |params, deals| Unique.of(deals.join_map(|d| d.facts).join_map(Model.Fact.large_enough)).join_map(|f| match f {
     Real(list, AtLeast(n)) if Expr.free(list).all(is_param) => {
         name = Model.called(data_in("", params.names), list)
-        [{ says: "`${name}` has at least ${n.to_str()} members", about: [root(name)], facts: [f] }]
+        [{ says: "`${name}` has at least ${n.to_str()} members", facts: [f] }]
     }
     _ => []
 })
 
 # As long as any hash or name. Longer ones could make a transaction too large.
-short : Model.Shape
-short = Length(0, 64)
+short : Expr -> Model.Fact
+short = |e| Model.Fact.Real(e, Length(0, 64))
 
-# Scripts don't pay for more than the size of an asset's name. Programs that run outside a transaction check that such
-# an asset can exist.
-by_scripts : Model.Fact -> Model.Fact
+# Scripts don't pay for more than the size of an asset's policy and name. Programs that run outside a transaction check
+# that such an asset can exist.
+by_scripts : Model.Fact -> List(Model.Fact)
 by_scripts = |f| match f {
-    Real(e, Policy) | Real(e, Length(0, 32)) => Real(e, short)
-    Every(each) => Every({ ..each, facts: each.facts.map(by_scripts) })
-    _ => f
+    Possible(a) => [a.policy, a.name].map(|part| short(Expr.from_bytes(part)))
+    Every(each) => [Every({ ..each, facts: each.facts.join_map(by_scripts) })]
+    _ => [f]
 }
 
 # What has to be true of data for it to be such a value. Numbers are checked where they are used.
@@ -478,9 +478,9 @@ shapes = |source, v, at| match v {
     Party(e) => Ok([Model.Fact.Real(e, Address)])
     Owner(e) => Ok([Model.Fact.Real(e, Credential)])
     Key(e) => Ok([Model.Fact.Real(e, Length(28, 28))])
-    Raw(e) => Ok([Model.Fact.Real(e, short)])
+    Raw(e) => Ok([short(e)])
     Stealth(g, u) => Ok([Model.Fact.Real(g, Point), Model.Fact.Real(u, Point)])
-    AssetOf(a) | Money(a, _) | Price(a, _) => Ok([Model.Fact.Real(Expr.from_bytes(a.policy), Policy), Model.Fact.Real(Expr.from_bytes(a.name), Length(0, 32))])
+    AssetOf(a) | Money(a, _) | Price(a, _) => Ok([Model.Fact.Possible(a)])
     Group(fields) => fields.map_try(|(_, x)| shapes(source, x, at)).map_ok(|all| all.join())
     Items(_, ListOf(_)) => error(at, "is a list of lists, which a script can't check.")
     Items(list, type) => {
@@ -1127,11 +1127,11 @@ news = |source, d, own, outside, at| {
     real = outside.map_try(|(name, v)| {
         shapes(source, v, at).map_err(|e| { ..e, message: "`${name}` ${e.message}" })
     })
-    checks = if stored.is_empty() { [] } else { real?.join().keep_if(|f| match f {
+    checks = if stored.is_empty() { [] } else { real?.join().join_map(by_scripts).keep_if(|f| match f {
         Real(e, _) => stored.contains(e) and !d.payments.any(|p| p.to == e)
         Every({ list, .. }) => stored.contains(Expr.Call(Prim.list_data, [list]))
         _ => Bool.False
-    }).map(by_scripts) }
+    }) }
     # Those among them that involve an asset from outside. The maker of a state chose the others.
     new_pairs = |assets| pairs(assets, assets).keep_if(|f| match f {
         Different(a, b) => from_outside(a.policy) or from_outside(b.policy)
