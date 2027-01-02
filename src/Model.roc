@@ -3,6 +3,7 @@
 import Const
 import Expr
 import Hex
+import Layout
 import Poly
 import Prim
 import Ratio
@@ -271,8 +272,7 @@ Model :: [].{
     Protocol : {
         name : Str,
         params : List(Syntax.Param),
-        # What the source calls each piece of data that parameters are made of.
-        param_slots : List(Str),
+        param_slots : List(Layout.Slot),
         param_reads : List(Model.Read),
         # What values are of the types that the parameters have, and what else proofs take for granted about them.
         # Whoever chooses the values checks it, and no script does.

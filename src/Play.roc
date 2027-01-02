@@ -7,6 +7,7 @@ import G1
 import Hex
 import Int
 import Interface
+import Layout
 import Ledger
 import Lower
 import Model
@@ -133,7 +134,7 @@ World : {
 
 start : Interface.File, List(Data) -> World
 start = |iface, given| {
-    params = known(iface, iface.parameters, given).0
+    params = known(iface, iface.parameters, given)
     scripts = iface.scripts.map(|s| {
         code = finished(iface, params, s.program)
         { name: s.name, code, hash: Uplc.script_hash(code) }
@@ -144,10 +145,19 @@ start = |iface, given| {
 # A program with its arguments.
 finished : Interface.File, List(Known), Interface.Program -> List(U8)
 finished = |iface, params, { arguments, code }| Uplc.applied(bytes_of(code), arguments.map(|a| match a {
-    Ref(name) => params.find_first(|k| k.name == name).map_ok(|k| k.data) ?? Data.B([])
+    Ref(name) => called(params, name).data
     SeedOf(kind) => Ledger.ref_data(seed_of(kind))
-    HashOf(name) => Data.B(iface.scripts.find_first(|s| s.name == name).map_ok(|s| Uplc.script_hash(finished(iface, params, s.program))) ?? [])
+    HashOf(name) => Data.B(Uplc.script_hash(finished(iface, params, called(iface.scripts, name).program)))
 }))
+
+# What an interface always has under a name that it gives.
+called : List({ name : Str, ..a }), Str -> { name : Str, ..a }
+called = |all, name| match all.find_first(|x| x.name == name) {
+    Ok(x) => x
+    Err(_) => {
+        crash "nothing is called `${name}`"
+    }
+}
 
 bytes_of : Str -> List(U8)
 bytes_of = |hex| Hex.decode(hex) ?? []
@@ -220,44 +230,24 @@ slots = |types, type, value, at| {
 # ---- names ----
 
 # What a name of the interface stands for.
-Known : { name : Str, type : Str, data : Data }
+Known : { name : Str, holds : Layout.Holds, data : Data }
 
-# The names in the slots that store some fields, and the slots that follow.
-known : Interface.File, List(Interface.Field), List(Data) -> (List(Known), List(Data))
-known = |iface, fields, stored_in| fields.fold(([], stored_in), |(all, left), { name, type }| {
-    parts = |suffixes| (all.concat(List.map2(suffixes, left, |s, data| { name: "${name}${s}", type, data })), left.drop_first(suffixes.len()))
-    match type {
-        "Asset" => parts([".policy", ".name"])
-        "Money" => parts([".asset.policy", ".asset.name", ".amount"])
-        "Price" => parts([".asset.policy", ".asset.name", ".num", ".den"])
-        "Fraction" | "Ratio" => parts([".num", ".den"])
-        "Stealth" => parts([".g", ".u"])
-        _ => match iface.types.find_first(|t| t.name == type) {
-            Ok(t) => {
-                (inner, rest) = known(iface, within(name, t.fields), left)
-                (all.concat(inner), rest)
-            }
-            Err(_) => parts([""])
-        }
-    }
-})
+# The names in the slots that store some fields.
+known : Interface.File, List(Interface.Field), List(Data) -> List(Known)
+known = |iface, fields, stored_in| named_in(fields.join_map(|f| Interface.slots(iface.types, Syntax.Type.from_str(f.type), f.name)), stored_in)
+
+named_in : List(Layout.Slot), List(Data) -> List(Known)
+named_in = |slots_of, stored_in| List.map2(slots_of, stored_in, |{ name, holds }, data| { name, holds, data })
 
 within : Str, List(Interface.Field) -> List(Interface.Field)
 within = |path, fields| fields.map(|f| { ..f, name: "${path}.${f.name}" })
 
-# The names in an element of a list, whose type is `list`.
-element : Interface.File, Str, Str, Data -> List(Known)
-element = |iface, list, name, data| {
-    item = match Syntax.Type.from_str(list) {
-        ListOf(t) => t
-        _ => return []
-    }
-    parts = match data {
-        Array(items) if !Syntax.Type.is_plain(item) => items
-        _ => [data]
-    }
-    known(iface, [{ name, type: Syntax.Type.to_str(item) }], parts).0
-}
+# The names in an element of a list.
+element : Interface.File, Syntax.Type, Str, Data -> List(Known)
+element = |iface, type, name, data| named_in(Interface.slots(iface.types, type, name), match data {
+    Array(items) if !Syntax.Type.is_plain(type) => items
+    _ => [data]
+})
 
 # The fields that the datum of a state stores.
 in_datum : Interface.State -> List(Interface.Field)
@@ -267,10 +257,10 @@ in_datum = |s| s.fields.drop_if(|f| s.staking == Owner(f.name))
 fields_of : Interface.File, Interface.State, Str, Ledger.Output -> List(Known)
 fields_of = |iface, s, path, output| {
     owner = match (s.staking, output.address.stake) {
-        (Owner(f), Ok(c)) => [{ name: "${path}.${f}", type: "Owner", data: Ledger.Cred.to_data(c) }]
+        (Owner(f), Ok(c)) => [{ name: "${path}.${f}", holds: Plain(Named("Owner")), data: Ledger.Cred.to_data(c) }]
         _ => []
     }
-    known(iface, within(path, in_datum(s)), datum_slots(output).drop_first(s.head.len())).0.concat(owner)
+    known(iface, within(path, in_datum(s)), datum_slots(output).drop_first(s.head.len())).concat(owner)
 }
 
 # A state that a transaction finds.
@@ -287,7 +277,7 @@ scene_of = |w, live, beside, next_id| {
         Err(_) => []
     }
     bare = { world: w, live, beside, known: fields(live).concat(fields(beside)).concat(w.params), picked: Err(NoStake), next_id }
-    asset = |name, policy, token| [(".policy", policy), (".name", token)].map(|(part, b)| { name: "${name}${part}", type: "Bytes", data: Data.B(b) })
+    asset = |name, policy, token| [(".policy", policy), (".name", token)].map(|(part, b)| { name: "${name}${part}", holds: Plain(Named("Bytes")), data: Data.B(b) })
     informed(bare, asset("ada", [], []).concat(w.iface.states.join_map(|s| {
         (policy, id) = (hash_of(w, s.name), id_of(bare, s.name))
         asset("seal of ${s.name}", policy, [0].concat(id)).concat(s.claim.map_ok(|c| asset(c, policy, id)) ?? [])
@@ -308,12 +298,7 @@ state_of = |w, kind| w.iface.states.find_first(|s| s.name == kind).map_err(|_| M
 
 # The script with the name that a kind of state gives.
 script_of : World, List({ name : Str, ..a }), Str -> { name : Str, ..a }
-script_of = |w, scripts, kind| match scripts.find_first(|x| Ok(x.name) == state_of(w, kind).map_ok(|s| s.script)) {
-    Ok(s) => s
-    Err(_) => {
-        crash "no script"
-    }
-}
+script_of = |w, scripts, kind| called(scripts, called(w.iface.states, kind).script)
 
 cases_of : World, Str -> Interface.Script
 cases_of = |w, kind| script_of(w, w.iface.scripts, kind)
@@ -582,7 +567,7 @@ create = |w, d, u, variable, holding, at| {
 # don't say it. Its tag is only known once all inputs are.
 output_of : World, Interface.State, List(U8), List(Data), Try(Ledger.Cred, [NoStake]), Ledger.Value -> Ledger.Output
 output_of = |w, s, id, fields, owner, value| {
-    field = |name| known(w.iface, in_datum(s), fields).0.find_first(|k| k.name == name).map_ok(|k| k.data) ?? Data.B([])
+    field = |name| known(w.iface, in_datum(s), fields).find_first(|k| k.name == name).map_ok(|k| k.data) ?? Data.B([])
     stake = match s.staking {
         Nobody => Err(NoStake)
         Anyone | Owner(_) => owner
@@ -641,13 +626,13 @@ publish = |scene, name, asset, fields| {
 seen : World, { name : Str, type : Str, .. }, Ledger.Input -> List(Known)
 seen = |w, fact, input| match state_of(w, fact.type) {
     Ok(s) => fields_of(w.iface, s, fact.name, input.output)
-    Err(_) => known(w.iface, [{ name: fact.name, type: fact.type }], datum_slots(input.output)).0
+    Err(_) => known(w.iface, [{ name: fact.name, type: fact.type }], datum_slots(input.output))
 }
 
 # The names in an argument that is not a number, and its parts in a redeemer.
 argument : World, Str, Interface.Field, List(Data) -> { known : List(Known), hints : Hints }
 argument = |w, action, input, parts| {
-    known: known(w.iface, [{ ..input, name: "${action}.${input.name}" }], parts).0,
+    known: known(w.iface, [{ ..input, name: "${action}.${input.name}" }], parts),
     hints: parts.map_with_index(|x, k| (Argument(input.name, k), Exactly(x))),
 }
 
@@ -697,7 +682,7 @@ arguments = |scene, action, u, at| {
 choice : Scene, { name : Str, from : Str }, U64 -> { known : List(Known), hints : Hints }
 choice = |scene, { name, from }, index| {
     found = match scene.known.find_first(|k| k.name == from) {
-        Ok({ type, data: Array(items), .. }) => items.get(index).map_ok(|x| element(scene.world.iface, type, name, x)) ?? []
+        Ok({ holds: Plain(ListOf(type)), data: Array(items), .. }) => items.get(index).map_ok(|x| element(scene.world.iface, type, name, x)) ?? []
         _ => []
     }
     { known: found, hints: [(Choice(name), Exactly(Data.I(Int.of_u64(index))))] }
@@ -1184,12 +1169,12 @@ stored = |scene, c, number, e| {
 each_paid : Scene, Try(Data, [NoDatum]), List(Str), (Scene, Interface.Amount -> Try(Int, [Absent])) -> Try(List(Ledger.Output), [Absent])
 each_paid = |scene, datum, names, owed| scene.world.iface.actions.keep_if(|a| names.contains(a.name)).join_map(|a| a.pays_each).map_try(|p| {
     list = scene.known.find_first(|k| k.name == p.each) ? |_| Absent
-    items = match list.data {
-        Array(found) => found
-        _ => []
+    (type, items) = match (list.holds, list.data) {
+        (Plain(ListOf(item)), Array(found)) => (item, found)
+        _ => return Err(Absent)
     }
     items.map_try(|x| {
-        one = informed(scene, element(scene.world.iface, list.type, "each", x))
+        one = informed(scene, element(scene.world.iface, type, "each", x))
         (output, _) = fund({ address: address_of(data_at(one, p.to)?), value: worth(one, p.asset, owed(one, p.amount)?), datum, script: Err(NoScript) })
         Ok(output)
     })

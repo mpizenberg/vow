@@ -460,7 +460,7 @@ replaced = |s, protocol, blueprint, all| {
     before_code = (section(s.kind.name, protocol, blueprint) ?? "").split_first("\"compiledCode\": \"").map_ok(|x| x) ?? { before: "", after: "" }
     declared = before_code.before.split_first("\"parameters\"").map_ok(|x| x.after.split_on("\"title\": \"").drop_first(1).map(|t| t.split_on("\"").first() ?? "")) ?? []
     code = Hex.decode(before_code.after.split_on("\"").first() ?? "") ?? []
-    { arguments: declared.map(|name| HashOf(all.find_first(|o| "${Model.variable(o.kind.name)}_hash" == name).map_ok(|o| o.kind.name) ?? "")), code }
+    { arguments: declared.map(|name| HashOf(all.find_first(|o| "${Model.variable(o.kind.name)}_hash" == name).map_ok(|o| o.kind.name) ?? name)), code }
 }
 
 # Nobody pays for a transaction that is meant to be refused.

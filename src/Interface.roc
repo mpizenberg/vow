@@ -3,6 +3,7 @@
 
 import Expr
 import Hex
+import Layout
 import Lower
 import Model
 import Poly
@@ -135,11 +136,11 @@ Interface :: [].{
             format: Interface.format,
             protocol: syntax.name,
             parameters: syntax.params.map(field),
-            conditions: conditions.map(|c| { says: c.says, about: c.about, program: program(protocol, c.program) }),
+            conditions: conditions.map(|c| { says: c.says, about: c.about, program: program(c.program) }),
             types: syntax.types.map(|t| { name: t.name, fields: t.fields.map(field) }),
             scripts: scripts.keep_if(|s| s.kind.script == s.kind.name).map_try(|s| Ok({
                 name: s.kind.name,
-                program: program(protocol, s.program),
+                program: program(s.program),
                 spend: s.spends.map_try(|c| case(protocol, c))?,
                 mint: s.mints.map_try(|c| case(protocol, c))?,
             }))?,
@@ -156,6 +157,10 @@ Interface :: [].{
         file = Json.parse(text) ? |_| { at, message: "I can't read the transaction interface." }
         if file.format == Interface.format { Ok(file) } else { Err({ at, message: "Expected `${Interface.format}`, got `${file.format}`." }) }
     }
+
+    ## The slots that store a value of a type.
+    slots : Interface.Types, Syntax.Type, Str -> List(Layout.Slot)
+    slots = |types, type, path| Layout.of(|name| types.keep_if(|t| t.name == name).join_map(|t| t.fields).map(|f| { name: f.name, type: Syntax.Type.from_str(f.type) }), type, path)
 
     created : Model.Protocol, Scope, Model.Creation -> Try(Interface.Created, Syntax.Error)
     created = |protocol, scope, c| {
@@ -202,10 +207,10 @@ value = |scope, e| match e {
     _ => Ok(Ref(Interface.reference(scope, e)?))
 }
 
-program : Model.Protocol, Lower.Program -> Interface.Program
-program = |protocol, { arguments, code }| {
+program : Lower.Program -> Interface.Program
+program = |{ arguments, code }| {
     arguments: arguments.map(|a| match a {
-        Parameter(k) => Ref(protocol.param_slots.get(k) ?? "")
+        Parameter(_, slot) => Ref(slot.name)
         SeedOf(kind) => SeedOf(kind)
         HashOf(script) => HashOf(script)
     }),
@@ -345,7 +350,7 @@ state = |syntax, protocol, { kind, well_formed, .. }| {
         constructor: kind.mark.map_err(|_| Missing),
         holds: kind.holds.map(|h| h.asset).concat(seals).map(|a| { name: Rule.quantity(kind, a), asset: a.key }),
         always: conditions(scope, kind.invariants)?,
-        well_formed: well_formed.map_ok(|p| program(protocol, p)).map_err(|_| Missing),
+        well_formed: well_formed.map_ok(program).map_err(|_| Missing),
         claim: kind.claim.map_err(|_| Missing),
         called: if (kind.claim.is_ok() or kind.of.is_ok()) and !kind.head.contains(Identity) { Ok(value(scope, Expr.from_bytes(kind.id))?) } else { Err(Missing) },
         of: kind.of.map_err(|_| Missing),

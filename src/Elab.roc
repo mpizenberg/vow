@@ -3,6 +3,7 @@
 import Data
 import Expr
 import Int
+import Layout
 import Model
 import Poly
 import Prim
@@ -182,8 +183,8 @@ promise_scope = |source, p, kind_name, given| {
 
 # ---- storage ----
 
-# `facts` is what the types say about the numbers, and `slots` names what the data of each slot is.
-Decoded : { names : List((Str, Model.Val)), reads : List(Model.Read), facts : List(Model.Fact), slots : List(Str) }
+# `facts` is what the types say about the numbers.
+Decoded : { names : List((Str, Model.Val)), reads : List(Model.Read), facts : List(Model.Fact), slots : List(Layout.Slot) }
 
 decode_all : Syntax.Protocol, List(Syntax.Param), (U64 -> Expr), Str -> Try(Decoded, Syntax.Error)
 decode_all = |source, fields, slot, prefix| {
@@ -202,49 +203,39 @@ decode_all = |source, fields, slot, prefix| {
     Ok({ names: $names, reads: $reads, facts: $facts, slots: $slots })
 }
 
-decode : Syntax.Protocol, Syntax.Type, (U64 -> Expr), Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), slots : List(Str) }, Syntax.Error)
+decode : Syntax.Protocol, Syntax.Type, (U64 -> Expr), Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), slots : List(Layout.Slot) }, Syntax.Error)
 decode = |source, type, slot, path, at| {
-    int = |k, name| { name, expr: Expr.as_int(slot(k)) }
-    asset = { key: path, policy: Expr.as_bytes(slot(0)), name: Expr.as_bytes(slot(1)) }
-    inner = |suffix| { ..asset, key: "${path}.${suffix}" }
-    one = |val| Ok({ val, reads: [], facts: [], slots: [path] })
-    named = |suffixes| suffixes.map(|suffix| "${path}.${suffix}")
-    positive = |name| Model.Fact.AtLeastZero(Poly.minus(Poly.named(name), Poly.of(1)))
-    match type {
-        ListOf(item) => one(Model.Val.Items(Expr.as_list(slot(0)), item))
-        Named("Int") | Named("Time") | Named("Duration") => Ok({ val: Model.Val.Num(Ratio.named(path)), reads: [int(0, path)], facts: [], slots: [path] })
-        Named("Party") => one(Model.Val.Party(slot(0)))
-        Named("Owner") => one(Model.Val.Owner(slot(0)))
-        Named("Key") => one(Model.Val.Key(slot(0)))
-        Named("Bytes") => one(Model.Val.Raw(slot(0)))
-        Named("Stealth") => Ok({ val: Model.Val.Stealth(slot(0), slot(1)), reads: [], facts: [], slots: named(["g", "u"]) })
-        Named("Asset") => Ok({ val: Model.Val.AssetOf(asset), reads: [], facts: [], slots: named(["policy", "name"]) })
-        Named("Money") => {
-            amount = "${path}.amount"
-            Ok({ val: Model.Val.Money(inner("asset"), Ratio.named(amount)), reads: [int(2, amount)], facts: [], slots: named(["asset.policy", "asset.name", "amount"]) })
-        }
-        Named("Price") => {
-            price = Ratio.over(Ratio.named("${path}.num"), Ratio.named("${path}.den"))
-            Ok({ val: Model.Val.Price(inner("asset"), price), reads: [int(2, "${path}.num"), int(3, "${path}.den")], facts: [positive("${path}.den")], slots: named(["asset.policy", "asset.name", "num", "den"]) })
-        }
-        Named("Fraction") | Named("Ratio") => {
-            part = Ratio.over(Ratio.named("${path}.num"), Ratio.named("${path}.den"))
-            whole = Model.Fact.AtLeastZero(Poly.minus(Poly.named("${path}.den"), Poly.named("${path}.num")))
-            facts = [positive("${path}.den")].concat(if type == Named("Fraction") { [whole] } else { [] })
-            Ok({ val: Model.Val.Num(part), reads: [int(0, "${path}.num"), int(1, "${path}.den")], facts, slots: named(["num", "den"]) })
-        }
-        Named(name) => match source.types.find_first(|t| t.name == name) {
+    slots = Layout.in_source(source, type, path)
+    reads = slots.map_with_index(|s, k| if Layout.Holds.is_number(s.holds) { [{ name: s.name, expr: Expr.as_int(slot(k)) }] } else { [] }).join()
+    asset = |key| { key, policy: Expr.as_bytes(slot(0)), name: Expr.as_bytes(slot(1)) }
+    ratio = |num, den| Ratio.over(Ratio.named(num), Ratio.named(den))
+    positive = |den| Model.Fact.AtLeastZero(Poly.minus(Poly.named(den), Poly.of(1)))
+    (val, facts) = match (type, slots.map(|s| s.name)) {
+        (ListOf(item), _) => (Model.Val.Items(Expr.as_list(slot(0)), item), [])
+        (Named("Int"), _) | (Named("Time"), _) | (Named("Duration"), _) => (Model.Val.Num(Ratio.named(path)), [])
+        (Named("Party"), _) => (Model.Val.Party(slot(0)), [])
+        (Named("Owner"), _) => (Model.Val.Owner(slot(0)), [])
+        (Named("Key"), _) => (Model.Val.Key(slot(0)), [])
+        (Named("Bytes"), _) => (Model.Val.Raw(slot(0)), [])
+        (Named("Stealth"), _) => (Model.Val.Stealth(slot(0), slot(1)), [])
+        (Named("Asset"), _) => (Model.Val.AssetOf(asset(path)), [])
+        (Named("Money"), [_, _, amount]) => (Model.Val.Money(asset("${path}.asset"), Ratio.named(amount)), [])
+        (Named("Price"), [_, _, num, den]) => (Model.Val.Price(asset("${path}.asset"), ratio(num, den)), [positive(den)])
+        (Named("Ratio"), [num, den]) => (Model.Val.Num(ratio(num, den)), [positive(den)])
+        (Named("Fraction"), [num, den]) => (Model.Val.Num(ratio(num, den)), [positive(den), Model.Fact.AtLeastZero(Poly.minus(Poly.named(den), Poly.named(num)))])
+        (Named(name), _) => match source.types.find_first(|t| t.name == name) {
             Ok(record) => {
                 d = decode_all(source, record.fields, slot, "${path}.")?
-                Ok({ val: Model.Val.Group(d.names), reads: d.reads, facts: d.facts, slots: d.slots })
+                (Model.Val.Group(d.names), d.facts)
             }
-            Err(_) => error(at, "I don't know the type `${name}`.")
+            Err(_) => return error(at, "I don't know the type `${name}`.")
         }
     }
+    Ok({ val, reads, facts, slots })
 }
 
 # An element of a list. Those that take several slots are lists of them.
-element : Syntax.Protocol, Syntax.Type, Expr, Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), slots : List(Str) }, Syntax.Error)
+element : Syntax.Protocol, Syntax.Type, Expr, Str, Syntax.Pos -> Try({ val : Model.Val, reads : List(Model.Read), facts : List(Model.Fact), slots : List(Layout.Slot) }, Syntax.Error)
 element = |source, type, data, path, at| decode(source, type, |k| if Syntax.Type.is_plain(type) { data } else { Expr.Item(Expr.as_list(data), k) }, path, at)
 
 # The list that `each p in payouts` goes through, and a scope in which `p` is any element of it.
@@ -261,18 +252,18 @@ each_in = |scope, pick, at| match eval(scope, pick.from)? {
 encode : Syntax.Protocol, Syntax.Type, Str, Model.Val, Syntax.Pos -> Try(List(Model.Slot), Syntax.Error)
 encode = |source, type, path, v, at| {
     of_asset = |a| [Stored(Expr.from_bytes(a.policy)), Stored(Expr.from_bytes(a.name))]
-    match (type, v) {
-        (Named("Int"), Num(r)) | (Named("Time"), Num(r)) | (Named("Duration"), Num(r)) => {
+    match (type, v, Layout.in_source(source, type, path).map(|s| s.name)) {
+        (Named("Int"), Num(r), _) | (Named("Time"), Num(r), _) | (Named("Duration"), Num(r), _) => {
             if r.is_whole() { Ok([Computed(path, r.num)]) } else { error(at, "`${path}` may not be a whole number. Take it as a parameter, and `require` how it is rounded.") }
         }
-        (Named("Fraction"), Num(r)) | (Named("Ratio"), Num(r)) => Ok([Computed("${path}.num", r.num), Computed("${path}.den", r.den)])
-        (Named("Party"), Party(e)) | (Named("Owner"), Owner(e)) | (Named("Key"), Key(e)) | (Named("Bytes"), Raw(e)) => Ok([Stored(e)])
-        (Named("Stealth"), Stealth(g, u)) => Ok([Stored(g), Stored(u)])
-        (ListOf(_), Items(e, _)) => Ok([Stored(Expr.Call(Prim.list_data, [e]))])
-        (Named("Asset"), AssetOf(a)) => Ok(of_asset(a))
-        (Named("Money"), Money(a, amount)) if amount.is_whole() => Ok(of_asset(a).append(Computed("${path}.amount", amount.num)))
-        (Named("Price"), Price(a, r)) => Ok(of_asset(a).concat([Computed("${path}.num", r.num), Computed("${path}.den", r.den)]))
-        (Named(name), Group(values)) => match source.types.find_first(|t| t.name == name) {
+        (Named("Fraction"), Num(r), [num, den]) | (Named("Ratio"), Num(r), [num, den]) => Ok([Computed(num, r.num), Computed(den, r.den)])
+        (Named("Party"), Party(e), _) | (Named("Owner"), Owner(e), _) | (Named("Key"), Key(e), _) | (Named("Bytes"), Raw(e), _) => Ok([Stored(e)])
+        (Named("Stealth"), Stealth(g, u), _) => Ok([Stored(g), Stored(u)])
+        (ListOf(_), Items(e, _), _) => Ok([Stored(Expr.Call(Prim.list_data, [e]))])
+        (Named("Asset"), AssetOf(a), _) => Ok(of_asset(a))
+        (Named("Money"), Money(a, amount), [_, _, name]) if amount.is_whole() => Ok(of_asset(a).append(Computed(name, amount.num)))
+        (Named("Price"), Price(a, r), [_, _, num, den]) => Ok(of_asset(a).concat([Computed(num, r.num), Computed(den, r.den)]))
+        (Named(name), Group(values), _) => match source.types.find_first(|t| t.name == name) {
             Ok(record) if record.fields.map(|f| f.name) == values.map(|(n, _)| n) => {
                 List.map2(record.fields, values, |f, (_, x)| (f, x)).map_try(|(f, x)| encode(source, f.type, "${path}.${f.name}", x, at)).map_ok(List.join)
             }

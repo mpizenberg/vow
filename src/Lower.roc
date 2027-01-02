@@ -5,6 +5,7 @@ import Data
 import Expr
 import Gen
 import Int
+import Layout
 import Model
 import Poly
 import Prim
@@ -42,9 +43,9 @@ Lower :: [].{
         _ => Bool.False
     }
 
-    # What a program takes before the context: the data in a slot of the parameters, the reference of the output
+    # What a program takes before the context: the data in a slot of the parameters, by its position, the reference of the output
     # that makes a state unique, or the hash of another script.
-    Argument : [Parameter(U64), SeedOf(Str), HashOf(Str)]
+    Argument : [Parameter(U64, Layout.Slot), SeedOf(Str), HashOf(Str)]
 
     # Flat bytes in CBOR, like all scripts of the ledger.
     Program : { arguments : List(Lower.Argument), code : List(U8) }
@@ -58,7 +59,7 @@ Lower :: [].{
     ## The name that a formula gives to an argument.
     name_of : Lower.Argument -> Str
     name_of = |a| match a {
-        Parameter(k) => "param:${k.to_str()}"
+        Parameter(k, _) => "param:${k.to_str()}"
         SeedOf(kind) => "seed:${kind}"
         HashOf(script) => "other:${script}"
     }
@@ -103,20 +104,23 @@ Lower :: [].{
             .concat(conditions.map_with_index(|c, i| source(Condition(i), Expr.settled(Expr.Formula.All(stated(c.facts, data_only(protocol.param_reads)))))))
         finish = |codes| {
             compiled = List.map2(sources, codes, |s, code| { of: s.of, right: Validate.same(Lower.taken(s), s.formula, code), program: { arguments: s.arguments, code } })
+            bug = { at: { line: 1, col: 1 }, message: "A program for `${protocol.name}` doesn't do what the source says. This is a bug in the compiler." }
             program = |of| compiled.find_first(|c| c.of == of).map_ok(|c| c.program).map_err(|_| CannotTell)
-            missing = { arguments: [], code: [] }
             if codes.len() != sources.len() or !compiled.all(|c| c.right) {
-                return Err({ at: { line: 1, col: 1 }, message: "A program for `${protocol.name}` doesn't do what the source says. This is a bug in the compiler." })
+                return Err(bug)
             }
             Ok({
-                scripts: plans.join_map(|p| p.group.map(|kind| {
-                    kind,
-                    program: program(Script(p.name)) ?? missing,
-                    spends: p.spends,
-                    mints: if kind.name == p.name { p.mints } else { [] },
-                    well_formed: program(WellFormed(kind.name)),
-                })),
-                conditions: conditions.map_with_index(|c, i| { says: c.says, about: c.about, program: program(Condition(i)) ?? missing }),
+                scripts: plans.map_try(|p| {
+                    own = program(Script(p.name)) ? |_| bug
+                    Ok(p.group.map(|kind| {
+                        kind,
+                        program: own,
+                        spends: p.spends,
+                        mints: if kind.name == p.name { p.mints } else { [] },
+                        well_formed: program(WellFormed(kind.name)),
+                    }))
+                })?.join(),
+                conditions: conditions.map_with_index(|c, i| (c, i)).map_try(|(c, i)| Ok({ says: c.says, about: c.about, program: program(Condition(i)) ? |_| bug }))?,
             })
         }
         Ok({ sources, finish })
@@ -276,7 +280,7 @@ inline = |d| Expr.constr(2, [d])
 
 # In the order in which programs take them.
 all_arguments : Model.Protocol -> List(Lower.Argument)
-all_arguments = |protocol| protocol.param_slots.map_with_index(|_, k| Parameter(k))
+all_arguments = |protocol| protocol.param_slots.map_with_index(|slot, k| Parameter(k, slot))
     .concat(protocol.kinds.keep_if(|k| k.seed.is_ok()).map(|k| SeedOf(k.name)))
     .concat(protocol.kinds.keep_if(|k| k.script == k.name).map(|k| HashOf(k.name)))
 

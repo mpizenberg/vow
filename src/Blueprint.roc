@@ -3,6 +3,7 @@
 import Data
 import Hex
 import Int
+import Layout
 import Ledger
 import Lower
 import Model
@@ -138,31 +139,25 @@ definitions = {
 
 # ---- datums ----
 
-# How a value is stored. Records and amounts take several slots.
 slots : Syntax.Protocol, Syntax.Type, Str -> List(Field)
-slots = |source, type, path| {
-    at = |suffix| if path.is_empty() { suffix } else { "${path}_${suffix}" }
-    asset = [field(at("policy"), "ByteArray"), field(at("name"), "ByteArray")]
-    ratio = [field(at("num"), "Int"), field(at("den"), "Int")]
-    match type {
-        ListOf(item) => {
-            parts = slots(source, item, "")
-            [{ title: path, about: "", schema: Every(match parts {
-                [one] if Syntax.Type.is_plain(item) => one.schema
-                _ => Slots(parts)
-            }) }]
-        }
-        Named("Int") | Named("Time") | Named("Duration") => [field(path, Syntax.Type.to_str(type))]
-        Named("Party") => [field(path, "cardano/address/Address")]
-        Named("Owner") => [field(path, "cardano/address/Credential")]
-        Named("Key") => [field(path, "VerificationKeyHash")]
-        Named("Bytes") => [field(path, "ByteArray")]
-        Named("Stealth") => [{ ..field(at("base"), "ByteArray"), about: "a point of BLS12-381 G1, compressed" }, { ..field(at("public"), "ByteArray"), about: "the base times the secret" }]
-        Named("Asset") => asset
-        Named("Money") => asset.append(field(at("amount"), "Int"))
-        Named("Price") => asset.concat(ratio)
-        Named("Fraction") | Named("Ratio") => ratio
-        Named(name) => source.types.keep_if(|t| t.name == name).join_map(|t| t.fields).join_map(|f| slots(source, f.type, at(f.name)))
+slots = |source, type, path| Layout.in_source(source, type, path).map(|s| slot(source, s))
+
+slot : Syntax.Protocol, Layout.Slot -> Field
+slot = |source, { name, holds }| {
+    title = name.replace_each(".", "_")
+    match holds {
+        Plain(ListOf(item)) => { title, about: "", schema: Every(match slots(source, item, "") {
+            [one] if Syntax.Type.is_plain(item) => one.schema
+            parts => Slots(parts)
+        }) }
+        Plain(Named("Party")) => field(title, "cardano/address/Address")
+        Plain(Named("Owner")) => field(title, "cardano/address/Credential")
+        Plain(Named("Key")) => field(title, "VerificationKeyHash")
+        Plain(Named("Bytes")) | Policy | AssetName => field(title, "ByteArray")
+        Plain(number) => field(title, Syntax.Type.to_str(number))
+        Denominator => field(title, "Int")
+        Generator => { ..field(title, "ByteArray"), about: "a point of BLS12-381 G1, compressed" }
+        Multiple => { ..field(title, "ByteArray"), about: "the point before it times the secret" }
     }
 }
 
@@ -207,7 +202,7 @@ staking = |source, kind| match source.states.find_first(|s| s.name == kind.name)
 
 argument_of : Syntax.Protocol, Lower.Argument -> Field
 argument_of = |source, a| match a {
-    Parameter(k) => source.params.join_map(|p| slots(source, p.type, p.name)).get(k) ?? field("", "Data")
+    Parameter(_, s) => slot(source, s)
     SeedOf(kind) => { ..field("${Model.variable(kind)}_seed", "cardano/transaction/OutputReference"), about: "the output to spend to create the only `${kind}`" }
     HashOf(script) => { ..field("${Model.variable(script)}_hash", "ByteArray"), about: "the hash of the script of `${script}`, once it has its own parameters" }
 }
