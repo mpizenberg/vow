@@ -140,11 +140,7 @@ check = |source| {
         ([_, ..], Ok(r)) if breaking(syntax, checked, r, numbers).is_ok() => " `vow counterexample` gives a transaction that does it."
         _ => ""
     }
-    is_proved = |v| match v.verdict {
-        Proved | ProvedFor(_) => Bool.True
-        _ => Bool.False
-    }
-    assumed = if judged.any(is_proved) { checked.protocol.param_rules.map(|c| c.says) } else { [] }
+    conditions = checked.protocol.param_rules.map(|c| c.says)
     Ok(judged.map(|v| match v.verdict {
         Proved => "${v.name}: proved"
         ProvedFor(kind) => "${v.name}: proved for every well-formed `${kind}`"
@@ -154,7 +150,7 @@ check = |source| {
             "${v.name}: NOT PROVED for ${place}${shown}.${evidence(numbers, rule)}"
         }
         Recounted(place, numbers, rule) => "${v.name}: NOT PROVED for ${place}.${evidence(numbers, Ok(rule))}"
-    }).concat(if assumed.is_empty() { [] } else { ["The proofs assume that ${assumed->Str.join_with(" and ")}."] })->Str.join_with("\n"))
+    }).concat(if conditions.is_empty() { [] } else { ["The scripts of `${syntax.name}` only work if ${conditions->Str.join_with(" and ")}."] })->Str.join_with("\n"))
 }
 
 # Numbers of a counterexample, in the words of the source.
@@ -314,8 +310,11 @@ expect {
         and says("keepers", "[alice]", 4, "`keepers` has at least 2 members")
         and says("part", "0", 6, "`part >= 1`")
         and says("part", "4", 7, "`part <= whole`")
-        and check(source) == Ok("mine: proved\nThe proofs assume that `part <= whole` and `part >= 1` and `a` is not `b` and `name` has 1 to 31 bytes and `keepers` has at least 2 members.")
+        and check(source) == Ok("mine: proved\nThe scripts of `Bank` only work if `part <= whole` and `part >= 1` and `a` is not `b` and `name` has 1 to 31 bytes and `keepers` has at least 2 members.")
 }
+
+# Whoever deploys scripts needs their conditions, whatever is proved.
+expect check("protocol P(n: Int) where n >= 1\n\nstate Box\n\nopen by anyone\n  box -> anywhere : rest\n") == Ok("The scripts of `P` only work if `n >= 1`.")
 
 expect ["", "a name of thirty-two bytes, or so"].all(|name| check("protocol P\n\nstate Box holds ada\nclaim key of Box as \"${name}\"\n") == Err({ at: { line: 4, col: 1 }, message: "The name of `key` should have 1 to 31 bytes." }))
 

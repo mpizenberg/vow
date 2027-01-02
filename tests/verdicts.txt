@@ -38,11 +38,11 @@ escrow paid: proved for every well-formed `Deal`
 escrow sole: proved
 exchange solvent: proved
 exchange exit: proved
-exchange The proofs assume that `fee < 1` and `a` is not `b`.
+exchange The scripts of `Exchange` only work if `fee < 1` and `a` is not `b`.
 fund golden: proved
 fund stocked: proved
 fund exit: proved
-fund The proofs assume that `gold` is not `stock`.
+fund The scripts of `Fund` only work if `gold` is not `stock`.
 gifts backed: proved
 gifts usable: proved
 gifts expiry: proved
@@ -52,17 +52,17 @@ insurance covered: proved
 insurance fair: proved
 insurance exit: proved
 insurance release: proved
-insurance The proofs assume that `share_name` has 1 to 31 bytes.
+insurance The scripts of `Insurance` only work if `share_name` has 1 to 31 bytes.
 launchpad fair: proved
 launchpad refundable: proved
 launchpad exclusive: proved
 launchpad raised: proved
 launchpad once: proved
-launchpad The proofs assume that `token` is not `money`.
+launchpad The scripts of `Launchpad` only work if `token` is not `money`.
 lending fair: proved
 lending repayable: proved
 lending books: proved
-lending The proofs assume that `limit <= safe`.
+lending The scripts of `Lending` only work if `limit <= safe`.
 loans covered: proved
 loans exclusive: proved
 loans repayable: proved
@@ -108,5 +108,5 @@ swaps fair: proved for every well-formed `Order`
 swaps exit: proved for every well-formed `Order`
 vault fair: proved
 vault exit: proved
-vault The proofs assume that `share_name` has 1 to 31 bytes.
+vault The scripts of `Vault` only work if `share_name` has 1 to 31 bytes.
 vesting recovered: proved for every well-formed `Grant`

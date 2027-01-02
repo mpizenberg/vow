@@ -41,7 +41,7 @@ for all values that meet some conditions, and no script checks these. The compil
 - A name for a claim has 1 to 31 bytes, and a list has as many approvers as an action needs from it.
 
 `where` adds others, about parameters only, on the same line or on indented ones below. `vow check` lists what the types
-don't already say, `vow play` refuses a journey whose values break one, and
+don't already say, whatever it proves, `vow play` refuses a journey whose values break one, and
 [clients can check them too](#finishing-a-script).
 
 ### A parameter, a field or a fact

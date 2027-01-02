@@ -125,7 +125,7 @@ $ vow check wrong.vow
 fair: NOT PROVED for redeem, for example with share.supply going from 2 to 1, pool.asset going from 1 to 0, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 
 $ vow counterexample wrong.vow fair | cut -c 1-100
-5902bb010100332223293754005229001914800c8a40064526ea800a4526ea8022452007229006c9bac00a914802c8a40064
+5902d3010100332223293754005229001914800c8a40064526ea800a4526ea8022452007229006c9bac00a914802c8a40064
 ```
 
 There were two shares for 1 Gold. Somebody returned one and took the whole Gold.

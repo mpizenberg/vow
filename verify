@@ -120,7 +120,7 @@ for file in protocols/*.vow; do
 done | tee -a "$out/problems"
 {
     diff tests/verdicts.txt "$out/verdicts" || problem "promises have other verdicts than in tests/verdicts.txt"
-    grep -v ': proved\|The proofs assume' "$out/verdicts" && problem "a promise is not proved"
+    grep -v ': proved\|The scripts of' "$out/verdicts" && problem "a promise is not proved"
 } | tee -a "$out/problems"
 
 echo "Trying random inputs, playing, attacking, breaking protocols and following the tutorial"

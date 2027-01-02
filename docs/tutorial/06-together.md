@@ -48,6 +48,7 @@ Bob's trade, it would be 200 × 0 = 0. If the product never falls, nobody can em
 ```console
 $ vow check swap.vow
 solvent: NOT PROVED for sell_a + sell_b, for example with lp.supply = 0, pool.a going from 3 to 1, pool.b going from 1 to 2, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
+The scripts of `Exchange` only work if `a` is not `b`.
 ```
 
 As expected, it isn't proved. The usual repair is a formula, `x * y = k`. It gives Bob just enough Usd to keep the
@@ -74,7 +75,7 @@ everything on the table: what the pool holds, and what people bring. Then divide
 ```console
 $ vow check fair.vow
 solvent: proved
-The proofs assume that `a` is not `b`.
+The scripts of `Exchange` only work if `a` is not `b`.
 ```
 
 It is proved, for any number of traders. Let's see what they get:
@@ -231,7 +232,7 @@ same transaction. So we should first take away what leaves, or add what comes, a
 $ vow check exchange.vow
 solvent: proved
 exit: proved
-The proofs assume that `a` is not `b`.
+The scripts of `Exchange` only work if `a` is not `b`.
 ```
 
 When Mallory removes her half, `size` is 1/2. So the price is computed for 50 Gold and 200 Usd, and her 99 Gold only
@@ -319,7 +320,7 @@ nobody else uses the pool in the same transaction:
 ```console
 $ vow check single.vow
 solvent: proved
-The proofs assume that `a` is not `b`.
+The scripts of `Exchange` only work if `a` is not `b`.
 ```
 
 This exchange is as safe as the other one, but everybody has to wait for their turn. `alone` also helps when a mix
@@ -340,7 +341,7 @@ We divided the product by the supply *twice*. The first design of Vow did it onl
 $ vow check wrong.vow
 solvent: NOT PROVED for sell_a + sell_b + add + remove, for example with sell_a.n = 0, sell_b.n = 1, lp.supply going from 2 to 1, pool.b going from 1 to 2, pool.a going from 5 to 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
-The proofs assume that `a` is not `b`.
+The scripts of `Exchange` only work if `a` is not `b`.
 ```
 
 Suppose that our pool has 2 claims, and one of them leaves honestly, with half of everything. The pool goes from 100
@@ -386,7 +387,7 @@ you write `(1 + fee)` by mistake?
 $ vow check fee.vow
 solvent: proved
 exit: proved
-The proofs assume that `a` is not `b`.
+The scripts of `Exchange` only work if `a` is not `b`.
 ```
 
 This is proved for every fee between 0 and 1, so you don't have to run it again when you change the fee. `vow play` refuses
@@ -427,7 +428,7 @@ With `(1 + fee)`, the traders would get the fee instead of paying it:
 $ vow check wrong.vow
 solvent: NOT PROVED for sell_a + sell_b + add + remove, for example with fee.den = 1, lp.supply going from 288376917820082 to 60004305420001, pool.a going from 51 to 1, pool.b going from 1 to 1, sell_a.n = 1, sell_b.n = 1, fee.num = 1, a transaction valid from 0 to 1. `vow counterexample` gives a transaction that does it.
 exit: proved
-The proofs assume that `a` is not `b`.
+The scripts of `Exchange` only work if `a` is not `b`.
 ```
 
 `exit` is still proved, because everyone can leave. There would just be less and less to take with them.
