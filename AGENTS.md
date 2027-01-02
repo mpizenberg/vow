@@ -33,6 +33,14 @@ delete it?*
   module tests, protocols and rows of `tests/broken.tsv` that the change concerns.
 - Run `./verify` once, when the change is ready to commit. It checks everything, with every processor.
 
+## Rank problems by what they cause
+
+- **High:** funds can be stolen or locked, or Vow proves or shows something false.
+- **Medium:** a valid protocol is refused or compiled wrongly, or a check can't fail.
+- **Low:** a deployment that can't work but holds no funds, or a wrong description or message.
+- Nobody uses Vow yet. Formats such as `vow/1` change without a new number, and breaking changes need no migration.
+- Report slowness only with a measurement on a real protocol. What makes someone wait while they work matters most.
+
 ## Simplify on purpose
 
 Complexity also builds up between tasks, where no single change is responsible.

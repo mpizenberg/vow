@@ -1,4 +1,6 @@
 # Plays a journey: builds each transaction from the interface, as a wallet would, runs the scripts, adds up the fees.
+# It only knows a protocol through its interface, so that it is easy to follow and to replace. It shares code
+# with the compiler: the independent checks are `measure` and the Aiken versions.
 
 import Blake2b
 import Cek
