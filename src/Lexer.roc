@@ -35,7 +35,11 @@ Lexer :: [].{
                 } else if is_digit(c) {
                     (Number, scan(bytes, $i, |x| is_digit(x) or x == '_'))
                 } else if c == '"' {
-                    (Text, scan(bytes, $i + 1, |x| x != '"' and x != '\n') + 1)
+                    close = scan(bytes, $i + 1, |x| x != '"' and x >= ' ')
+                    if bytes.get(close) != Ok('"') {
+                        return Err({ at, message: "This text needs a closing `\"` on the same line, and no tab or other control character before it." })
+                    }
+                    (Text, close + 1)
                 } else {
                     pair = bytes.sublist({ start: $i, len: 2 })
                     long = ["->", "<=", ">=", "==", "!=", ":="].any(|s| s.to_utf8() == pair)
@@ -102,4 +106,10 @@ expect {
         Ok(all) => Lexer.blocks(all).map(|b| (b.head.len(), b.body.map(List.len))) == [(4, []), (6, [10, 6])]
         Err(_) => Bool.False
     }
+}
+
+# What people write in a text can be shown anywhere, as it is.
+expect {
+    accepts = |text| Lexer.tokens(text).is_ok()
+    accepts("a \"b c é\"\n") and !["a \"b", "a \"b\nc\"", "a \"b\tc\"", "a \"b\u(1)c\""].any(accepts)
 }

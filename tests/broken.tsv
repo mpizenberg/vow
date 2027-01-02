@@ -125,3 +125,5 @@ exchange	sell_b(n) by anyone	sell_b(n) by anyone, before 100	can't share a trans
 vault	s * pool.asset / share.supply asset	s * pool.asset / (total redeem.s - share.supply) asset	`redeem` is never possible
 seedelf	  elf -> anywhere : rest	  anywhere -> anywhere : 1 ada\n  elf -> anywhere : rest	No script checks either end of this flow.
 subscription	  plan -> subscriber : rest	  subscriber -> anywhere : 1 ada\n  plan -> subscriber : rest	No script checks either end of this flow.
+vault	protocol Vault(asset: Asset, share_name: Bytes)	protocol Vault(asset: Asset, share_name: Bytes)\n\ntype Pair(x: Int, x: Int)	`x` is declared twice.
+vault	protocol Vault(asset: Asset, share_name: Bytes)	protocol Vault(asset: Asset, share_name: Bytes)\n\ntype Tree(x: Int, parts: List<Tree>)	A `Tree` would contain another one

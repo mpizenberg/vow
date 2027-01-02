@@ -1,5 +1,6 @@
 # Gives each declaration of a protocol its meaning.
 
+import Cycle
 import Data
 import Expr
 import Int
@@ -23,7 +24,7 @@ Elab :: [].{
             values,
             named(source.actions),
             named(source.promises),
-        ].concat(source.states.map(|s| named(s.fields)))
+        ].concat(source.states.map(|s| named(s.fields))).concat(source.types.map(|t| named(t.fields)))
         # A person with such a name would look checked, and not be.
         unchecked = ["anyone", "anywhere"]
         for names in spaces {
@@ -35,6 +36,10 @@ Elab :: [].{
                     return error(at, "`${name}` already means something else here.")
                 }
             }
+        }
+        endless = Cycle.of(source.types.map(|t| { name: t.name, needs: t.fields.map(|f| Syntax.Type.base(f.type)) }))
+        for t in source.types.keep_if(|t| endless.contains(t.name)) {
+            return error(t.at, "A `${t.name}` would contain another one, and never end.")
         }
         # A name means the same everywhere in an action.
         taken = unchecked.concat(values.concat(named(source.actions)).map(|(n, _)| n))

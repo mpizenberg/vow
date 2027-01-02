@@ -1,6 +1,7 @@
 # From rules to scripts: where each quantity is read in the transaction, and what is compared.
 
 import Const
+import Cycle
 import Data
 import Expr
 import Gen
@@ -93,7 +94,14 @@ Lower :: [].{
             { of, formula, arguments: all_arguments(protocol).keep_if(|a| free.contains(Lower.name_of(a))) }
         }
         scripts = plans.map(|p| source(Script(p.name), p.formula))
-        names = circular(scripts)
+        # A script can only be finished after those whose hash it takes.
+        names = Cycle.of(List.map2(plans, scripts, |p, s| {
+            name: p.name,
+            needs: s.arguments.join_map(|a| match a {
+                HashOf(other) => [other]
+                _ => []
+            }),
+        }))
         if !names.is_empty() {
             at = protocol.deals.find_first(|d| names.contains(d.state ?? "")).map_ok(|d| d.at) ?? { line: 1, col: 1 }
             return Err({ at, message: "${names->Str.join_with(" and ")} create each other, but a script can't contain the hash of one that contains its own." })
@@ -283,24 +291,6 @@ all_arguments : Model.Protocol -> List(Lower.Argument)
 all_arguments = |protocol| protocol.param_slots.map_with_index(|slot, k| Parameter(k, slot))
     .concat(protocol.kinds.keep_if(|k| k.seed.is_ok()).map(|k| SeedOf(k.name)))
     .concat(protocol.kinds.keep_if(|k| k.script == k.name).map(|k| HashOf(k.name)))
-
-# The scripts that can't be finished, because each needs the hash of another one first.
-circular : List(Lower.Source) -> List(Str)
-circular = |sources| {
-    waits = |s| s.arguments.any(|a| match a {
-        HashOf(name) => sources.any(|x| x.of == Script(name))
-        _ => Bool.False
-    })
-    left = sources.keep_if(waits)
-    if left.len() == sources.len() {
-        left.join_map(|s| match s.of {
-            Script(name) => [name]
-            _ => []
-        })
-    } else {
-        circular(left)
-    }
-}
 
 Plan : { name : Str, group : List(Model.Kind), formula : Expr.Formula, spends : List(Lower.Case), mints : List(Lower.Case) }
 

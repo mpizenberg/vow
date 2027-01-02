@@ -35,6 +35,13 @@ Syntax :: [].{
             ListOf(_) => Bool.True
         }
 
+        ## The type that it is, or that it is a list of.
+        base : Syntax.Type -> Str
+        base = |t| match t {
+            Named(x) => x
+            ListOf(x) => Syntax.Type.base(x)
+        }
+
         to_str : Syntax.Type -> Str
         to_str = |t| match t {
             Named(x) => x
