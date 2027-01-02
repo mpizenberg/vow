@@ -44,8 +44,8 @@ Lower :: [].{
         _ => Bool.False
     }
 
-    # What a program takes before the context: the data in a slot of the parameters, by its position, the reference of the output
-    # that makes a state unique, or the hash of another script.
+    # What a program takes before the context: the data in a slot of the parameters, which has this position, the
+    # reference of the output that makes a state unique, or the hash of another script.
     Argument : [Parameter(U64, Layout.Slot), SeedOf(Str), HashOf(Str)]
 
     # Flat bytes in CBOR, like all scripts of the ledger.

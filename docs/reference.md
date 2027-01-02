@@ -341,7 +341,8 @@ parameters that it is about: it returns if they meet the condition, and fails if
 words of the source, for people (`title` in a blueprint). No program can tell that two assets were swapped, or that nobody
 should trust an oracle.
 
-[tests/deploy](../tests/deploy) does all this for any protocol, with Aiken and the output of `vow interface`.
+[tests/deploy](../tests/deploy) does all this for any protocol, with Aiken and the output of both commands. Aiken also checks that
+each argument has the type that the blueprint says.
 
 ### The interface
 

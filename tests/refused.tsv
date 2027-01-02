@@ -1,0 +1,4 @@
+asset.policy=40 asset.name=4141	`asset` is a valid `Asset`
+asset.policy=4141	`asset` is a valid `Asset`
+share_name=40	`share_name` has 1 to 31 bytes
+Pool=00	{'SeedOf': 'Pool'} doesn't fit

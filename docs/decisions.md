@@ -489,8 +489,8 @@ larger scripts.
 
 ## Datums and redeemers are described like those of Aiken
 
-`vow build` writes a CIP-57 blueprint, so tools that read those of Aiken can use a Vow script. Titles, definitions and
-alternatives follow what these tools accept, which is less than what the standard allows.
+`vow build` writes a CIP-57 blueprint, so tools that read those of Aiken can use a Vow script. Each slot has the name
+that the source and the interface give it, with `_` for each dot. Definitions and alternatives follow what these tools accept, which is less than what the standard allows.
 
 *Rejected: a format of our own*, which could also say what each action needs. Nothing would read it.
 
@@ -521,7 +521,8 @@ The hash of another script is an argument too, even in a protocol without parame
 any order. It made two of the four protocols cheaper and two dearer, by less than 0.05%.
 
 Its argument has the name of the other script, because two hashes look alike, and a swap would still give addresses that seem
-valid. So a client gives each value once, by its name in the source, and `tests/deploy` finishes a chain of three scripts like this.
+valid. So a client gives each value once, by its name in the source. `tests/deploy` finishes the scripts of every protocol like this,
+and a chain of three, from the blueprint and the interface alone. They have to be exactly the programs that `vow play` runs.
 
 What was deployed is the output of `vow interface` and these named values. A client should keep both, because
 another version of the compiler can make other scripts. The compiler never needs to read them again, so it has no format for that.

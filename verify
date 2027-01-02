@@ -37,6 +37,14 @@ job() {
         echo "$name $(tail -1 "$dir/versus" | cut -d' ' -f2-) $(lines "$1") $(lines "bench/validators/$name.ak") $tried" > "$dir/row"
         ;;
     linked) played "tests/$name.vow" "tests/$name.journey" ;;
+    refused)
+        # Values that nobody can have, for the parameters of `vault`.
+        described protocols/vault.vow
+        while IFS='	' read -r value answer; do
+            deployed $(sed -n 's/^vault	//p' tests/deploy.tsv) $value > "$dir/deployed" 2> "$dir/log" && problem "\`tests/deploy\` takes $value"
+            grep -qF -- "$answer" "$dir/log" || problem "\`tests/deploy\` with $value should say: $answer"
+        done < tests/refused.tsv
+        ;;
     broken) sed -n "${name}p" tests/broken.tsv | broken ;;
     tutorial)
         tests/replay "$out/vow" "$dir" || problem "the tutorial can't be replayed"
@@ -53,13 +61,20 @@ played() {
     "$out/vow" runs "$@" > "$dir/runs" || problem "$name: the attacks can't be run"
     cut -f 1 "$dir/runs" > "$dir/verdicts"
     cut -f 2 "$dir/runs" | $measure | sed 's/^fail.*/fail/' | cmp -s - "$dir/verdicts" || problem "$name: the independent evaluator disagrees"
+    described "$1"
     # The values that journeys give, as a client that doesn't use `vow play` would write them.
-    "$out/vow" interface "$1" | tests/deploy $(sed -n "s/^$name	//p" tests/deploy.tsv) > "$dir/deployed" 2> "$dir/log" \
-        || problem "$name: the scripts can't be finished: $(cat "$dir/log")"
-    while read -r code; do
-        cut -f 2 "$dir/runs" | grep -q "^$code " || problem "$name: \`tests/deploy\` finishes a script that \`vow play\` doesn't run"
-    done < "$dir/deployed"
+    deployed $(sed -n "s/^$name	//p" tests/deploy.tsv) > "$dir/deployed" 2> "$dir/log" || problem "$name: the scripts can't be finished: $(cat "$dir/log")"
+    cut -f 2 "$dir/runs" | cut -d ' ' -f 1 | sort -u | cmp -s - "$dir/deployed" || problem "$name: \`tests/deploy\` finishes other programs than \`vow play\` runs"
 }
+
+# What a client has to know about a protocol.
+described() {
+    "$out/vow" interface "$1" > "$dir/interface.json"
+    "$out/vow" build "$1" > "$dir/plutus.json"
+}
+
+# What it can run with some values of the parameters.
+deployed() { tests/deploy "$dir/interface.json" "$dir/plutus.json" "$@" > "$dir/programs" && sort -u "$dir/programs"; }
 
 # Reads a protocol, what to replace, by what, and what the compiler must say about it.
 broken() {
@@ -130,6 +145,7 @@ names=$(basename -s .vow protocols/*.vow)
 {
     echo "tutorial all"
     echo "linked chain"
+    echo "refused vault"
     "$out/fuzz" --list-targets | sed 's/^/fuzz /'
     printf 'play %s\n' $names
     awk '{ print "broken", NR }' tests/broken.tsv

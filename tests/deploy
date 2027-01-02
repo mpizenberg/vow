@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Does what a client does that only has the output of `vow interface`: checks the values of the parameters, gives each script
-its arguments with Aiken, and prints the scripts to deploy.
+"""Does what a client does that only has the output of `vow interface` and `vow build`: checks the values of the parameters,
+gives each program its arguments with Aiken, and prints the scripts to use and the programs that recognize well-formed
+states.
 
-  vow interface PROTOCOL | tests/deploy NAME=CBOR ...
+  tests/deploy INTERFACE BLUEPRINT NAME=CBOR ...
 
 A name is that of a parameter or of a part of it, such as `fee.num`, or of a state for the output that makes it unique.
 """
 import functools, hashlib, json, os, subprocess, sys, tempfile
 
 aiken = os.environ.get("aiken", "aiken")
-interface = json.load(sys.stdin)
-values = dict(value.split("=") for value in sys.argv[1:])
-programs = {script["name"]: script["program"] for script in interface["scripts"]}
+interface, blueprint = (json.load(open(path)) for path in sys.argv[1:3])
+values = dict(value.split("=") for value in sys.argv[3:])
+scripts = {script["name"]: script["program"]["arguments"] for script in interface["scripts"]}
+
+
+def title_of(name):
+    """What the blueprint calls the script of a kind of state."""
+    return ".".join(x[0].lower() + x[1:] for x in (interface["protocol"], name))
 
 
 def script_hash(code):
@@ -24,19 +30,33 @@ def value(argument):
     return "581c" + script_hash(finished(name)) if kind == "HashOf" else values[name]
 
 
-def applied(program):
-    """The code of a program with all its arguments. Aiken takes them one by one, and from a blueprint."""
-    code, arguments = program["code"], program["arguments"]
-    parameters = [{"title": str(argument), "schema": {}} for argument in arguments]
-    validator = {"title": "a.b.spend", "parameters": parameters, "compiledCode": code, "hash": script_hash(code)}
+def applied(title, arguments):
+    """The code of a validator of the blueprint with all its arguments, which Aiken takes one by one."""
+    module, validator = title.split(".")
     with tempfile.TemporaryDirectory() as folder:
         file = folder + "/plutus.json"
         with open(file, "w") as out:
-            json.dump({"preamble": {"title": "a/b", "version": "0.0.0", "plutusVersion": "v3"}, "validators": [validator]}, out)
+            json.dump(blueprint, out)
         for argument in arguments:
-            command = [aiken, "blueprint", "apply", "-i", file, "-o", file, "-m", "a", "-v", "b", value(argument)]
-            subprocess.run(command, check=True, capture_output=True)
-        return json.load(open(file))["validators"][0]["compiledCode"]
+            command = [aiken, "blueprint", "apply", "-i", file, "-o", file, "-m", module, "-v", validator, value(argument)]
+            done = subprocess.run(command, capture_output=True, text=True)
+            if done.returncode != 0:
+                sys.exit(f"{argument} doesn't fit {title}: {done.stderr}")
+        # Spending and minting have the same code.
+        [code] = {v["compiledCode"] for v in json.load(open(file))["validators"] if v["title"].startswith(title + ".")}
+    return code
+
+
+def added(program):
+    """The title of a program in the blueprint. Aiken only gives arguments to validators, so it becomes one."""
+    title = f"programs.p{len(blueprint['validators'])}"
+    blueprint["validators"].append({**program, "title": title + ".spend", "hash": script_hash(program["compiledCode"])})
+    return title
+
+
+@functools.cache
+def finished(name):
+    return applied(title_of(name), scripts[name])
 
 
 def returns(code):
@@ -46,14 +66,14 @@ def returns(code):
         return subprocess.run([aiken, "uplc", "eval", "--cbor", file.name], capture_output=True).returncode == 0
 
 
-@functools.cache
-def finished(name):
-    return applied(programs[name])
-
-
-for condition in interface.get("conditions", []):
-    if not returns(applied(condition["program"])):
+for condition, described in zip(interface["conditions"], blueprint["conditions"], strict=True):
+    if not returns(applied(added(described), condition["program"]["arguments"])):
         sys.exit("These values don't fit: " + condition["says"])
 for script in interface["scripts"]:
-    if script.get("spend") or script.get("mint"):
+    # Nothing runs the script of a state without actions.
+    if script["spend"] or script["mint"]:
         print(finished(script["name"]))
+for state in interface["states"]:
+    if "well_formed" in state:
+        [described] = [v["wellFormed"] for v in blueprint["validators"] if v["title"] == title_of(state["name"]) + ".spend"]
+        print(applied(added(described), state["well_formed"]["arguments"]))
