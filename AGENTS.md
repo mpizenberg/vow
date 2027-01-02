@@ -35,11 +35,11 @@ delete it?*
 
 ## Rank problems by what they cause
 
-- **High:** funds can be stolen or locked, or Vow proves or shows something false.
-- **Medium:** a valid protocol is refused or compiled wrongly, or a check can't fail.
-- **Low:** a deployment that can't work but holds no funds, or a wrong description or message.
-- Nobody uses Vow yet. Formats such as `vow/1` change without a new number, and breaking changes need no migration.
-- Report slowness only with a measurement on a real protocol. What makes someone wait while they work matters most.
+- **High:** funds stolen or locked, or something false proved or shown.
+- **Medium:** a valid protocol refused or compiled wrongly, or a check that can't fail.
+- **Low:** a useless deployment that holds no funds, or a wrong description or message.
+- Nobody uses Vow yet: breaking changes need no migration, nor a new number for `vow/1`.
+- Report slowness only if measured on a real protocol, first where someone waits for it.
 
 ## Simplify on purpose
 
